@@ -69,3 +69,13 @@ leaf_cluster_and_area :: proc(t: ^testing.T) {
 	mark(&s,&c)
 	testing.expect(t,s.faces[1].next == 0 && s.faces[0].next == -1)
 }
+
+@(test)
+projection_edges :: proc(t: ^testing.T) {
+	c := camera(View{eye={10,20,30}},1.6)
+	// Eight units ahead, at the right and upper edges of a 960x600 view.
+	p := c.transform * [4]f32{18,12,35,1}
+	testing.expect(t,p.w == 8 && p.x == p.w && abs(p.y+p.w)<0.0001)
+	near := c.transform * [4]f32{14,20,30,1}
+	testing.expect(t,abs(near.z)<0.0001 && near.w == 4)
+}

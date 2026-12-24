@@ -116,7 +116,7 @@ reduce :: proc(bytes: []byte, w, h: int) -> (int, int) {
 	return nw, nh
 }
 
-add_picture :: proc(r: ^Renderer, p: Pixels) -> (id: int, kind: engine.Kind) {
+add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true) -> (id: int, kind: engine.Kind) {
 	w, h := p.width, p.height
 	if w <= 0 || h <= 0 || w > 8192 || h > 8192 || len(p.rgba) != w*h*4 ||
 	   u32(max(w,h)) > r.properties.limits.maxImageDimension2D {
@@ -126,6 +126,7 @@ add_picture :: proc(r: ^Renderer, p: Pixels) -> (id: int, kind: engine.Kind) {
 	append(&r.pictures, Texture{})
 	t := &r.pictures[id]
 	for n := max(w,h); n > 0; n /= 2 do t.levels += 1
+	if !mipmaps do t.levels = 1
 	make_image(r, &r.images, &t.image, {u32(w), u32(h)}, .R8G8B8A8_UNORM,
 	           {.SAMPLED, .TRANSFER_DST}, {.COLOR}, t.levels) or_return
 	scratch := make([]byte, len(p.rgba))

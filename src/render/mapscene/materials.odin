@@ -89,6 +89,10 @@ shader_name :: proc(s: ^world.Shader) -> string {
 
 read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
 	s.materials = make([]Material,len(s.w.shaders))
+	// The same picture name can have several BSP entries with different
+	// contents flags. Resolve the script once, then copy its result.
+	canonical := make([]int,len(s.materials))
+	defer delete(canonical)
 	wanted := make(map[string]int)
 	defer {
 		for k in wanted do delete(k)
@@ -96,7 +100,12 @@ read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
 	}
 	for &shader,i in s.w.shaders {
 		k := strings.to_lower(shader_name(&shader))
-		if k in wanted { delete(k); continue }
+		if index,exists := wanted[k]; exists {
+			canonical[i] = index
+			delete(k)
+			continue
+		}
+		canonical[i] = i
 		wanted[k] = i
 	}
 	names := fs.list(files,"scripts",".shader")
@@ -125,7 +134,13 @@ read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
 		}
 	}
 	for &m,i in s.materials {
-		if m.picture == "" do m.picture = strings.clone(shader_name(&s.w.shaders[i]))
+		if i != canonical[i] {
+			m = s.materials[canonical[i]]
+			m.picture = strings.clone(m.picture)
+			m.sky = strings.clone(m.sky)
+		} else if m.picture == "" {
+			m.picture = strings.clone(shader_name(&s.w.shaders[i]))
+		}
 	}
 	return .None
 }

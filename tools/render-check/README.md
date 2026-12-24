@@ -14,6 +14,8 @@ are
 ```sh
 glslc --target-env=vulkan1.2 scene.vert -o scene.vert.spv
 glslc --target-env=vulkan1.2 scene.frag -o scene.frag.spv
+glslc --target-env=vulkan1.2 map.vert -o map.vert.spv
+glslc --target-env=vulkan1.2 map.frag -o map.frag.spv
 ```
 
 ```sh

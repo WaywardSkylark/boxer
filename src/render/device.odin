@@ -41,6 +41,7 @@ Renderer :: struct {
 	images: Arena,
 	upload: Ring,
 	target: Target,
+	level: Map_State,
 	vsync, dirty, lost: bool,
 }
 
@@ -216,6 +217,7 @@ shutdown :: proc(r: ^Renderer) {
 		for frame in r.frames do release_frame(d, frame)
 		for slot in r.upload.slots do release_frame(d, slot)
 		destroy_target(r)
+		free_map(r)
 		vk.DestroyPipelineCache(d, r.cache, nil)
 		for pool in r.pools do vk.DestroyDescriptorPool(d, pool, nil)
 		delete(r.pools)
