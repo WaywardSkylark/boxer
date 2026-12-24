@@ -43,7 +43,7 @@ gamestate :: proc(s: ^Server,cl: ^Client,m: ^p.Message) -> bool {
 snapshot :: proc(s: ^Server,cl: ^Client,m: ^p.Message,now,old: ^Snapshot) -> bool {
     header(m,cl)
     p.write_bits(m,7,8)
-    p.write_bits(m,s.level.time,32)
+    p.write_bits(m,s.level.time+cl.old_time,32)
     p.write_bits(m,old != nil ? now.sequence-old.sequence : 0,8)
     flags := s.flags
     if cl.delayed do flags |= 1
@@ -143,6 +143,7 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string) -> core.Kind {
 }
 
 frame :: proc(s: ^Server,msec: int) -> core.Kind {
+    next_frame(s,msec)
     c.execute(&s.console) or_return
     return advance(s,msec)
 }
@@ -155,6 +156,11 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
     scale := c_scale(s)
     tick := max(1,int(f32(1000/fps)*scale))
     s.level.residual += msec
+    if s.level.restart_at != 0 && s.level.time >= s.level.restart_at {
+        s.level.restart_at = 0
+        c.add(&s.console,"map_restart 0\n")
+        return .None
+    }
     sync_info(s) or_return
     for s.level.residual >= tick {
         s.level.residual -= tick

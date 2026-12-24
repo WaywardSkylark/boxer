@@ -108,3 +108,39 @@ remote_console :: proc(t: ^testing.T) {
     testing.expect(t,packet(s,from,net.packet(buf[:],"rcon fixture set sv_hostname good")) == .None)
     testing.expect(t,value(s,"sv_hostname") == "good")
 }
+
+@(test)
+map_commands :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,4) == .None)
+    defer destroy(s)
+    testing.expect(t,dedicated(s) == .None)
+    testing.expect(t,begin_level(s,"arena",17,25) == .None)
+    defer shutdown(s)
+    s.program = new(Game)
+    s.level.time = 250
+    s.frame_number = 1
+    con := &s.console
+    testing.expect(t,c.execute_line(con,"map_restart") == .None)
+    testing.expect(t,s.level.restart_at == 5250 && s.level.config[5] == "5250")
+    testing.expect(t,c.execute_line(con,"map_restart 0") == .None && s.level.restart_at == 5250)
+    s.level.time = 5250
+    testing.expect(t,advance(s,0) == .None && string(con.queue[:con.used]) == "map_restart 0\n")
+    con.used = 0
+    cl := &s.clients[2]
+    cl.state,cl.number,cl.gamestate = .Primed,2,1
+    cl.channel.storage = cl.assembly[:]
+    s.level.id = 101
+    stale := Incoming{id=18,message=3}
+    testing.expect(t,execute(s,cl,&stale) == .None && cl.gamestate == 1)
+    testing.expect(t,c.execute_line(con,"set sv_maxclients 1") == .None && number(s,"sv_maxclients") == 4)
+    testing.expect(t,apply_settings(s) == .None && len(s.clients) == 3)
+    cl = &s.clients[2]
+    testing.expect(t,cl.state == .Primed && raw_data(cl.channel.storage) == &cl.assembly[0])
+    cl.state = .Connected
+    testing.expect(t,begin_level(s,"next",111,3) == .None && cl.old_time == 5250 && s.level.first_id == 111)
+    release_client(cl)
+    testing.expect(t,c.execute_line(con,"killserver") == .None && s.program == nil)
+}
