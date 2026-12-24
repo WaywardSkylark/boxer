@@ -2,6 +2,7 @@
 package mapscene
 
 import "core:math"
+import sh "../script"
 import "core:strings"
 import world "../../world"
 import engine "../../core"
@@ -9,17 +10,25 @@ import fs "../../files"
 
 SKY :: 0x4
 NODRAW :: 0x80
-Source :: struct { name: string, no_mip: bool }
+Source :: struct { name: string, flags: int }
 Face :: struct {
 	picture, next: int,
-	start: u32,
+	start,count: u32,
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32 }
 Scene :: struct {
 	w: ^world.World,
-	materials: []Material,
+	library:sh.Library,
+	groups:[dynamic]Group,
+	lookup:map[[2]int]int,
+	modes:[dynamic]Mode,
+	order:[dynamic]int,
+	output:[dynamic]Draw_Vertex,
+	scratch:[dynamic]Vertex,
+	max_vertices:int,
+	time:f32,
 	sources: [dynamic]Source,
 	faces: []Face,
 	vertices: [dynamic]Vertex,
@@ -35,10 +44,15 @@ Scene :: struct {
 }
 
 destroy :: proc(s: ^Scene) {
-	for m in s.materials { delete(m.picture); delete(m.sky) }
+	sh.destroy(&s.library)
+	delete(s.groups)
+	delete(s.lookup)
+	delete(s.modes)
+	delete(s.order)
+	delete(s.output)
+	delete(s.scratch)
 	for src in s.sources do delete(src.name)
 	for f in s.faces do if f.grid != nil { free(f.grid) }
-	delete(s.materials)
 	delete(s.sources)
 	delete(s.faces)
 	delete(s.vertices)
@@ -73,24 +87,18 @@ atlas :: proc(s: ^Scene) -> []byte {
 	return pixels
 }
 
-vertex :: proc(v: world.Vertex, lm, tiles: int) -> Vertex {
-	out := Vertex{pos=v.xyz,uv=v.st,lm={-1,-1},color={255,255,255,255}}
-	if lm < 0 {
-		out.color = lighting({v.color[0],v.color[1],v.color[2]})
-	} else {
-		for u,k in v.light {
-			cell := k==0 ? lm%tiles : lm/tiles
-			out.lm[k] = (f32(cell)+clamp(u,0.5/128,127.5/128))/f32(tiles)
-		}
-	}
+vertex :: proc(v:world.Vertex,lm:int) -> Vertex {
+	out:=Vertex{pos=v.xyz,normal=v.normal,uv=v.st,lm=v.light,tile=max(0,lm)}
+	out.color=lighting({v.color[0],v.color[1],v.color[2]})
+	out.color[3]=v.color[3]
 	return out
 }
 
-source :: proc(s: ^Scene, name: string, no_mip: bool) -> int {
+source :: proc(s: ^Scene, name: string, flags: int) -> int {
 	for item,i in s.sources {
-		if item.no_mip == no_mip && strings.equal_fold(name,item.name) { return i }
+		if item.flags == flags && strings.equal_fold(name,item.name) { return i }
 	}
-	append(&s.sources,Source{strings.clone(name),no_mip})
+	append(&s.sources,Source{strings.clone(name),flags})
 	return len(s.sources)-1
 }
 
@@ -101,9 +109,9 @@ add_sky :: proc(s: ^Scene, prefix, cloud: string) {
 		if prefix != "" {
 			name := strings.concatenate({prefix,"_",side})
 			defer delete(name)
-			s.sky[i] = source(s,name,true)
+			s.sky[i] = source(s,name,sh.MIP|sh.CLAMP)
 		} else {
-			s.sky[i] = source(s,cloud,true)
+			s.sky[i] = source(s,cloud,sh.MIP)
 		}
 		for uv in ([4][2]f32{{0,0},{0,1},{1,1},{1,0}}) {
 			b := Vec{2*uv.x-1,1-2*uv.y,1}
@@ -114,20 +122,24 @@ add_sky :: proc(s: ^Scene, prefix, cloud: string) {
 	}
 	s.has_sky = true
 	s.max_indices = 36
+	s.max_vertices=24
 }
 
 build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
-	read_materials(s,files) or_return
+	sh.load(&s.library,files) or_return
+	_ = mode(s,{sh.DEPTH_WRITE,.Both,false})
 	s.faces = make([]Face,len(w.surfaces))
 	for &face in s.faces do face.picture = -1
 	model := w.models[0]
 	start, end := int(model.first_surface),int(model.first_surface+model.surfaces)
 	for surf in w.surfaces[start:end] {
 		if w.shaders[surf.shader].flags & SKY == 0 { continue }
-		mat := s.materials[surf.shader]
-		add_sky(s,mat.sky,mat.picture)
+		name:=world.name(w.shaders[surf.shader].name[:])
+		mat:sh.Shader
+		if body,ok:=sh.lookup(&s.library,name);ok do _=sh.parse(body,&mat)
+		add_sky(s,mat.outer,mat.stages[0].images[0])
 		break
 	}
 	g := new(Grid)
@@ -136,8 +148,10 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 		surf := &w.surfaces[i]
 		if w.shaders[surf.shader].flags & (NODRAW|SKY) != 0 || surf.kind == 4 || surf.vertices == 0 { continue }
 		face := &s.faces[i]
-		mat := s.materials[surf.shader]
-		face.picture = source(s,mat.picture,mat.no_mip)
+		face.picture=group(s,int(surf.shader),int(surf.lightmap))
+		if len(s.modes)>256 || len(s.groups)>4096 {
+			return engine.raise_error(files.errors,.Drop,"Map exceeds pipeline or shader limit")
+		}
 		face.start = u32(len(s.vertices))
 		verts := w.vertices[surf.first_vertex:surf.first_vertex+surf.vertices]
 		lm := int(surf.lightmap)
@@ -151,19 +165,22 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 			p.origin = (surf.axes[0]+surf.axes[1])*0.5
 			v := p.origin-surf.axes[0]
 			p.radius = math.sqrt(world.dot(v,v))
-			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.tile_count)
+			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm)
 			subdivide(g,p)
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
-			for v in verts do append(&s.vertices,vertex(v,lm,s.tile_count))
+			for v in verts do append(&s.vertices,vertex(v,lm))
 			s.max_indices += int(surf.indices)
 		}
-		if len(s.vertices)>2_000_000 || s.max_indices>12_000_000 {
+		face.count=u32(len(s.vertices))-face.start
+		s.max_vertices+=int(face.count)*s.groups[face.picture].program.count
+		if s.max_vertices>4_000_000 || len(s.vertices)>2_000_000 || s.max_indices>12_000_000 {
 			return engine.raise_error(files.errors,.Drop,"Map geometry budget exceeded")
 		}
 	}
-	s.heads = make([]int,len(s.sources))
+	s.heads = make([]int,len(s.groups))
+	reserve(&s.output,s.max_vertices)
 	reserve(&s.indices,s.max_indices)
 	return .None
 }
@@ -196,7 +213,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			if f.picture < 0 || f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
 			surf := &w.surfaces[n]
-			if surf.kind == 1 && !s.materials[surf.shader].two_sided &&
+			if surf.kind == 1 && s.groups[f.picture].program.cull==.Front &&
 			   world.dot(c.eye-w.vertices[surf.first_vertex].xyz,surf.axes[2]) < -8 { continue }
 			f.next = s.heads[f.picture]
 			s.heads[f.picture] = int(n)
@@ -204,29 +221,20 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	}
 }
 
-// Only indices change each frame. Gather visible surfaces once per texture.
-collect :: proc(s: ^Scene, c: ^Camera) {
+collect :: proc(s:^Scene,c:^Camera) {
 	mark(s,c)
 	clear(&s.indices)
+	clear(&s.output)
 	clear(&s.batches)
 	if s.has_sky {
+		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
 		for pic,i in s.sky {
-			k := u32(4*i)
+			k:=u32(4*i)
 			append(&s.indices,k,k+1,k+2,k+2,k+3,k)
-			append(&s.batches,Batch{pic,u32(6*i),6,true})
+			append(&s.batches,Batch{pic,u32(6*i),6,true,0,0})
 		}
 	}
-	for head,pic in s.heads {
-		first := len(s.indices)
-		for i := head; i >= 0; i = s.faces[i].next {
-			f := &s.faces[i]
-			if f.grid != nil {
-				patch_indices(f.grid,f.start,c.eye,c.forward,&s.indices)
-			} else {
-				surf := &s.w.surfaces[i]
-				for n in s.w.indices[surf.first_index:surf.first_index+surf.indices] do append(&s.indices,f.start+u32(n))
-			}
-		}
-		if count := len(s.indices)-first; count > 0 do append(&s.batches,Batch{pic,u32(first),u32(count),false})
+	for id in s.order {
+		if s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
 }

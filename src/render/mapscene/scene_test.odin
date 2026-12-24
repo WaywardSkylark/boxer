@@ -96,3 +96,35 @@ quoted_braces :: proc(t: ^testing.T) {
 	testing.expect(t,token(&src).kind == .Word && token(&src).kind == .Word)
 	testing.expect(t,token(&src).kind == .Open && token(&src).kind == .Close)
 }
+
+@(test)
+stage_clock :: proc(t:^testing.T) {
+	c:=camera({},1.6)
+	s:sh.Shader
+	testing.expect(t,sh.parse(`{ {
+		animMap 2 a b c
+		tcMod scroll 0.25 -0.5
+		tcMod scale 2 1
+		rgbGen wave triangle 0 1 0 1
+		alphaGen vertex
+	} }`,&s))
+	sh.finish(&s)
+	p:=&s.stages[0]
+	v:=Vertex{uv={0.5,0},color={1,2,3,42}}
+	testing.expect(t,coordinates(p,&v,&c,1)==UV{1.5,0.5})
+	testing.expect(t,shade(&s,p,&v,&c,0.25)==[4]byte{255,255,255,42})
+	testing.expect(t,animation(p,0.5)==1 && animation(p,1.5)==0)
+	testing.expect(t,sample_wave({.Square,2,1,0,1},0.75)==1)
+}
+
+@(test)
+deformed_positions :: proc(t:^testing.T) {
+	c:=camera({},1.6)
+	points:=[1]Vertex{{normal={0,0,1},pos={1,2,3}}}
+	d:=sh.Deform{kind=.Move,move={1,2,3},wave={.Sin,2,0,0,0}}
+	deform(points[:],&d,&c,1)
+	testing.expect(t,points[0].pos==Vec{3,6,9})
+	d.kind=.Wave
+	deform(points[:],&d,&c,1)
+	testing.expect(t,points[0].pos==Vec{3,6,11})
+}

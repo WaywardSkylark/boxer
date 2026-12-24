@@ -36,7 +36,7 @@ Renderer :: struct {
 	set_layout: vk.DescriptorSetLayout,
 	pools: [dynamic]vk.DescriptorPool,
 	sets_left: u32,
-	sampler: vk.Sampler,
+	sampler,edge: vk.Sampler,
 	pictures: [dynamic]Texture,
 	images: Arena,
 	upload: Ring,
@@ -224,6 +224,7 @@ shutdown :: proc(r: ^Renderer) {
 		vk.DestroyPipelineLayout(d, r.layout, nil)
 		vk.DestroyDescriptorSetLayout(d, r.set_layout, nil)
 		vk.DestroySampler(d, r.sampler, nil)
+		vk.DestroySampler(d,r.edge,nil)
 		for pic in r.pictures do destroy_image(d, pic.image)
 		delete(r.pictures)
 		free_arena(d, &r.images)

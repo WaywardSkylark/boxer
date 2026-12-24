@@ -116,7 +116,7 @@ reduce :: proc(bytes: []byte, w, h: int) -> (int, int) {
 	return nw, nh
 }
 
-add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true) -> (id: int, kind: engine.Kind) {
+add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> (id: int, kind: engine.Kind) {
 	w, h := p.width, p.height
 	if w <= 0 || h <= 0 || w > 8192 || h > 8192 || len(p.rgba) != w*h*4 ||
 	   u32(max(w,h)) > r.properties.limits.maxImageDimension2D {
@@ -141,7 +141,7 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true) -> (id: int, kind:
 		descriptorSetCount = 1, pSetLayouts = &r.set_layout}
 	check(r, vk.AllocateDescriptorSets(r.device, &info, &t.set), "AllocateDescriptorSets") or_return
 	r.sets_left -= 1
-	image_info := vk.DescriptorImageInfo{sampler = r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
+	image_info := vk.DescriptorImageInfo{sampler = edge ? r.edge : r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
 	write := vk.WriteDescriptorSet{sType = .WRITE_DESCRIPTOR_SET, dstSet = t.set, descriptorCount = 1,
 		descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &image_info}
 	vk.UpdateDescriptorSets(r.device, 1, &write, 0, nil)

@@ -23,7 +23,7 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	info := vk.RenderPassBeginInfo{sType = .RENDER_PASS_BEGIN_INFO, renderPass = t.pass, framebuffer = a.framebuffer,
 		renderArea = area, clearValueCount = 2, pClearValues = &clear[0]}
 	vk.CmdBeginRenderPass(cmd, &info, .INLINE)
-	vk.CmdBindPipeline(cmd, .GRAPHICS, t.pipeline)
+	if r.level.scene==nil do vk.CmdBindPipeline(cmd, .GRAPHICS, t.pipeline)
 	vp := vk.Viewport{width = f32(t.size.width), height = f32(t.size.height), maxDepth = 1}
 	vk.CmdSetViewport(cmd, 0, 1, &vp)
 	vk.CmdSetScissor(cmd, 0, 1, &area)
