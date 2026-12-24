@@ -3,6 +3,7 @@ package mapscene
 
 import "core:testing"
 import world "../../world"
+import sh "../script"
 
 @(test)
 curve_and_lod :: proc(t: ^testing.T) {
@@ -37,9 +38,10 @@ camera_and_material :: proc(t: ^testing.T) {
 	testing.expect(t,in_view(&c,{{8,-1,-1},{9,1,1}}))
 	testing.expect(t,!in_view(&c,{{8,9,0},{8,10,1}}))
 	testing.expect(t,!in_view(&c,{{-8,0,0},{-7,1,1}}))
-	src := `/* test */ cull none { map $lightmap } { animMap 2 "art/a" art/b } }`
-	m := parse_material(&src)
-	testing.expect(t,m.picture == "art/a" && m.two_sided)
+	src := `{ /* test */ cull none { map $lightmap } { animMap 2 "art/a" art/b
+	} }`
+	m: sh.Shader
+	testing.expect(t,sh.parse(src,&m) && m.stages[1].images[0] == "art/a" && m.cull == .Both)
 	testing.expect(t,lighting({128,64,32}) == [4]byte{255,127,63,255})
 }
 
@@ -90,7 +92,74 @@ empty_entity_value :: proc(t: ^testing.T) {
 quoted_braces :: proc(t: ^testing.T) {
 	v := spawn(`{ "}" "{" "classname" "info_player_intermission" "origin" "6 7 8" }`)
 	testing.expect(t,v.eye == Vec{6,7,8})
-	src := `"}" "{" { map art/a } }`
-	m := parse_material(&src)
-	testing.expect(t,m.picture == "art/a" && token(&src).kind == .End)
+	src := `"}" "{" { }`
+	testing.expect(t,token(&src).kind == .Word && token(&src).kind == .Word)
+	testing.expect(t,token(&src).kind == .Open && token(&src).kind == .Close)
+}
+
+@(test)
+stage_clock :: proc(t:^testing.T) {
+	c:=camera({},1.6)
+	s:sh.Shader
+	testing.expect(t,sh.parse(`{ {
+		animMap 2 a b c
+		tcMod scroll 0.25 -0.5
+		tcMod scale 2 1
+		rgbGen wave triangle 0 1 0 1
+		alphaGen vertex
+	} }`,&s))
+	sh.finish(&s)
+	p:=&s.stages[0]
+	v:=Vertex{uv={0.5,0},color={1,2,3,42}}
+	testing.expect(t,coordinates(p,&v,&c,1)==UV{1.5,0.5})
+	testing.expect(t,shade(&s,p,&v,&c,0.25)==[4]byte{255,255,255,42})
+	testing.expect(t,animation(p,0.5)==1 && animation(p,1.5)==0)
+	testing.expect(t,sample_wave({.Square,2,1,0,1},0.75)==1)
+}
+
+@(test)
+deformed_positions :: proc(t:^testing.T) {
+	c:=camera({},1.6)
+	points:=[1]Vertex{{normal={0,0,1},pos={1,2,3}}}
+	d:=sh.Deform{kind=.Move,move={1,2,3},wave={.Sin,2,0,0,0}}
+	deform(points[:],&d,&c,1)
+	testing.expect(t,points[0].pos==Vec{3,6,9})
+	d.kind=.Wave
+	deform(points[:],&d,&c,1)
+	testing.expect(t,points[0].pos==Vec{3,6,11})
+}
+
+@(test)
+fog_and_cloud :: proc(t:^testing.T) {
+	c:=camera(View{eye={-8,0,0}},1.6)
+	f:=Fog{normal={1,0,0},scale=1.0/128}
+	testing.expect(t,fog_factor(fog_uv(&f,&c,{-1,0,0}))==0)
+	testing.expect(t,fog_factor(fog_uv(&f,&c,{32,0,0}))==1)
+	uv:=cloud_uv({0,0,512},512)
+	testing.expect(t,abs(uv.x-1.5707963)<0.0001 && uv.x==uv.y)
+	buf:=fog_pixels()
+	defer delete(buf)
+	testing.expect(t,buf[3]==0 && buf[len(buf)-1]==255)
+}
+
+@(test)
+inline_poses :: proc(t:^testing.T) {
+	w:world.World
+	w.models=[]world.Model{{},{bounds={{-16,-16,0},{16,16,48}}}}
+	w.entities=`{ "classname" "func_door" "model" "*1" "spawnflags" "1" "angle" "-1" }
+	             { "classname" "func_plat" "model" "*1" "origin" "1 2 100" }`
+	items:=instances(&w)
+	defer delete(items)
+	testing.expect(t,len(items)==2 && items[0].origin.z==40 && items[1].origin.z==60)
+}
+
+@(test)
+triangle_vertex_light :: proc(t:^testing.T) {
+	surf:=world.Surface{kind=3,lightmap= -1}
+	p:=sh.implicit("test",lightmap_index(&surf))
+	v:=Vertex{color={17,38,43,255}}
+	c:=camera({},1)
+	testing.expect(t,shade(&p,&p.stages[0],&v,&c,0)==v.color)
+	surf.kind=1
+	testing.expect(t,lightmap_index(&surf)== -1)
 }

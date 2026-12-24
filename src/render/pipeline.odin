@@ -2,6 +2,8 @@
 package render
 
 import "core:mem"
+import ms "mapscene"
+import sh "script"
 import vk "vendor:vulkan"
 import engine "../core"
 
@@ -9,14 +11,16 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	binding := vk.DescriptorSetLayoutBinding{descriptorType = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1, stageFlags = {.FRAGMENT}}
 	set := vk.DescriptorSetLayoutCreateInfo{sType = .DESCRIPTOR_SET_LAYOUT_CREATE_INFO, bindingCount = 1, pBindings = &binding}
 	check(r, vk.CreateDescriptorSetLayout(r.device, &set, nil, &r.set_layout), "CreateDescriptorSetLayout") or_return
-	push := vk.PushConstantRange{stageFlags = {.VERTEX}, size = 64}
+	push := vk.PushConstantRange{stageFlags = {.VERTEX}, size = 68}
 	sets := [2]vk.DescriptorSetLayout{r.set_layout, r.set_layout}
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 2,
 		pSetLayouts = &sets[0], pushConstantRangeCount = 1, pPushConstantRanges = &push}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
 	sampler := vk.SamplerCreateInfo{sType = .SAMPLER_CREATE_INFO, minFilter = .LINEAR, magFilter = .LINEAR,
-		mipmapMode = .LINEAR, maxLod = vk.LOD_CLAMP_NONE}
-	return check(r, vk.CreateSampler(r.device, &sampler, nil, &r.sampler), "CreateSampler")
+		mipmapMode = .NEAREST, maxLod = vk.LOD_CLAMP_NONE}
+	check(r, vk.CreateSampler(r.device, &sampler, nil, &r.sampler), "CreateSampler") or_return
+	sampler.addressModeU,sampler.addressModeV=.CLAMP_TO_EDGE,.CLAMP_TO_EDGE
+	return check(r,vk.CreateSampler(r.device,&sampler,nil,&r.edge),"Clamp sampler")
 }
 
 grow_pool :: proc(r: ^Renderer) -> engine.Kind {
@@ -75,6 +79,8 @@ shader :: proc(r: ^Renderer, bytes: []byte) -> (module: vk.ShaderModule, kind: e
 }
 
 create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
+	l:=&r.level
+	if l.scene!=nil && l.pipelines!=nil && l.format==r.target.format {return .None}
 	vs, fs := #load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv")
 	if r.level.scene != nil {
 		vs, fs = #load("shaders/map.vert.spv"), #load("shaders/map.frag.spv")
@@ -83,6 +89,29 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	defer vk.DestroyShaderModule(r.device, vert, nil)
 	frag := shader(r, fs) or_return
 	defer vk.DestroyShaderModule(r.device, frag, nil)
+	if l.scene==nil {return graphics(r,vert,frag,{},&r.target.pipeline)}
+	free_pipelines(r)
+	l.format=r.target.format
+	l.pipelines=make([]vk.Pipeline,len(l.scene.modes))
+	for m,i in l.scene.modes do graphics(r,vert,frag,m,&l.pipelines[i]) or_return
+	return .None
+}
+
+blend_factor :: proc(n:u32,src:bool) -> vk.BlendFactor {
+	switch n {
+	case 1:return .ZERO
+	case 3:return src ? .DST_COLOR : .SRC_COLOR
+	case 4:return src ? .ONE_MINUS_DST_COLOR : .ONE_MINUS_SRC_COLOR
+	case 5:return .SRC_ALPHA
+	case 6:return .ONE_MINUS_SRC_ALPHA
+	case 7:return .DST_ALPHA
+	case 8:return .ONE_MINUS_DST_ALPHA
+	case 9:return .SRC_ALPHA_SATURATE
+	}
+	return .ONE
+}
+
+graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline) -> engine.Kind {
 	stages := [2]vk.PipelineShaderStageCreateInfo{
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.VERTEX}, module = vert, pName = "main"},
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
@@ -101,20 +130,32 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 		srcColorBlendFactor = .SRC_ALPHA, dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA,
 		srcAlphaBlendFactor = .ONE, dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA}
 	blend := vk.PipelineColorBlendStateCreateInfo{sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = &attachment}
-	binding := vk.VertexInputBindingDescription{stride = 32, inputRate = .VERTEX}
-	attrs := [4]vk.VertexInputAttributeDescription{
+	binding := vk.VertexInputBindingDescription{stride = 24, inputRate = .VERTEX}
+	attrs := [3]vk.VertexInputAttributeDescription{
 		{0, 0, .R32G32B32_SFLOAT, 0}, {1, 0, .R32G32_SFLOAT, 12},
-		{2, 0, .R32G32_SFLOAT, 20}, {3, 0, .R8G8B8A8_UNORM, 28},
+		{2, 0, .R8G8B8A8_UNORM, 20},
 	}
 	if r.level.scene != nil {
 		vertex.vertexBindingDescriptionCount, vertex.pVertexBindingDescriptions = 1, &binding
-		vertex.vertexAttributeDescriptionCount, vertex.pVertexAttributeDescriptions = 4, &attrs[0]
-		depth.depthCompareOp = .LESS_OR_EQUAL
-		attachment.blendEnable = false
+		vertex.vertexAttributeDescriptionCount, vertex.pVertexAttributeDescriptions = 3, &attrs[0]
+		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : .LESS_OR_EQUAL
+		depth.depthWriteEnable = m.state&sh.DEPTH_WRITE!=0
+		depth.depthTestEnable = m.state&sh.DEPTH_OFF==0
+		raster.frontFace=.CLOCKWISE
+		if m.cull==.Front do raster.cullMode={.BACK}
+		if m.cull==.Back do raster.cullMode={.FRONT}
+		raster.depthBiasEnable=b32(m.offset)
+		raster.depthBiasConstantFactor= -2
+		raster.depthBiasSlopeFactor= -1
+		attachment.blendEnable=m.state&255!=0
+		attachment.srcColorBlendFactor=blend_factor(m.state&15,true)
+		attachment.dstColorBlendFactor=blend_factor((m.state>>4)&15,false)
+		attachment.srcAlphaBlendFactor=attachment.srcColorBlendFactor
+		attachment.dstAlphaBlendFactor=attachment.dstColorBlendFactor
 	}
 	info := vk.GraphicsPipelineCreateInfo{sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = &stages[0],
 		pVertexInputState = &vertex, pInputAssemblyState = &assembly, pViewportState = &viewport, pRasterizationState = &raster,
 		pMultisampleState = &ms, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
 		layout = r.layout, renderPass = r.target.pass, basePipelineIndex = -1}
-	return check(r, vk.CreateGraphicsPipelines(r.device, r.cache, 1, &info, nil, &r.target.pipeline), "CreateGraphicsPipelines")
+	return check(r, vk.CreateGraphicsPipelines(r.device, r.cache, 1, &info, nil, dst), "CreateGraphicsPipelines")
 }
