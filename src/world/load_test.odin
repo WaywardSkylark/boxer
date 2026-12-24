@@ -152,3 +152,45 @@ fallback_and_flare :: proc(t:^testing.T) {
 	testing.expect(t,load(&w,data,&e)==.Drop)
 	testing.expect(t,w.surfaces[0].kind==4)
 }
+
+@(test)
+modern_lump_sizes :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	w:World
+	defer destroy(&w)
+	// Keep the original references valid while padding each table independently.
+	for spec in ([6][2]int{{2,131073*16},{10,524289*44},{11,524289*4},
+	                       {14,171*49152},{15,1048577*8},{7,257*40}}) {
+		data:=make([]byte,len(base)+spec[1])
+		defer delete(data)
+		copy(data,base)
+		l:=&view(data,Header)[0].lumps[spec[0]]
+		copy(data[len(base):],base[l.offset:l.offset+l.size])
+		l^={i32(len(base)),i32(spec[1])}
+		e:engine.Errors
+		expected:engine.Kind=spec[0]==7 ? .Drop : .None
+		testing.expect(t,load(&w,data,&e)==expected)
+		destroy(&w)
+	}
+}
+
+@(test)
+unused_nodes :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	data:=make([]byte,len(base)+2*size_of(Node))
+	defer delete(data)
+	copy(data,base)
+	h:=&view(data,Header)[0]
+	h.lumps[3]={i32(len(base)),2*size_of(Node)}
+	nodes:=view(data[len(base):],Node)
+	nodes[0]=Node{plane=1,children={-1,-2}}
+	nodes[1]=nodes[0]
+	w:World
+	defer destroy(&w)
+	e:engine.Errors
+	testing.expect(t,load(&w,data,&e)==.None)
+	nodes[1].children[0]=1
+	testing.expect(t,load(&w,data,&e)==.Drop)
+}

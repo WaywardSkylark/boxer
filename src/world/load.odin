@@ -137,13 +137,12 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 		return engine.raise_error(errors,.Drop,"BSP header")
 	}
 	widths := [17]int{1,72,16,36,48,4,4,40,12,8,44,4,72,104,49152,8,1}
-	limits := [17]int{262144,1024,131072,131072,131072,131072,262144,256,32768,131072,524288,524288,256,131072,170,1048576,2097152}
 	w.data = make([]byte,len(bytes))
 	copy(w.data,bytes)
 	b: [17][]byte
 	for l,i in header.lumps {
 		a,z := int(l.offset),int(l.size)
-		if a<0 || z<0 || a+z>len(bytes) || z%widths[i]!=0 || z/widths[i]>limits[i] ||
+		if a<0 || z<0 || a+z>len(bytes) || z%widths[i]!=0 || (i==7 && z/widths[i]>256) ||
 		   (z>0 && (a<size_of(Header) || a%4!=0)) {
 			return engine.raise_error(errors,.Drop,"BSP lump range or size")
 		}
@@ -211,17 +210,17 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	}
 	for l in w.leaves {
 		if !span(l.first_surface,l.surfaces,len(w.leaf_surfaces)) || !span(l.first_brush,l.brushes,len(w.leaf_brushes)) ||
-		   l.cluster < -1 || l.cluster>=131072 || l.area < -1 || l.area>=256 {
+		   l.cluster < -1 || l.cluster>=128*1024*1024 || l.area < -1 || l.area>=256 {
 			return engine.raise_error(errors,.Drop,"BSP leaf")
 		}
 		w.clusters=max(w.clusters,int(l.cluster)+1)
 		w.areas=max(w.areas,int(l.area)+1)
 	}
-	seen:=make([]bool,len(w.nodes))
+	seen:=make([]u8,len(w.nodes))
 	defer delete(seen)
 	if !tree(&w,seen,0,0) { return engine.raise_error(errors,.Drop,"BSP node tree") }
-	for found in seen {
-		if !found { return engine.raise_error(errors,.Drop,"unreachable BSP node") }
+	for state,i in seen {
+		if state==0 && !tree(&w,seen,i32(i),0) { return engine.raise_error(errors,.Drop,"BSP unused node tree") }
 	}
 	// Some flares have a zero fog field even when no fog table exists.
 	// Keep the checksum bytes intact and expose only usable indices.
@@ -240,7 +239,7 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	if reason:=check_surfaces(&w); reason!="" { return engine.raise_error(errors,.Drop,reason) }
 	if len(b[16])>0 {
 		vis:=view(b[16],i32)
-		if len(vis)<2 || int(vis[0])<w.clusters || vis[0]>131072 || vis[1]<(vis[0]+7)/8 ||
+		if len(vis)<2 || int(vis[0])<w.clusters || int(vis[1])<(int(vis[0])+7)/8 ||
 		   int(vis[0])*int(vis[1])!=len(b[16])-8 { return engine.raise_error(errors,.Drop,"BSP visibility") }
 		w.clusters,w.stride=int(vis[0]),int(vis[1])
 		w.visibility=b[16][8:]
@@ -259,10 +258,12 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	return .None
 }
 
-tree :: proc(w: ^World, seen: []bool, n: i32, depth: int) -> bool {
+tree :: proc(w: ^World, seen: []u8, n: i32, depth: int) -> bool {
 	if n<0 { return -1-int(n)<len(w.leaves) }
-	if !valid(n,len(w.nodes)) || seen[n] || depth>=256 { return false }
-	seen[n]=true
+	if !valid(n,len(w.nodes)) || seen[n]==1 || depth>=256 { return false }
+	if seen[n]==2 do return true
+	seen[n]=1
+	defer seen[n]=2
 	node:=w.nodes[n]
 	return valid(node.plane,len(w.planes)-6) && tree(w,seen,node.children[0],depth+1) && tree(w,seen,node.children[1],depth+1)
 }
