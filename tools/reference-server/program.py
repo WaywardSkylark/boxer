@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run from the repository root with an already built dedicated executable."""
 import os
+from pathlib import Path
+import sys
 import signal
 import subprocess
 import tempfile
@@ -17,7 +19,10 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
         out = p.communicate(b"echo last", timeout=15)[0]
         assert p.returncode == 0 and b"last" in out and b"Shutting down" in out, out
 
-    with start("+map", "missing") as p:
+    broken = Path(root, "baseq3", "maps", "broken.bsp")
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"bad")
+    with start("+map", "broken") as p:
         try:
             assert b"127.0.0.1" in p.stdout.readline()
             p.stdin.write(b"echo par")
@@ -27,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
             p.stdin.flush()
             p.wait(timeout=15)
             out = p.stdout.read()
+            assert b"Server dropped" in out, out
             assert p.returncode == 0 and b"partial" in out and b"Shutting down" in out, out
         finally:
             if p.poll() is None:
@@ -48,3 +54,36 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
                 if p.poll() is None:
                     p.kill()
 print("program\tterminal\tok")
+
+# Optional installed-map test. Use a real socket and keep stdin partially
+# filled while checking that the frame loop still services datagrams.
+if len(sys.argv) == 2:
+    import socket
+
+    cmd = ["build/iodinquake3", "+set", "fs_basepath", sys.argv[1],
+           "+set", "g_log", "", "+set", "net_ip", "127.0.0.1",
+           "+set", "net_port", "0", "+map", "q3dm17"]
+    with start() as p, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        try:
+            client.bind(("127.0.0.1", 0))
+            client.settimeout(15)
+            listening = p.stdout.readline()
+            assert b"127.0.0.1:" in listening, listening
+            endpoint = ("127.0.0.1", int(listening.rsplit(b":", 1)[1]))
+            p.stdin.write(b"stat")
+            p.stdin.flush()
+            for name in [b"getinfo", b"getstatus"]:
+                client.sendto(b"\xff" * 4 + name + b" test", endpoint)
+                data, source = client.recvfrom(16384)
+                assert source == endpoint and b"q3dm17" in data and b"test" in data
+            p.stdin.write(b"us\nmap_restart 0\n")
+            p.stdin.flush()
+            time.sleep(0.5)
+            out = p.communicate(b"devmap q3dm1\nkillserver\nstatus\nquit\n", timeout=30)[0]
+            assert p.returncode == 0 and b"map: q3dm17" in out
+            assert b"Restarted map q3dm17" in out and b"Running map q3dm1" in out
+            assert b"Server is not running." in out and b"Server dropped" not in out
+        finally:
+            if p.poll() is None:
+                p.kill()
+    print("program\tudp\tok")

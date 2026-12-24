@@ -52,6 +52,7 @@ Event :: enum i32 {
 Server :: struct {
     quit: bool,
     program: ^Game,
+    bsp: Map,
     serial, clock: i32,
     frame_number, last_reset: u64,
     engine: ^core.Engine,

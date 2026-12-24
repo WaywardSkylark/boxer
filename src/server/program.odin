@@ -13,7 +13,7 @@ dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
         {"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath","",c.INIT},
         {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.INIT},
-        {"net_port","27960",c.INIT},
+        {"net_port","27960",c.INIT},{"sv_mapChecksum","",c.ROM},
     }) {
         _,err := c.get(&s.console,v.name,v.initial,v.flags)
         if err != .None do return err
@@ -113,7 +113,18 @@ restart_map :: proc(s: ^Server,delay: i32) -> core.Kind {
 spawn :: proc(s: ^Server,map_name: string,dev := false,reloading := false) -> core.Kind {
     name := strings.clone(map_name)
     defer delete(name)
-    if !files.safe_path(name) || len(name)>55 do return bad(s,"Invalid map name")
+    path := strings.concatenate({"maps/",name,".bsp"})
+    defer delete(path)
+    if len(path)>=64 || !files.safe_path(name) {
+        c.say(&s.console,"Invalid map name\n")
+        return .None
+    }
+    f,found := files.open(s.fs,path)
+    if !found {
+        c.say(&s.console,"Can't find map %s\n",path)
+        return .None
+    }
+    files.close(&f)
     c.say(&s.console,"Loading map %s\n",name)
     stop_game(s) or_return
     apply_settings(s) or_return
@@ -126,11 +137,11 @@ spawn :: proc(s: ^Server,map_name: string,dev := false,reloading := false) -> co
     feed: i32
     crypto.rand_bytes((cast(^[4]byte)&feed)[:])
     files.restart(s.fs,feed,nil)
+    load_map(s,path) or_return
     begin_level(s,name,next_id(s),feed) or_return
     _,err := c.set(&s.console,"sv_running","1",.Engine)
     if err != .None do return err
-    world := World{entities=`{ "classname" "worldspawn" } { "classname" "info_player_deathmatch" "origin" "0 0 64" }`}
-    start_game(s,s.program,world,feed) or_return
+    start_game(s,s.program,map_world(&s.bsp),s.clock) or_return
     c.change(&s.console,s.console.cheats,dev ? "1" : "0",true)
     core.mark(&s.engine.hunk)
     c.say(&s.console,"Running map %s\n",name)
@@ -146,6 +157,7 @@ shutdown :: proc(s: ^Server) -> core.Kind {
     err := stop_game(s)
     for &cl in s.clients do release_client(&cl)
     clear_level(s)
+    release_map(s)
     if s.program != nil { free(s.program); s.program = nil }
     c.change(&s.console,c.find(&s.console,"sv_running"),"0",true)
     return err

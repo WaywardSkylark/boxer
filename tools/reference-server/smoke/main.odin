@@ -3,6 +3,8 @@ package main
 
 import "core:fmt"
 import "core:os"
+import "core:math"
+import cm "../../../src/world"
 import "../../../src/core"
 import "../../../src/files"
 import c "../../../src/console"
@@ -17,7 +19,10 @@ Client :: struct {
     id, feed, reliable, sent, key: i32,
     challenge: i32,
     connected,primed: bool,
-    snapshots,deltas: int,
+    snapshots,deltas,states,restarts: int,
+    move: i8,
+    yaw: i32,
+    map_name: [64]byte,
     ps: p.Player,
     baseline,entities: [1024]p.Entity,
     present: [1024]bool,
@@ -56,9 +61,17 @@ receive :: proc(host: rawptr,to: net.Address,data: []byte) {
         cmd,ok := p.read_string(&m,text[:])
         assert(ok && seq == cl.reliable+1)
         cl.reliable,cl.key = seq,p.hash_key(cmd,32)
+        argv: [4]string
+        args := c.tokenize(cmd,argv[:])
+        if len(args)>0 && args[0]=="map_restart" do cl.restarts += 1
+        if len(args)==3 && args[0]=="cs" && args[1]=="1" {
+            cl.id = c.integer(s.field(args[2],"sv_serverid"))
+        }
         op = get(&m,8)
     }
     if op == 2 {
+        cl.states += 1
+        cl.baseline,cl.present,cl.ps,cl.map_name = {},{},{},{}
         cl.reliable = get(&m,32)
         for {
             tag := get(&m,8)
@@ -67,6 +80,7 @@ receive :: proc(host: rawptr,to: net.Address,data: []byte) {
                 index := get(&m,16)
                 v,ok := p.read_string(&m,text[:])
                 assert(ok && index < 1024)
+                if index == 0 do copy(cl.map_name[:],s.field(v,"mapname"))
                 if index == 1 do cl.id = c.integer(s.field(v,"sv_serverid"))
             } else {
                 assert(tag == 4)
@@ -118,7 +132,8 @@ write :: proc(srv: ^s.Server,cl: ^Client,cmd: string,move: bool) -> core.Kind {
         p.write_bits(&m,cl.snapshots == 0 ? 3 : 2,8)
         p.write_bits(&m,1,8)
         key := cl.feed ~ cl.channel.incoming ~ cl.key
-        user := p.Command{serverTime=srv.level.time,forwardmove=32,weapon=2}
+        user := p.Command{serverTime=srv.level.time,forwardmove=cl.move,weapon=2}
+        user.angles[1] = cl.yaw-cl.ps.delta_angles[1]
         p.write_command(&m,key,{},user)
     }
     assert(p.write_bits(&m,5,8))
@@ -127,7 +142,7 @@ write :: proc(srv: ^s.Server,cl: ^Client,cmd: string,move: bool) -> core.Kind {
     return s.packet(srv,cl.address,wire)
 }
 
-run :: proc(e: ^core.Engine,root: string) -> core.Kind {
+run :: proc(e: ^core.Engine,root: string,real: bool) -> core.Kind {
     core.start(e,16<<20) or_return
     fs: files.System
     files.init(&fs,&e.errors,"",731)
@@ -142,13 +157,20 @@ run :: proc(e: ^core.Engine,root: string) -> core.Kind {
     srv.host,srv.send = cl,receive
     _,err := c.set(&srv.console,"g_log","",.Engine)
     if err != .None do return err
-    s.begin_level(srv,"arena",17,fs.feed) or_return
-    g := new(s.Game)
-    defer free(g)
-    world := s.World{
-        entities=`{ "classname" "worldspawn" } { "classname" "info_player_deathmatch" "origin" "0 0 64" }`}
-    defer s.stop_game(srv)
-    s.start_game(srv,g,world,1234) or_return
+    defer s.shutdown(srv)
+    if real {
+        s.dedicated(srv) or_return
+        c.execute_line(&srv.console,"map q3dm17") or_return
+        if srv.program == nil do return core.raise_error(&e.errors,.Drop,"missing test map")
+    } else {
+        cl.move = 32
+        s.begin_level(srv,"arena",17,fs.feed) or_return
+        g := new(s.Game)
+        srv.program = g
+        world := s.World{
+            entities=`{ "classname" "worldspawn" } { "classname" "info_player_deathmatch" "origin" "0 0 64" }`}
+        s.start_game(srv,g,world,1234) or_return
+    }
     cl.address,_ = net.parse("127.0.0.1:29121")
     buf: [1400]byte
     s.packet(srv,cl.address,net.packet(buf[:],"getchallenge 42 Quake3Arena")) or_return
@@ -162,14 +184,8 @@ run :: proc(e: ^core.Engine,root: string) -> core.Kind {
     s.packet(srv,cl.address,buf[:12+len(tail)]) or_return
     assert(cl.connected)
     cl.channel = p.Channel{client=true,qport=27,outgoing=1,challenge=cl.challenge,storage=cl.assembly[:]}
-    write(srv,cl,"",false) or_return
-    assert(cl.primed && cl.id == 17 && cl.feed == fs.feed)
-    cg,found := files.pak_for(&fs,"vm/cgame.qvm")
-    ui,ui_found := files.pak_for(&fs,"vm/ui.qvm")
-    assert(found && ui_found)
-    pure := fmt.bprintf(text[:],"cp %d %d %d @ %d %d",cl.id,cg.pure,ui.pure,cg.pure,cl.feed~cg.pure~1)
-    write(srv,cl,pure,true) or_return
-    assert(srv.clients[0].state == .Active)
+    join(srv,cl) or_return
+    if real do return exercise_map(srv,cl)
     start := srv.level.time
     for i in 0..<12000 {
         s.frame(srv,50) or_return
@@ -183,14 +199,103 @@ run :: proc(e: ^core.Engine,root: string) -> core.Kind {
     s.frame(srv,2100) or_return
     assert(srv.clients[0].state == .Free)
     fmt.printf("session\t12000\t600000 %d %d\n",cl.snapshots,cl.deltas)
-    return s.stop_game(srv)
+    return .None
 }
 
 main :: proc() {
-    if len(os.args) != 2 do os.exit(2)
+    if len(os.args) != 2 && len(os.args) != 3 do os.exit(2)
     e: core.Engine
-    err := run(&e,os.args[1])
+    err := run(&e,os.args[1],len(os.args)==3)
     if err != .None do fmt.eprintln(string(e.errors.message[:e.errors.length]))
     core.destroy(&e)
     if err != .None do os.exit(1)
+}
+
+join :: proc(srv: ^s.Server,cl: ^Client) -> core.Kind {
+    text: [1024]byte
+    cl.primed = false
+    write(srv,cl,"",false) or_return
+    assert(cl.primed && cl.id == srv.level.id && cl.feed == srv.fs.feed)
+    cg,found := files.pak_for(srv.fs,"vm/cgame.qvm")
+    ui,ui_found := files.pak_for(srv.fs,"vm/ui.qvm")
+    assert(found && ui_found)
+    pure := fmt.bprintf(text[:],"cp %d %d %d @ %d %d",cl.id,cg.pure,ui.pure,cg.pure,cl.feed~cg.pure~1)
+    write(srv,cl,pure,true) or_return
+    assert(srv.clients[0].state == .Active)
+    return .None
+}
+
+ticks :: proc(srv: ^s.Server,cl: ^Client,count: int) -> core.Kind {
+    for _ in 0..<count {
+        s.frame(srv,50) or_return
+        write(srv,cl,"",true) or_return
+        assert(srv.clients[0].state == .Active)
+    }
+    return .None
+}
+
+// Choose a level route from the spawn to a vertical surface. Probe the BSP
+// directly, then check the independent result of movement through qagame.
+route :: proc(w: ^cm.World,p: s.Vec) -> (yaw: i32,dir: s.Vec,distance: f32) {
+    hull := cm.Bounds{{-15,-15,-24},{15,15,32}}
+    for i in 0..<64 {
+        a := f32(i)*f32(math.PI/32)
+        v := s.Vec{math.cos(a),math.sin(a),0}
+        hit := cm.trace(w,p,p+v*900,hull,0,0x10001)
+        length := hit.fraction*900
+        if hit.fraction == 1 || length < 32 || abs(hit.plane.normal[2]) > 0.01 do continue
+        if v[0]*hit.plane.normal[0]+v[1]*hit.plane.normal[1] > -0.999 do continue
+        high := p+s.Vec{0,0,20}
+        if cm.trace(w,high,high+v*(length+4),hull,0,0x10001).fraction == 1 do continue
+        level := true
+        for d: f32 = 0; d<length; d+=8 {
+            here := p+v*d
+            if cm.trace(w,here,here-s.Vec{0,0,2},hull,0,0x10001).fraction == 1 {
+                level = false
+                break
+            }
+        }
+        if level && (distance == 0 || length < distance) {
+            yaw,dir,distance = i32(i*1024),v,length
+        }
+    }
+    return
+}
+
+exercise_map :: proc(srv: ^s.Server,cl: ^Client) -> core.Kind {
+    assert(c.c_text(string(cl.map_name[:])) == "q3dm17")
+    ticks(srv,cl,30) or_return
+    assert(cl.ps.groundEntityNum == 1022 && cl.ps.velocity[2] == 0)
+    start := cl.ps.origin
+    yaw,dir,distance := route(&srv.bsp,start)
+    assert(distance > 0)
+    cl.move,cl.yaw = 100,yaw
+    ticks(srv,cl,30+int(distance/10)) or_return
+    delta := cl.ps.origin-start
+    walked := dir[0]*delta[0]+dir[1]*delta[1]
+    assert(walked > 16 && abs(walked-distance) < 3)
+    stopped := cl.ps.origin
+    ticks(srv,cl,10) or_return
+    drift := cl.ps.origin-stopped
+    assert(abs(dir[0]*drift[0]+dir[1]*drift[1]) < 1)
+    cl.move = 0
+    id,feed := cl.id,cl.feed
+    memory := raw_data(srv.program.module.memory)
+    c.execute_line(&srv.console,"map_restart 1") or_return
+    assert(srv.level.restart_at != 0)
+    ticks(srv,cl,26) or_return
+    assert(cl.restarts == 1 && cl.id > id && cl.id == srv.level.id && cl.feed == feed)
+    assert(cl.states == 1 && raw_data(srv.program.module.memory) == memory)
+    id = cl.id
+    c.execute_line(&srv.console,"map q3dm1") or_return
+    assert(srv.clients[0].state == .Connected)
+    join(srv,cl) or_return
+    ticks(srv,cl,20) or_return
+    assert(cl.states == 2 && cl.id > id && c.c_text(string(cl.map_name[:])) == "q3dm1")
+    write(srv,cl,"disconnect",false) or_return
+    assert(srv.clients[0].state == .Zombie)
+    s.frame(srv,2100) or_return
+    assert(srv.clients[0].state == .Free)
+    fmt.printf("maps\t%d\t%d %d\n",cl.states,cl.restarts,cl.snapshots)
+    return .None
 }
