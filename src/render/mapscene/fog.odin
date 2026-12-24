@@ -64,3 +64,27 @@ adjust_fog :: proc(color:^[4]byte,mode:sh.Fog_Adjust,factor:f32) {
 		x=byte(f32(x)*(1-factor))
 	}
 }
+
+fog_at :: proc(s:^Scene,b:world.Bounds,strict:=false) -> int {
+	if s.w==nil {return -1}
+	volumes: for fog,i in s.w.fogs {
+		if fog.brush<0 || int(fog.brush)>=len(s.w.brushes) {continue}
+		box:=s.w.brushes[fog.brush].bounds
+		for k in 0..<3 {
+			if b[0][k]>box[1][k] || b[1][k]<box[0][k] {continue volumes}
+			if strict && (b[0][k]==box[1][k] || b[1][k]==box[0][k]) {continue volumes}
+		}
+		return i
+	}
+	return -1
+}
+
+material_fog :: proc(s:^Scene,g:^Group) {
+	g.fog_mode= -1
+	p:=&g.program
+	if len(s.fogs)>0 && (p.sort<=3 || p.contents&64!=0) {
+		state:u32=0x65
+		if p.sort<=3 do state|=sh.EQUAL
+		g.fog_mode=mode(s,{state,p.cull,p.offset})
+	}
+}

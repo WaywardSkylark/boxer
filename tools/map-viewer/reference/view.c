@@ -36,6 +36,8 @@ static void entity(const refEntity_t *e) {
     }
 }
 
+#include "jobs.h"
+
 static void scene(const refdef_t *input) {
     if(requested || (input->rdflags&RDF_NOWORLDMODEL)) { gl.RenderScene(input); return; }
     refdef_t v={0};
@@ -51,7 +53,9 @@ static void scene(const refdef_t *input) {
     v.fov_x=90; v.fov_y=atan2(H,W)*360/M_PI;
     v.time=atoi(getenv("VIEW_MS"));
     gl.ClearScene();
-    for(int i=0;i<nentities;i++) gl.AddRefEntityToScene(&entities[i]);
+    const char *job=getenv("VIEW_JOB");
+    if(job && *job) fixed_scene(job,&v);
+    else for(int i=0;i<nentities;i++) gl.AddRefEntityToScene(&entities[i]);
     gl.RenderScene(&v);
     gl.TakeVideoFrame(W,H,readback,encoded,qfalse);
     requested=1;

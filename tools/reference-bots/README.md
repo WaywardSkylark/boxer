@@ -88,3 +88,22 @@ reader replaces the negative portal reference with a positive cluster
 number, then uses its negative as a portal subscript. The port reads both
 the front cluster and the local number from the original portal. This
 case is covered by the synthetic test and excluded from C comparisons.
+
+## Travel and prediction
+
+Run `COMPARE_ROUTES=1 sh tools/reference-bots/aas.sh "$Q3_ROOT" 1024`.
+The reference builds its routing tables in memory from the original C
+routines. It does not read or write a route cache. Starts and goals come
+from areas with outgoing reachabilities. The comparison alternates default
+travel flags and permission for bridges and rocket jumps. It compares time,
+first reachability, limited route predictions and alternative portal goals.
+Client motion runs eight simulated frames with varying commands, stop events
+and time steps. Both sides use the same synthetic water boundary below Z -96
+and trace the installed AAS geometry without dynamic obstacles.
+
+The port keeps reverse links in C traversal order and calculates travel
+within each area on demand. Changing the enabled state of an area invalidates
+the tables. Per-map caches hold at most 1,024 tables and 2,097,152 costs.
+Out-of-range travel totals are discarded to avoid wrapping into shorter
+routes. Search work is bounded even for cyclic input. No stock AAS requires
+generation of reachabilities, cluster building or an optimization pass.

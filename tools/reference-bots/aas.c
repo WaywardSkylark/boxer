@@ -18,7 +18,7 @@ void *GetMemory(unsigned long n) { return calloc(1,n); }
 void *GetClearedMemory(unsigned long n) { return calloc(1,n); }
 void FreeMemory(void *p) { free(p); }
 char *LibVarGetString(const char *name) { return checksum; }
-float LibVarValue(const char *name,const char *value) { return 65536; }
+float LibVarValue(const char *name,const char *value) { return !strcmp(name,"max_aaslinks") ? 65536 : atof(value); }
 void QDECL Com_Error(int code,const char *fmt,...) { abort(); }
 void QDECL Com_Printf(const char *fmt,...) {}
 void QDECL AAS_Error(char *fmt,...) { abort(); }
@@ -44,6 +44,70 @@ static unsigned bits(float f) { unsigned u; memcpy(&u,&f,4); return u; }
 static void vec(vec3_t p) { printf(" %u %u %u",bits(p[0]),bits(p[1]),bits(p[2])); }
 static int face(aas_face_t *f) { return f ? f-aasworld.faces : 0; }
 
+int AvailableMemory(void) { return 1<<26; }
+void AAS_InitTravelFlagFromType(void), AAS_InitAreaContentsTravelFlags(void);
+void AAS_InitRoutingUpdate(void), AAS_CreateReversedReachability(void);
+void AAS_InitClusterAreaCache(void), AAS_InitPortalCache(void);
+void AAS_CalculateAreaTravelTimes(void), AAS_InitPortalMaxTravelTimes(void);
+void AAS_InitReachabilityAreas(void);
+int AAS_AreaReachabilityToGoalArea(int,vec3_t,int,int);
+void QDECL Log_Write(char *fmt,...) {}
+void AAS_DebugLine(vec3_t start,vec3_t end,int color) {}
+static int contents(vec3_t point) { return point[2]<-96 ? CONTENTS_WATER : 0; }
+static void routes(int count) {
+    AAS_InitSettings();
+    AAS_InitAlternativeRouting();
+    botimport.PointContents=contents;
+    AAS_InitTravelFlagFromType();
+    AAS_InitAreaContentsTravelFlags();
+    AAS_InitRoutingUpdate();
+    AAS_CreateReversedReachability();
+    AAS_InitClusterAreaCache();
+    AAS_InitPortalCache();
+    AAS_CalculateAreaTravelTimes();
+    AAS_InitPortalMaxTravelTimes();
+    AAS_InitReachabilityAreas();
+    aasworld.initialized=1;
+    int *ids=calloc(aasworld.numareas,sizeof(int)),n=0;
+    for(int i=1;i<aasworld.numareas;i++)
+        if(aasworld.areasettings[i].numreachableareas) ids[n++]=i;
+    if(!n) abort();
+    for(int i=0;i<count;i++) {
+        int a=ids[(i*103+1)%n], g=ids[(i/16*251+7)%n];
+        int flags=(TFL_DEFAULT) | (i/32%2?TFL_ROCKETJUMP|TFL_BRIDGE:0);
+        float *origin=aasworld.areas[a].center;
+        int t=AAS_AreaTravelTimeToGoalArea(a,origin,g,flags);
+        int r=AAS_AreaReachabilityToGoalArea(a,origin,g,flags);
+        printf("r %d %d %d %d %d\n",i,a,g,t,r);
+    }
+    for(int i=0;i<count;i++) {
+        int a=ids[(i*31+3)%n],events=i%3==0?0:i%3==1?1|4|8|16|32|128|256:64|4096;
+        vec3_t v={17,-31,50},cmd={250,-165,i%4==0?400:i%4==1?-400:0};
+        aas_clientmove_t m;
+        int ok=AAS_PredictClientMovement(&m,-1,aasworld.areas[a].center,2,i%2,v,cmd,4,8,i%5?0.1f:0.05f,events,0,0);
+        printf("m %d %d",i,ok);
+        if(ok) {
+            printf(" %d %d %d %d %d %u",m.endarea,m.stopevent,m.presencetype,m.endcontents,m.frames,bits(m.time));
+            vec(m.endpos); vec(m.velocity);
+        }
+        puts("");
+    }
+    for(int i=0;i<count/16;i++) {
+        int a=ids[(i*127+1)%n],g=ids[(i*251+7)%n];
+        aas_predictroute_t p;
+        int ok=AAS_PredictRoute(&p,a,aasworld.areas[a].center,g,TFL_DEFAULT,8,500,6,64|128,TFL_JUMP,0);
+        printf("p %d %d %d %d %d %d %d",i,ok,p.endarea,p.stopevent,p.endcontents,p.endtravelflags,p.time);
+        vec(p.endpos); puts("");
+        if(i<2) {
+            aas_altroutegoal_t alts[8];
+            int num=AAS_AlternativeRouteGoals(aasworld.areas[a].center,a,aasworld.areas[g].center,g,TFL_DEFAULT,alts,8,2|4);
+            printf("a %d",num);
+            for(int j=0;j<num;j++) printf(" %d %d %d",alts[j].areanum,alts[j].starttraveltime,alts[j].goaltraveltime);
+            puts("");
+        }
+    }
+    free(ids);
+}
 int main(int argc,char **argv) {
     if(argc!=5) return 1;
     size=atoi(argv[1]);
@@ -59,6 +123,7 @@ int main(int argc,char **argv) {
     if(AAS_LoadAASFile("map") || AAS_LoadBSPFile()) return 1;
     AAS_InitAASLinkHeap();
     AAS_InitAASLinkedEntities();
+    if(getenv("COMPARE_ROUTES")) { routes(count); return 0; }
     for(int i=0;(i=AAS_NextBSPEntity(i))!=0;) {
         char classname[1024]; vec3_t origin;
         int ok=AAS_ValueForBSPEpairKey(i,"classname",classname,sizeof classname);

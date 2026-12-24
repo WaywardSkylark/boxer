@@ -62,5 +62,9 @@ for name in sorted(files):
                     i = next((i for i,(x,y) in enumerate(zip(a,b)) if x!=y),min(len(a),len(b)))
                     print("C/Odin",a[max(0,i-32):i+65],b[max(0,i-32):i+65])
                     break
-print(total,"maps,",areas,"centers,",total*count,"segments,",failed,"failures")
+if os.getenv("COMPARE_ROUTES"):
+    print(total, "maps,", total*count, "route pairs and movements,", total*(count//16),
+          "predictions,", total*min(2,count//16), "alternative sets,", failed, "failures")
+else:
+    print(total, "maps,", areas, "centers,", total*count, "segments,", failed, "failures")
 sys.exit(int(not total or failed>0))

@@ -28,6 +28,7 @@ Header :: struct { magic: [4]byte, version, checksum: i32, lumps: [14]Lump }
 #assert(ODIN_ENDIAN == .Little)
 
 Navigation :: struct {
+    routing: Routing,
     data: []byte,
     checksum: i32,
     boxes: []Box,
@@ -56,6 +57,7 @@ Navigation :: struct {
 }
 
 unload :: proc(w: ^Navigation) {
+    free_routing(&w.routing)
     for e in w.entities do delete(e.areas)
     for list in w.linked do delete(list)
     delete(w.entities)

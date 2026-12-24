@@ -4,6 +4,7 @@
 package mapscene
 
 import "core:math"
+import "../md3"
 import sh "../script"
 import world "../../world"
 
@@ -20,7 +21,7 @@ cross :: proc(a,b:Vec) -> Vec {
 }
 
 sine :: proc(index:int) -> f32 {
-	return math.sin(f32(index&1023)*(2*math.PI/1023))
+	return f32(math.sin(f64(f32(index&1023)*360/1023)*math.PI/180))
 }
 
 // Interpolated four-dimensional value noise. Use the same lattice size
@@ -115,17 +116,17 @@ deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32) {
 		// World entity shadow plane and light direction default to zero.
 		for &v in points do v.pos.z=0
 	case .None,.Text0,.Text1,.Text2,.Text3,.Text4,.Text5,.Text6,.Text7:
-		// The viewer has no game-supplied text to expand.
+		// Text changes the index count and is expanded by text_quads.
 	}
 }
 
-coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
+coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> (uv:UV) {
 	switch p.tc {
 	case .Lightmap: uv=v.lm
 	case .Texture,.Bad: uv=v.uv
 	case .Vector: uv={world.dot(v.pos,p.vectors[0]),world.dot(v.pos,p.vectors[1])}
 	case .Environment:
-		eye:=unit(c.eye-v.pos)
+		eye:=md3.fast_unit(c.eye-v.pos)
 		r:=v.normal*(2*world.dot(v.normal,eye))-eye
 		uv={0.5+r.y*0.5,0.5-r.z*0.5}
 	case .Identity,.Fog:
@@ -133,12 +134,18 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
 	for &m in p.mods[:p.mod_count] {
 		switch m.kind {
 		case .None: return
-		case .Entity: // World entity has zero texture translation.
+		case .Entity:
+			if input!=nil {
+				for &x,i in uv {
+					offset:=f64(input.entity.shader_tex_coord[i])*f64(t)
+					x=f32(f64(x)+ (offset-math.floor(offset)))
+				}
+			}
 		case .Scale: uv*=m.scale
 		case .Scroll:
 			for &x,i in uv {
-				offset:=m.scroll[i]*t
-				x+=offset-math.floor(offset)
+				offset:=f64(m.scroll[i])*f64(t)
+				x=f32(f64(x)+(offset-math.floor(offset)))
 			}
 		case .Rotate:
 			i:=int(-m.rotate*t*(1024.0/360))
@@ -149,9 +156,9 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
 			a:=m.transform
 			uv={uv.x*a[0]+uv.y*a[2]+a[4],uv.x*a[1]+uv.y*a[3]+a[5]}
 		case .Turb:
-			now:=(m.wave.phase+t*m.wave.freq)*1024
-			uv.x+=sine(int(v.pos.x+v.pos.z+now))*m.wave.amp
-			uv.y+=sine(int(v.pos.y+now))*m.wave.amp
+			now:=(f64(m.wave.phase)+f64(t)*f64(m.wave.freq))*1024
+			uv.x+=sine(int(f64(v.pos.x+v.pos.z)+now))*m.wave.amp
+			uv.y+=sine(int(f64(v.pos.y)+now))*m.wave.amp
 		case .Stretch:
 			z:=sample_wave(m.wave,t)
 			center:=UV{0.5,0.5}
@@ -163,21 +170,32 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
 
 channel :: proc(x:f32) -> byte {return byte(clamp(x,0,1)*255)}
 
-shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (rgba:[4]byte) {
+shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> (rgba:[4]byte) {
 	rgba={255,255,255,255}
 	switch p.rgb {
-	case .Bad,.Identity,.Identity_Lighting,.Entity,.Diffuse,.Fog:
+	case .Bad,.Identity,.Identity_Lighting,.Fog:
+	case .Entity:
+		if input!=nil do rgba=input.entity.shader_rgba
+	case .Diffuse:
+		if input!=nil {
+			l:=input.light
+			k:=max(f32(0),world.dot(v.normal,l.direction))
+			for i in 0..<3 do rgba[i]=byte(clamp(l.ambient[i]+k*l.directed[i],0,255))
+		}
 	case .Vertex,.Exact:rgba=v.color
 	case .Const:rgba=p.color
 	case .Inverse_Vertex:for i in 0..<3 do rgba[i]=255-v.color[i]
-	case .Inverse_Entity:rgba={0,0,0,255}
+	case .Inverse_Entity:
+		rgba={}
+		if input!=nil do for &x,i in rgba {x=255-input.entity.shader_rgba[i]}
 	case .Wave:
 		x:=channel(sample_wave(p.rgb_wave,t))
 		rgba={x,x,x,255}
 	}
 	switch p.alpha {
-	case .Identity,.Entity:rgba[3]=255
-	case .Inverse_Entity:rgba[3]=0
+	case .Identity:rgba[3]=255
+	case .Entity:rgba[3]=input!=nil ? input.entity.shader_rgba[3] : 255
+	case .Inverse_Entity:rgba[3]=input!=nil ? 255-input.entity.shader_rgba[3] : 0
 	case .Skip:
 	case .Vertex:rgba[3]=v.color[3]
 	case .Inverse_Vertex:rgba[3]=255-v.color[3]
