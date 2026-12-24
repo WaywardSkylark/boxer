@@ -38,6 +38,8 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	defer delete(tmp)
 	temp := strings.clone_to_cstring(tmp)
 	defer delete(temp)
+	// An interrupted write leaves this behind. Unlinking never follows a link.
+	l.unlinkat(dir, temp, {})
 	f, e := l.openat(dir, temp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, {.IRUSR, .IWUSR})
 	if e != .NONE { return false }
 	ok := false

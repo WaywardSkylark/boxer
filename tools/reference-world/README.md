@@ -120,7 +120,7 @@ empty, dot, traversal, control, alternate stream, reserved device and
 trailing dot or space components are rejected across platforms. The
 writer also rejects library, executable, QVM and PK3 targets. It creates
 missing directories inside home and replaces through an exclusive sibling
-file. A stale .writing file blocks that write. It never truncates existing
+file. A .writing file left by an interrupted write is replaced. It never truncates existing
 hard links. Linux resolves parents with directory-relative no-follow opens.
 Windows holds directory handles without delete sharing and rejects reparse
 points. The home root and its ancestors are trusted configuration.

@@ -28,6 +28,7 @@ home_boundary :: proc(t: ^testing.T) {
 		errors = {}
 	}
 	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg", transmute([]byte)string("old")) == .None)
+	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg.writing", transmute([]byte)string("cut off")) == .None)
 	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg", transmute([]byte)string("new")) == .None)
 	target := strings.concatenate({root, "/baseq3/cfg/a.cfg"})
 	defer delete(target)
