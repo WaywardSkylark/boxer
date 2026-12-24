@@ -102,6 +102,15 @@ view :: proc(b: []byte, $T: typeid) -> []T {
 	return (cast([^]T)raw_data(b))[:len(b)/size_of(T)]
 }
 
+// Borrow the name up to its first NUL. Map compilers may leave the
+// remaining bytes uninitialized. Loaded shader and fog names always fit.
+name :: proc(raw: []byte) -> (string,bool) #optional_ok {
+	for b,i in raw {
+		if b==0 do return string(raw[:i]),true
+	}
+	return "",false
+}
+
 valid :: #force_inline proc(i: i32, n: int) -> bool { return i >= 0 && int(i) < n }
 span :: proc(first,count: i32, n: int) -> bool {
 	return first >= 0 && count >= 0 && int(first)+int(count) <= n
@@ -137,13 +146,12 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 		return engine.raise_error(errors,.Drop,"BSP header")
 	}
 	widths := [17]int{1,72,16,36,48,4,4,40,12,8,44,4,72,104,49152,8,1}
-	limits := [17]int{262144,1024,131072,131072,131072,131072,262144,256,32768,131072,524288,524288,256,131072,170,1048576,2097152}
 	w.data = make([]byte,len(bytes))
 	copy(w.data,bytes)
 	b: [17][]byte
 	for l,i in header.lumps {
 		a,z := int(l.offset),int(l.size)
-		if a<0 || z<0 || a+z>len(bytes) || z%widths[i]!=0 || z/widths[i]>limits[i] ||
+		if a<0 || z<0 || a+z>len(bytes) || z%widths[i]!=0 || (i==7 && z/widths[i]>256) ||
 		   (z>0 && (a<size_of(Header) || a%4!=0)) {
 			return engine.raise_error(errors,.Drop,"BSP lump range or size")
 		}
@@ -175,8 +183,9 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	if len(w.shaders)==0 || len(planes)==0 || len(w.nodes)==0 || len(w.models)==0 || len(w.leaves)==0 {
 		return engine.raise_error(errors,.Drop,"missing BSP structure")
 	}
-	for s in w.shaders {
-		if s.name[63]!=0 { return engine.raise_error(errors,.Drop,"BSP shader name") }
+	for &s in w.shaders {
+		_,ok:=name(s.name[:])
+		if !ok { return engine.raise_error(errors,.Drop,"BSP shader name") }
 	}
 	w.planes=make([]Plane,len(planes)+6)
 	for p,i in planes {
@@ -211,7 +220,7 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	}
 	for l in w.leaves {
 		if !span(l.first_surface,l.surfaces,len(w.leaf_surfaces)) || !span(l.first_brush,l.brushes,len(w.leaf_brushes)) ||
-		   l.cluster < -1 || l.cluster>=131072 || l.area < -1 || l.area>=256 {
+		   l.cluster < -1 || l.cluster>=128*1024*1024 || l.area < -1 || l.area>=256 {
 			return engine.raise_error(errors,.Drop,"BSP leaf")
 		}
 		w.clusters=max(w.clusters,int(l.cluster)+1)
@@ -220,9 +229,6 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	seen:=make([]bool,len(w.nodes))
 	defer delete(seen)
 	if !tree(&w,seen,0,0) { return engine.raise_error(errors,.Drop,"BSP node tree") }
-	for found in seen {
-		if !found { return engine.raise_error(errors,.Drop,"unreachable BSP node") }
-	}
 	// Some flares have a zero fog field even when no fog table exists.
 	// Keep the checksum bytes intact and expose only usable indices.
 	if len(w.fogs)==0 {
@@ -240,7 +246,7 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	if reason:=check_surfaces(&w); reason!="" { return engine.raise_error(errors,.Drop,reason) }
 	if len(b[16])>0 {
 		vis:=view(b[16],i32)
-		if len(vis)<2 || int(vis[0])<w.clusters || vis[0]>131072 || vis[1]<(vis[0]+7)/8 ||
+		if len(vis)<2 || int(vis[0])<w.clusters || int(vis[1])<(int(vis[0])+7)/8 ||
 		   int(vis[0])*int(vis[1])!=len(b[16])-8 { return engine.raise_error(errors,.Drop,"BSP visibility") }
 		w.clusters,w.stride=int(vis[0]),int(vis[1])
 		w.visibility=b[16][8:]
@@ -272,8 +278,9 @@ check_surfaces :: proc(w: ^World) -> string {
 		if !finite(v.xyz) || !finite(v.normal) || !texture_pair(v.st) ||
 		   !texture_pair(v.light) { return "BSP vertex" }
 	}
-	for f in w.fogs {
-		if f.name[63]!=0 || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
+	for &f in w.fogs {
+		_,ok:=name(f.name[:])
+		if !ok || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
 		   int(f.visible)>=len(w.brushes[f.brush].sides) { return "BSP fog" }
 	}
 	for s in w.surfaces {
