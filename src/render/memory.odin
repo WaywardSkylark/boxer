@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package render
+
+import vk "vendor:vulkan"
+import engine "../core"
+
+// Only optimal images share a block. Mapped buffers are separate, so no
+// linear/optimal granularity padding is needed. Each arena has one lifetime.
+Block :: struct {
+	memory: vk.DeviceMemory,
+	kind: u32,
+	used, size: vk.DeviceSize,
+}
+Arena :: [dynamic]Block
+Image :: struct { handle: vk.Image, view: vk.ImageView }
+Buffer :: struct { handle: vk.Buffer, memory: vk.DeviceMemory, mapped: rawptr }
+
+memory_type :: proc(r: ^Renderer, req: vk.MemoryRequirements, flags: vk.MemoryPropertyFlags) -> (u32, bool) {
+	for i: u32 = 0; i < r.memory.memoryTypeCount; i += 1 {
+		if req.memoryTypeBits & (1 << i) != 0 && flags <= r.memory.memoryTypes[i].propertyFlags {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+bind :: proc(r: ^Renderer, arena: ^Arena, image: vk.Image) -> engine.Kind {
+	req: vk.MemoryRequirements
+	vk.GetImageMemoryRequirements(r.device, image, &req)
+	kind, ok := memory_type(r, req, {.DEVICE_LOCAL})
+	if !ok { return fail(r, "No compatible device memory") }
+	for &block in arena^ {
+		if block.kind != kind { continue }
+		at := (block.used + req.alignment - 1) &~ (req.alignment - 1)
+		if at + req.size > block.size { continue }
+		block.used = at + req.size
+		return check(r, vk.BindImageMemory(r.device, image, block.memory, at), "BindImageMemory")
+	}
+	block := Block{kind = kind, used = req.size, size = max(req.size, 16<<20)}
+	info := vk.MemoryAllocateInfo{sType = .MEMORY_ALLOCATE_INFO, allocationSize = block.size, memoryTypeIndex = kind}
+	check(r, vk.AllocateMemory(r.device, &info, nil, &block.memory), "Allocate image block") or_return
+	append(arena, block)
+	return check(r, vk.BindImageMemory(r.device, image, block.memory, 0), "BindImageMemory")
+}
+
+view :: proc(r: ^Renderer, image: ^Image, format: vk.Format, aspect: vk.ImageAspectFlags, levels: u32) -> engine.Kind {
+	info := vk.ImageViewCreateInfo{sType = .IMAGE_VIEW_CREATE_INFO, image = image.handle, format = format, viewType = .D2,
+		subresourceRange = {aspectMask = aspect, levelCount = levels, layerCount = 1}}
+	return check(r, vk.CreateImageView(r.device, &info, nil, &image.view), "CreateImageView")
+}
+
+make_image :: proc(r: ^Renderer, arena: ^Arena, image: ^Image, size: vk.Extent2D, format: vk.Format,
+                   usage: vk.ImageUsageFlags, aspect: vk.ImageAspectFlags, levels: u32 = 1) -> engine.Kind {
+	info := vk.ImageCreateInfo{sType = .IMAGE_CREATE_INFO, imageType = .D2, format = format,
+		extent = {size.width, size.height, 1}, mipLevels = levels, arrayLayers = 1, samples = {._1},
+		tiling = .OPTIMAL, usage = usage, sharingMode = .EXCLUSIVE, initialLayout = .UNDEFINED}
+	check(r, vk.CreateImage(r.device, &info, nil, &image.handle), "CreateImage") or_return
+	bind(r, arena, image.handle) or_return
+	return view(r, image, format, aspect, levels)
+}
+
+destroy_image :: proc(d: vk.Device, image: Image) {
+	vk.DestroyImageView(d, image.view, nil)
+	vk.DestroyImage(d, image.handle, nil)
+}
+
+free_arena :: proc(d: vk.Device, arena: ^Arena) {
+	for block in arena^ do vk.FreeMemory(d, block.memory, nil)
+	delete(arena^)
+	arena^ = nil
+}
+
+mapped_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.BufferUsageFlags) -> engine.Kind {
+	info := vk.BufferCreateInfo{sType = .BUFFER_CREATE_INFO, size = size, usage = usage, sharingMode = .EXCLUSIVE}
+	check(r, vk.CreateBuffer(r.device, &info, nil, &b.handle), "CreateBuffer") or_return
+	req: vk.MemoryRequirements
+	vk.GetBufferMemoryRequirements(r.device, b.handle, &req)
+	kind, ok := memory_type(r, req, {.HOST_VISIBLE, .HOST_COHERENT})
+	if !ok { return fail(r, "No coherent transfer memory") }
+	alloc := vk.MemoryAllocateInfo{sType = .MEMORY_ALLOCATE_INFO, allocationSize = req.size, memoryTypeIndex = kind}
+	check(r, vk.AllocateMemory(r.device, &alloc, nil, &b.memory), "Allocate transfer buffer") or_return
+	check(r, vk.BindBufferMemory(r.device, b.handle, b.memory, 0), "BindBufferMemory") or_return
+	return check(r, vk.MapMemory(r.device, b.memory, 0, size, {}, &b.mapped), "MapMemory")
+}
+
+free_buffer :: proc(d: vk.Device, b: ^Buffer) {
+	if b.mapped != nil do vk.UnmapMemory(d, b.memory)
+	vk.DestroyBuffer(d, b.handle, nil)
+	vk.FreeMemory(d, b.memory, nil)
+	b^ = {}
+}
