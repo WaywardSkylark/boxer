@@ -19,7 +19,8 @@ import scene "../../src/render/mapscene"
 Options :: struct {
 	root, name, png: string,
 	view: scene.View,
-	fixed, benchmark, validation, inspect: bool,
+	fixed, benchmark, validation, inspect, frozen: bool,
+	ms:int,
 }
 
 options :: proc(args: []string) -> (o: Options, ok: bool) {
@@ -30,6 +31,12 @@ options :: proc(args: []string) -> (o: Options, ok: bool) {
 			if args[i] == "--root" { o.root = args[i+1] }
 			else { o.png = args[i+1] }
 			i += 1
+		case "--time":
+			i+=1
+			if i>=len(args) {return}
+			ms,valid:=strconv.parse_int(args[i],10)
+			if !valid || ms<0 || ms>2147483647 {return}
+			o.ms,o.frozen=ms,true
 		case "--view":
 			if i+5 >= len(args) { return }
 			for field in ([5]^f32{&o.view.eye.x,&o.view.eye.y,&o.view.eye.z,&o.view.pitch,&o.view.yaw}) {
@@ -81,10 +88,15 @@ initialize :: proc(a: ^App) -> engine.Kind {
 	return render.attach_map(&a.gpu,&a.level,&a.files)
 }
 
+triangles :: proc(a:^App) -> (n:int) {
+	for b in a.level.batches do n+=int(b.count)/3
+	return
+}
+
 inspect :: proc(a: ^App) -> engine.Kind {
 	count := 0
 	for src in a.level.sources {
-		p,found := render.load_picture(&a.files,src.name) or_return
+		p,found := render.load_source(&a.files,src) or_return
 		delete(p.rgba)
 		if found do count += 1
 	}
@@ -92,7 +104,7 @@ inspect :: proc(a: ^App) -> engine.Kind {
 	scene.collect(&a.level,&c)
 	fmt.printf("%s: %d vertices, %d/%d pictures, leaf %d, cluster %d, %d draws, %d triangles\n",
 		a.o.name,len(a.level.vertices),count,len(a.level.sources),a.level.leaf,a.level.cluster,
-		len(a.level.batches),len(a.level.indices)/3)
+		len(a.level.batches),triangles(a))
 	return .None
 }
 
@@ -110,8 +122,8 @@ capture :: proc(a: ^App, start: time.Tick) -> engine.Kind {
 		for i in 0..<N { _ = render.map_frame(&a.gpu,size,a.view) or_return }
 		ms := time.duration_milliseconds(time.tick_since(t))/N
 		v := a.view
-		fmt.printf("%s 960x600 load_ms=%.3f frame_ms=%.3f draws=%d triangles=%d missing=%d view=%.9f %.9f %.9f %.9f %.9f\n",
-			a.o.name,load,ms,len(a.level.batches),len(a.level.indices)/3,a.gpu.level.missing,
+		fmt.printf("%s 960x600 load_ms=%.3f frame_ms=%.3f draws=%d triangles=%d pipelines=%d missing=%d view=%.9f %.9f %.9f %.9f %.9f\n",
+			a.o.name,load,ms,len(a.level.batches),triangles(a),len(a.level.modes),a.gpu.level.missing,
 			v.eye.x,v.eye.y,v.eye.z,v.pitch,v.yaw)
 	}
 	return render.save_png(&a.gpu,a.o.png)
@@ -159,6 +171,7 @@ controls :: proc(a: ^App, dt: f32) -> (quit: bool, kind: engine.Kind) {
 fly :: proc(a: ^App) -> engine.Kind {
 	if !sdl.SetWindowRelativeMouseMode(a.window,true) { return render.fail(&a.gpu,string(sdl.GetError())) }
 	t := time.tick_now()
+	start:=t
 	for {
 		free_all(context.temp_allocator)
 		dt := min(f32(time.duration_seconds(time.tick_since(t))),0.1)
@@ -168,6 +181,7 @@ fly :: proc(a: ^App) -> engine.Kind {
 		w,h: i32
 		if !sdl.GetWindowSizeInPixels(a.window,&w,&h) { return render.fail(&a.gpu,string(sdl.GetError())) }
 		if w < 1 || h < 1 { sdl.Delay(20); continue }
+		if !a.o.frozen do a.level.time=f32(time.duration_seconds(time.tick_since(start)))
 		drawn,kind := render.map_frame(&a.gpu,{u32(w),u32(h)},a.view)
 		if kind != .None {
 			if !a.gpu.lost { return kind }
@@ -183,6 +197,7 @@ run :: proc(a: ^App) -> engine.Kind {
 	start := time.tick_now()
 	read_map(a) or_return
 	scene.build(&a.level,&a.w,&a.files) or_return
+	a.level.time=f32(a.o.ms)*0.001
 	a.view = a.o.fixed ? a.o.view : scene.spawn(a.w.entities)
 	if a.o.inspect { return inspect(a) }
 	if a.o.png == "" {
@@ -216,7 +231,7 @@ execute :: proc(o: Options) -> bool {
 main :: proc() {
 	o,ok := options(os.args[1:])
 	if !ok {
-		fmt.eprintln("usage: map-viewer --root DIR MAP [--png FILE] [--view X Y Z PITCH YAW] [--benchmark] [--validation] [--inspect]")
+		fmt.eprintln("usage: map-viewer --root DIR MAP [--png FILE] [--view X Y Z PITCH YAW] [--time MS] [--benchmark] [--validation] [--inspect]")
 		os.exit(2)
 	}
 	tracker: mem.Tracking_Allocator

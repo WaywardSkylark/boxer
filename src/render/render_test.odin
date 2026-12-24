@@ -100,3 +100,17 @@ oversize_header :: proc(t: ^testing.T) {
 	p, ok := decode(bytes[:], "tga")
 	testing.expect(t, !ok && p.rgba == nil)
 }
+
+@(test)
+movie_poster :: proc(t:^testing.T) {
+	// One 16x16 frame, a single neutral codebook entry and four VQ blocks.
+	data:=[56]byte{0x84,0x10,255,255,255,255,30,0,
+		1,16,8,0,0,0,0,0,16,0,16,0,8,0,4,0,
+		2,16,10,0,0,0,1,1,120,120,120,120,128,128,0,0,0,0,
+		17,16,6,0,0,0,0,0,0,170,0,0,0,0}
+	p,ok:=first_frame(data[:])
+	defer delete(p.rgba)
+	testing.expect(t,ok && p.width==16 && p.height==16 && len(p.rgba)==1024 && p.rgba[3]==255)
+	_,bad:=first_frame(data[:32])
+	testing.expect(t,!bad)
+}

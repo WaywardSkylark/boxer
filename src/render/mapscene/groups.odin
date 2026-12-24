@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package mapscene
+
+import "core:strings"
+import world "../../world"
+import sh "../script"
+
+Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
+Pass :: struct { mode:int, pictures:[8]int }
+Group :: struct {
+	shader,fog,fog_mode:int,
+	program: sh.Shader,
+	passes:[8]Pass,
+}
+WHITE :: -1
+ATLAS :: -2
+
+mode :: proc(s:^Scene,m:Mode) -> int {
+	for item,i in s.modes {
+		if item==m {return i}
+	}
+	append(&s.modes,m)
+	return len(s.modes)-1
+}
+
+register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
+	for &p,i in program.stages[:program.count] {
+		pass:=&g.passes[i]
+		pass.mode=mode(s,{p.state,program.cull,program.offset})
+		for name,k in p.images {
+			if name=="" || name=="$whiteimage" {
+				pass.pictures[k]=WHITE
+			} else if name=="$lightmap" {
+				pass.pictures[k]=lightmap ? ATLAS : WHITE
+			} else {
+				pass.pictures[k]=source(s,name,p.video ? sh.CLAMP : p.flags[k],p.video)
+			}
+		}
+	}
+}
+
+group :: proc(s:^Scene,shader,lm,fog:int) -> int {
+	key:=[3]int{shader,min(lm,0),fog}
+	if index,found:=s.lookup[key];found {return index}
+	g:=Group{shader=shader,fog=fog,fog_mode= -1}
+	name:=world.name(s.w.shaders[shader].name[:])
+	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') do name=name[:dot]
+	if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
+		sh.finish(&g.program)
+	} else {
+		g.program=sh.implicit(name,lm)
+	}
+	register(s,&g.program,&g,lm>=0)
+	if fog>=0 && (g.program.sort<=3 || g.program.contents&64!=0) {
+		state:u32=0x65
+		if g.program.sort<=3 do state|=sh.EQUAL
+		g.fog_mode=mode(s,{state,g.program.cull,g.program.offset})
+	}
+	index:=len(s.groups)
+	s.lookup[key]=index
+	append(&s.groups,g)
+	// Stable shader sort, performed only while loading the world.
+	append(&s.order,index)
+	for j:=len(s.order)-1;j>0;j-=1 {
+		if s.groups[s.order[j-1]].program.sort<=g.program.sort {break}
+		s.order[j-1],s.order[j]=s.order[j],s.order[j-1]
+	}
+	return index
+}
+
+animation :: proc(p:^sh.Stage,t:f32) -> int {
+	if p.animation<=1 {return 0}
+	return max(0,int(t*p.speed*1024)>>10)%p.animation
+}
+
+// The indices are shared by all stages in this group. Only the vertex
+// base, pipeline and bound image change between passes.
+emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
+	program:=&g.program
+	t:=s.time
+	if program.clamp_time>0 do t=min(t,program.clamp_time)
+	first:=len(s.indices)
+	clear(&s.scratch)
+	for i:=head;i>=0;i=s.faces[i].next {
+		f:=&s.faces[i]
+		start:=u32(len(s.scratch))
+		append(&s.scratch,..s.vertices[f.start:f.start+f.count])
+		if f.grid!=nil {
+			patch_indices(f.grid,start,c.eye,c.forward,&s.indices)
+		} else {
+			surf:=&s.w.surfaces[i]
+			for n in s.w.indices[surf.first_index:surf.first_index+surf.indices] do append(&s.indices,start+u32(n))
+		}
+		for &d in program.deforms[:program.deform_count] do deform(s.scratch[start:],&d,c,t)
+	}
+	count:=len(s.indices)-first
+	if count==0 {return}
+	for &p,i in program.stages[:program.count] {
+		pass:=&g.passes[i]
+		image:=pass.pictures[animation(&p,t)]
+		base:=len(s.output)
+		for &v in s.scratch {
+			uv:=coordinates(&p,&v,c,t)
+			if image==ATLAS {
+				for &u,k in uv {
+					cell:=k==0 ? v.tile%s.tile_count : v.tile/s.tile_count
+					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
+				}
+			}
+			color:=shade(program,&p,&v,c,t)
+			if g.fog>=0 && p.adjust!=.None {
+				adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
+			}
+			append(&s.output,Draw_Vertex{v.pos,uv,color})
+		}
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base)})
+	}
+	if g.fog_mode>=0 {
+		fog:=&s.fogs[g.fog]
+		base:=len(s.output)
+		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base)})
+	}
+}

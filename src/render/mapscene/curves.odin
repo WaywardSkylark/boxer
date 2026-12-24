@@ -8,11 +8,12 @@ import world "../../world"
 
 Vec :: world.Vec
 Vertex :: struct {
-	pos: Vec,
+	pos,normal: Vec,
+	tile:int,
 	uv, lm: [2]f32,
 	color: [4]byte,
 }
-#assert(size_of(Vertex) == 32)
+
 
 LIMIT :: 65
 Grid :: [LIMIT][LIMIT]Vertex
@@ -24,7 +25,7 @@ Patch :: struct {
 }
 
 mid :: proc(a, b: Vertex) -> Vertex {
-	c := Vertex{pos = (a.pos+b.pos)*0.5, uv = (a.uv+b.uv)*0.5, lm = (a.lm+b.lm)*0.5}
+	c := Vertex{tile=a.tile,normal=unit(a.normal+b.normal),pos = (a.pos+b.pos)*0.5, uv = (a.uv+b.uv)*0.5, lm = (a.lm+b.lm)*0.5}
 	for &v, k in c.color do v = byte((int(a.color[k])+int(b.color[k]))/2)
 	return c
 }

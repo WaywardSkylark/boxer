@@ -17,7 +17,7 @@ echo "Output in $out"
 for map in q3dm17 "${HEAVY_MAP:-ojfc-16}"; do
     [[ "$map" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
     log="$out/$map.log"
-    if ! "$viewer" --root "$root" "$map" --png "$out/$map.png" --benchmark >"$log" 2>&1; then
+    if ! "$viewer" --root "$root" "$map" --time 1375 --png "$out/$map.png" --benchmark >"$log" 2>&1; then
         tail -30 "$log" >&2
         exit 1
     fi
@@ -25,7 +25,7 @@ for map in q3dm17 "${HEAVY_MAP:-ojfc-16}"; do
     read -r -a view <<< "$(sed -n 's/^.* view=//p' "$log")"
     [[ ${#view[@]} -eq 5 ]]
     check="$out/$map.validation.log"
-    if ! VK_LAYER_VALIDATE_SYNC=1 "$viewer" --root "$root" "$map" --view "${view[@]}" --validation --png "$out/$map.check.png" >"$check" 2>&1 ||
+    if ! VK_LAYER_VALIDATE_SYNC=1 "$viewer" --root "$root" "$map" --view "${view[@]}" --time 1375 --validation --png "$out/$map.check.png" >"$check" 2>&1 ||
         grep -Eiq 'validation|vuid|warning|error|unreleased|unassigned' "$check"; then
         tail -30 "$check" >&2
         exit 1

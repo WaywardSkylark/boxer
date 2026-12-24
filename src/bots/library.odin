@@ -56,6 +56,7 @@ clear_defines :: proc(lib: ^Library) {
 }
 
 shutdown :: proc(lib: ^Library) {
+    unload(&lib.nav)
     for v in lib.variables {
         delete(v.name)
         delete(v.text)
