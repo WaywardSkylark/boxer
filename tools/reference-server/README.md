@@ -28,3 +28,25 @@ connect packets. All connectionless reply types share the outbound limit.
 Oversized packets, incomplete compressed connects and overlong request lines
 are discarded. Remote-console command text is only available after successful
 authentication.
+
+## Server messages
+
+```sh
+odin test src/server -thread-count:2 -define:ODIN_TEST_THREADS=2 -out:build/server-tests
+sh tools/reference-server/messages.sh "$REF"
+```
+
+The message driver builds the original SV_SendConfigstring,
+SV_SendClientGameState, SV_UpdateServerCommandsToClient, SV_EmitPacketEntities
+and SV_WriteSnapshotToClient against deterministic server state. It compares
+short and chunked configstrings, gamestates and both full and delta snapshots.
+The capture writes the final service EOF that normally precedes transmission.
+The C build initializes padding to zero for reproducible comparisons.
+
+The receiver validates complete client messages, including their EOF, before
+applying reliable commands or moves. Bad sequence numbers and acknowledgments
+are ignored. Challenges use fresh random values and a successful connection
+consumes its challenge. The host owns the send callback and must use or copy
+the supplied datagram before returning. Remote-console output is limited to
+one bounded reply. The server supports protocol 71 without legacy encoding,
+voice or file downloads.
