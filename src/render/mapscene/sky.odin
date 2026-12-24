@@ -73,6 +73,6 @@ draw_clouds :: proc(s:^Scene,c:^Camera) {
 		for &v in s.clouds {
 			append(&s.output,Draw_Vertex{v.pos,coordinates(&p,&v,c,s.time),shade(program,&p,&v,c,s.time)})
 		}
-		append(&s.batches,Batch{pass.pictures[animation(&p,s.time)],u32(first),u32(len(s.indices)-first),true,pass.mode,i32(base)})
+		append(&s.batches,Batch{pass.pictures[animation(&p,s.time)],u32(first),u32(len(s.indices)-first),true,pass.mode,i32(base),2,false})
 	}
 }

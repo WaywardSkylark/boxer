@@ -2,6 +2,7 @@
 package mapscene
 
 import "core:math"
+import "core:fmt"
 import "../md3"
 import sh "../script"
 import "core:strings"
@@ -18,8 +19,9 @@ Face :: struct {
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32 }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
 Scene :: struct {
+	dropped:u64,
 	grid: Light_Grid,
 	spans: [dynamic]Span,
 	area_mask:[32]byte,
@@ -283,11 +285,16 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 		for pic,i in s.sky {
 			k:=u32(4*i)
 			append(&s.indices,k,k+1,k+2,k+2,k+3,k)
-			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base})
+			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false})
 		}
 	}
 	draw_clouds(s,c)
 	for id in s.order {
 		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
+}
+
+overflow :: proc(s:^Scene) {
+	s.dropped+=1
+	if s.dropped==1 do fmt.eprintln("Renderer submission buffer full. Further drops counted for this level.")
 }

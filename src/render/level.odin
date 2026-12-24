@@ -126,12 +126,15 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	last:=-1
 	camera:=&l.camera
 	span:=0
+	weapon:=false
+	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
 	for batch,i in s.batches {
 		for span<len(s.spans) && s.spans[span].first==i {
 			view:=&s.spans[span]
 			span+=1
 			camera=&view.camera
-			vp:=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
+			weapon=false
+			vp=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
 			vk.CmdSetViewport(cmd,0,1,&vp)
 			rect:=vk.Rect2D{offset={view.x,view.y},extent={u32(view.width),u32(view.height)}}
 			vk.CmdSetScissor(cmd,0,1,&rect)
@@ -142,6 +145,11 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
 			}
+		}
+		if weapon!=batch.weapon {
+			weapon=batch.weapon
+			vp.maxDepth=weapon ? 0.3 : 1
+			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])

@@ -35,15 +35,16 @@ shadow :: proc(g:^Game,input:^Inputs,first:int,hidden:bool) {
 	s:=&g.scene
 	e:=input.entity
 	count:=len(s.indices)-first
-	if count<=0 || len(s.batches)+3>cap(s.batches) {return}
+	if count<=0 {return}
+	if len(s.batches)+3>cap(s.batches) {overflow(s);return}
 	if g.shadows==3 && e.renderfx&api.RF_SHADOW_PLANE!=0 {
-		if len(s.scratch)>cap(s.output)-len(s.output) {return}
+		if len(s.scratch)>cap(s.output)-len(s.output) {overflow(s);return}
 		base:=len(s.output)
 		for &v in s.scratch {
 			p:=global_point(e,projected(v.pos,input))
 			append(&s.output,Draw_Vertex{p,{}, {0,0,0,127}})
 		}
-		append(&s.batches,Batch{WHITE,u32(first),u32(count),false,g.shadow_mode[0],i32(base)})
+		append(&s.batches,Batch{WHITE,u32(first),u32(count),false,g.shadow_mode[0],i32(base),4,false})
 		return
 	}
 	if g.shadows!=2 || hidden || e.renderfx&(api.RF_NOSHADOW|api.RF_DEPTHHACK)!=0 || len(s.scratch)>=1000 {return}
@@ -68,7 +69,7 @@ shadow :: proc(g:^Game,input:^Inputs,first:int,hidden:bool) {
 	for &v,i in s.scratch {
 		edge: for j in edges[i][:degree[i]] {
 			for other in edges[j][:degree[j]] do if int(other)==i {continue edge}
-			if len(s.output)+4>cap(s.output) || len(s.indices)+6>cap(s.indices) {break}
+			if len(s.output)+4>cap(s.output) || len(s.indices)+6>cap(s.indices) {overflow(s);break}
 			k:=u32(len(s.output)-base)
 			v2:=s.scratch[j].pos
 			for p in ([4]Vec{v.pos,v.pos-dir*512,v2-dir*512,v2}) {
@@ -79,18 +80,19 @@ shadow :: proc(g:^Game,input:^Inputs,first:int,hidden:bool) {
 	}
 	if len(s.indices)>start {
 		g.has_volume=true
-		for m in g.shadow_mode[:2] do append(&s.batches,Batch{WHITE,u32(start),u32(len(s.indices)-start),false,m,i32(base)})
+		for m in g.shadow_mode[:2] do append(&s.batches,Batch{WHITE,u32(start),u32(len(s.indices)-start),false,m,i32(base),4,false})
 	}
 }
 
 finish_shadow :: proc(g:^Game,c:^Camera) {
 	s:=&g.scene
-	if !g.has_volume || len(s.batches)>=cap(s.batches) || len(s.indices)+6>cap(s.indices) || len(s.output)+4>cap(s.output) {return}
+	if !g.has_volume {return}
+	if len(s.batches)>=cap(s.batches) || len(s.indices)+6>cap(s.indices) || len(s.output)+4>cap(s.output) {overflow(s);return}
 	base,first:=len(s.output),len(s.indices)
 	o:=c.eye+c.forward*8
 	a,b:=c.right*2048,c.up*2048
 	for p in ([4]Vec{o-a-b,o-a+b,o+a+b,o+a-b}) do append(&s.output,Draw_Vertex{p,{}, {153,153,153,255}})
 	append(&s.indices,0,1,2,0,2,3)
-	append(&s.batches,Batch{WHITE,u32(first),6,false,g.shadow_mode[2],i32(base)})
+	append(&s.batches,Batch{WHITE,u32(first),6,false,g.shadow_mode[2],i32(base),20,false})
 }
 

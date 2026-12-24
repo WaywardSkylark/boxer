@@ -34,12 +34,12 @@ begin_frame :: proc(g:^Game,time_ms:i32) {
 add_entity :: proc(data:rawptr,e:^api.Entity) -> engine.Kind {
 	g:=game(data)
 	if int(e.kind)<0 || int(e.kind)>int(api.Entity_Type.Portal_Surface) {return bad(g,"Invalid entity type")}
-	if len(g.entities)<cap(g.entities) && md3.valid_vec(e.origin) do append(&g.entities,e^)
+	if len(g.entities)>=cap(g.entities) {overflow(&g.scene)} else if md3.valid_vec(e.origin) {append(&g.entities,e^)}
 	return .None
 }
 add_light :: proc(data:rawptr,origin:Vec,intensity:f32,color:Vec,additive:bool) -> engine.Kind {
 	g:=game(data)
-	if len(g.lights)<cap(g.lights) && intensity>0 do append(&g.lights,Light{origin,intensity,color,additive})
+	if len(g.lights)>=cap(g.lights) {overflow(&g.scene)} else if intensity>0 {append(&g.lights,Light{origin,intensity,color,additive})}
 	return .None
 }
 add_polys :: proc(data:rawptr,id:api.Handle,n:int,vertices:[]api.Poly_Vertex) -> engine.Kind {
@@ -47,7 +47,7 @@ add_polys :: proc(data:rawptr,id:api.Handle,n:int,vertices:[]api.Poly_Vertex) ->
 	if n<3 || len(vertices)%n!=0 {return bad(g,"Invalid polygon size")}
 	if id<=0 || int(id)>len(g.materials) {return .None}
 	for i:=0;i<len(vertices);i+=n {
-		if len(g.polys)>=cap(g.polys) || n>cap(g.verts)-len(g.verts) {break}
+		if len(g.polys)>=cap(g.polys) || n>cap(g.verts)-len(g.verts) {overflow(&g.scene);break}
 		append(&g.polys,Polygon{id,len(g.verts),n})
 		append(&g.verts,..vertices[i:i+n])
 	}
@@ -89,7 +89,7 @@ global_point :: proc(e:^api.Entity,p:Vec) -> Vec {
 
 // Each draw consumes indices already appended by its caller. Roll them
 // back if the fixed per-frame buffers cannot fit every pass.
-submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=false) {
+submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=false,fog:=-1) {
 	s:=&g.scene
 	p:=&m.group.program
 	for d in p.deforms[:p.deform_count] {
@@ -97,7 +97,11 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	}
 	count:=len(s.indices)-first
 	if count==0 {return}
-	if p.count>cap(s.batches)-len(s.batches) || p.count*len(s.scratch)>cap(s.output)-len(s.output) {
+	extra:=fog>=0 && m.group.fog_mode>=0
+	passes:=p.count+int(extra)
+	weapon:=input!=nil && input.entity.renderfx&api.RF_DEPTHHACK!=0
+	if passes>cap(s.batches)-len(s.batches) || passes*len(s.scratch)>cap(s.output)-len(s.output) {
+		overflow(s)
 		resize(&s.indices,first)
 		return
 	}
@@ -111,9 +115,29 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 		base:=len(s.output)
 		for &v in s.scratch {
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
-			append(&s.output,Draw_Vertex{pos,coordinates(&stage,&v,c,t,input),shade(p,&stage,&v,c,t,input)})
+			color:=shade(p,&stage,&v,c,t,input)
+			if fog>=0 && stage.adjust!=.None {
+				adjust_fog(&color,stage.adjust,fog_factor(fog_uv(&s.fogs[fog],g.view,pos)))
+			}
+			uv:=coordinates(&stage,&v,c,t,input)
+			if image==ATLAS {
+				for &u,k in uv {
+					cell:=k==0 ? v.tile%s.tile_count : v.tile/s.tile_count
+					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
+				}
+			}
+			append(&s.output,Draw_Vertex{pos,uv,color})
 		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base)})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon})
+	}
+	if extra {
+		f:=&s.fogs[fog]
+		base:=len(s.output)
+		for &v in s.scratch {
+			pos:=transform ? global_point(input.entity,v.pos) : v.pos
+			append(&s.output,Draw_Vertex{pos,fog_uv(f,g.view,pos),f.color})
+		}
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon})
 	}
 }
 
@@ -129,20 +153,22 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 		model:=g.bsp.models[mesh.inline_id]
 		for i in model.first_surface..<model.first_surface+model.surfaces {
 			f:=&s.faces[i]
-			if f.picture<0 || int(f.count)>cap(s.scratch) {continue}
+			if f.picture<0 {continue}
+			if int(f.count)>cap(s.scratch) {overflow(s);continue}
 			surf:=&g.bsp.surfaces[i]
 			first:=len(s.indices)
 			if f.grid!=nil {
-				if 6*(f.grid.width-1)*(f.grid.height-1)>cap(s.indices)-first {continue}
+				if 6*(f.grid.width-1)*(f.grid.height-1)>cap(s.indices)-first {overflow(s);continue}
 				patch_indices(f.grid,0,obj.eye,obj.forward,&s.indices)
 			} else {
-				if int(surf.indices)>cap(s.indices)-first {continue}
+				if int(surf.indices)>cap(s.indices)-first {overflow(s);continue}
 				for n in g.bsp.indices[surf.first_index:surf.first_index+surf.indices] do append(&s.indices,u32(n))
 			}
 			clear(&s.scratch)
 			append(&s.scratch,..s.vertices[f.start:f.start+f.count])
 			tmp:=Material{group=s.groups[f.picture]}
-			submit(g,&obj,&tmp,&inputs,first,true)
+			submit(g,&obj,&tmp,&inputs,first,true,int(surf.fog))
+			project_lights(s,&tmp.group,first,len(s.indices)-first,e)
 		}
 		return
 	}
@@ -153,19 +179,26 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	level:=md3.lod(base.frames[frame].bounds,l.count,dist,math.sqrt(world.dot(c.planes[2]-c.forward,c.planes[2]-c.forward)),5,0)
 	model:=&l.models[level]
 	a,b,t:=md3.frames(model,e)
+	fog:=-1
+	if !no_world {
+		f:=model.frames[a]
+		pos:=e.origin+f.origin
+		fog=fog_at(s,{pos-f.radius,pos+f.radius},true)
+	}
 	custom:^md3.Skin
 	if e.custom_skin>0 && int(e.custom_skin)<=len(g.skins) do custom=&g.skins[e.custom_skin-1].skin
 	for &surface in model.surfaces {
 		m:=material(g,md3.select_shader(&surface,e,custom))
 		first:=len(s.indices)
-		if m==nil || len(surface.indices)>cap(s.indices)-first {continue}
+		if m==nil {continue}
+		if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
 		resize(&s.scratch,len(surface.uv))
 		for &v,j in s.scratch {
 			v=Vertex{uv=surface.uv[j],color=255}
 			v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
 		}
 		for index in surface.indices do append(&s.indices,u32(index))
-		if !hidden do submit(g,&obj,m,&inputs,first,true)
-		if !no_world && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
+		if !hidden do submit(g,&obj,m,&inputs,first,true,fog)
+		if !no_world && fog<0 && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
 	}
 }

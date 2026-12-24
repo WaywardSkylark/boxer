@@ -20,6 +20,7 @@ Game :: struct {
 	files:^fs.System,
 	config:api.Config,
 	scene:Scene,
+	view:^Camera,
 	bsp:world.World,
 	tokens:string,
 	ready:bool,
@@ -93,6 +94,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	s:=&g.scene
 	reserve(&g.entities,1023);reserve(&g.lights,32)
 	reserve(&g.polys,600);reserve(&g.verts,3000)
+	for m in g.materials do material_fog(s,&m.group)
 	prepare_portals(g)
 	if len(s.modes)>512 || len(s.sources)>16384 {return bad(g,"Level resource limit")}
 	s.max_vertices+=262144
@@ -157,6 +159,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 		p^=sh.implicit(m.name,lm,mip)
 	}
 	register(&g.scene,p,&m.group,false)
+	material_fog(&g.scene,&m.group)
 	append(&g.materials,m)
 	if g.portals do update_mirrors(g)
 	if len(g.scene.modes)>512 || len(g.scene.sources)>16384 {return 0,bad(g,"Pipeline limit")}

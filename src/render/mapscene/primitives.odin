@@ -4,12 +4,13 @@
 package mapscene
 
 import "core:math"
+import "core:slice"
 import engine "../../core"
 import world "../../world"
 import "../api"
 
 quad :: proc(s:^Scene,points:[4]Vec,normal:Vec,uv:[4]UV,color:[4]byte) {
-	if len(s.indices)+6>cap(s.indices) || len(s.scratch)+4>cap(s.scratch) {return}
+	if len(s.indices)+6>cap(s.indices) || len(s.scratch)+4>cap(s.scratch) {overflow(s);return}
 	k:=u32(len(s.scratch))
 	for pos,i in points do append(&s.scratch,Vertex{pos=pos,normal=normal,uv=uv[i],color=color})
 	append(&s.indices,k,k+1,k+2,k,k+2,k+3)
@@ -39,11 +40,19 @@ polygons :: proc(g:^Game,c:^Camera) {
 	for p in g.polys {
 		m:=material(g,p.shader)
 		first:=len(s.indices)
-		if m==nil || (p.count-2)*3>cap(s.indices)-first {continue}
+		if m==nil {continue}
+		if (p.count-2)*3>cap(s.indices)-first {overflow(s);continue}
 		clear(&s.scratch)
 		for v in g.verts[p.first:p.first+p.count] do append(&s.scratch,Vertex{pos=v.xyz,uv=v.st,color=v.modulate})
 		for i in 2..<p.count do append(&s.indices,0,u32(i-1),u32(i))
-		submit(g,c,m,nil,first)
+		box:=api.Bounds{s.scratch[0].pos,s.scratch[0].pos}
+		for &v in s.scratch {
+			for x,i in v.pos {
+				box[0][i]=min(box[0][i],x)
+				box[1][i]=max(box[1][i],x)
+			}
+		}
+		submit(g,c,m,nil,first,false,fog_at(s,box))
 	}
 }
 
@@ -107,7 +116,7 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Model,.Poly,.Portal_Surface:return
 	}
 	input:=Inputs{entity=e}
-	submit(g,c,m,&input,first)
+	submit(g,c,m,&input,first,false,fog_at(s,{e.origin-e.radius,e.origin+e.radius},true))
 }
 
 render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
@@ -145,6 +154,8 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
 	s:=&g.scene
 	c:=camera_value
+	g.view=&c
+	defer g.view=nil
 	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true})
 	s.time=f32(r.time)*0.001
 	g.has_volume=false
@@ -166,7 +177,11 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
 	for &e in g.entities {
 		if e.kind!=.Model && e.renderfx&(sub ? api.RF_FIRST_PERSON : api.RF_THIRD_PERSON)==0 do effect(g,&c,&e)
 	}
-	if g.flares && !no_world do draw_flares(g,&c,r,s.spans[len(s.spans)-1].first)
+	first:=s.spans[len(s.spans)-1].first
+	// Keep a shader's passes together and preserve submission order on
+	// ties. Sort just this view, leaving HUD and portal spans intact.
+	slice.stable_sort_by(s.batches[first:],proc(a,b:Batch) -> bool {return a.sort<b.sort})
+	if g.flares && !no_world do draw_flares(g,&c,r,first)
 }
 
 // Expand an entity or world text deformation against the 16 by 16 font.

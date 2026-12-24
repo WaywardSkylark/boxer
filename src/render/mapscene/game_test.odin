@@ -93,3 +93,29 @@ late_registration :: proc(t:^testing.T) {
 	}
 	for names in g.missing[:3] do testing.expect(t,len(names)==1)
 }
+
+@(test)
+view_order_and_limits :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files,config={width=320,height=200}}
+	defer shutdown(&g)
+	cfg:api.Config
+	_=begin_level(&g,&cfg)
+	a,_:=register_material(&g,"$whiteimage",-1,true)
+	b,_:=register_material(&g,"$whiteimage",-4,true)
+	_=end_level(&g)
+	begin_frame(&g,0)
+	e:=api.Entity{kind=.Sprite,custom_shader=b,radius=2}
+	_=add_entity(&g,&e)
+	e.custom_shader=a
+	e.renderfx=api.RF_DEPTHHACK
+	_=add_entity(&g,&e)
+	r:=api.Refdef{width=320,height=200,fov_x=90,fov_y=60,flags=api.RDF_NOWORLDMODEL}
+	_=render_scene(&g,&r)
+	testing.expect(t,len(g.scene.batches)==2 && g.scene.batches[0].weapon && !g.scene.batches[1].weapon)
+	for i in 0..<cap(g.entities)+2 do _=add_entity(&g,&e)
+	testing.expect(t,g.scene.dropped==2)
+}

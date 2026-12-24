@@ -131,9 +131,12 @@ project_vertex :: proc(v:^Vertex,l:Light) -> (out:Draw_Vertex,clip:int) {
 
 // Copy only hit triangles. A separate budget keeps all subsequent
 // surface and fog draws within the original buffer reservation.
-project_lights :: proc(s:^Scene,g:^Group,first,count:int) {
+project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil) {
 	if g.program.sort>3 || g.program.surface&(SKY|0x20000)!=0 {return}
-	for l in s.lights {
+	for light in s.lights {
+		l:=light
+		if e!=nil do l.origin=local(e.axis,l.origin-e.origin)
+		if len(s.batches)>=cap(s.batches) {overflow(s);return}
 		if l.radius<=0 {continue}
 		base,start:=len(s.output),len(s.indices)
 		for k:=first;k+2<first+count && s.light_left>=3;k+=3 {
@@ -145,6 +148,8 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int) {
 				mask&=clip
 			}
 			if mask!=0 {continue}
+			if len(s.indices)+3>cap(s.indices) || len(s.output)+3>cap(s.output) {overflow(s);break}
+			if e!=nil do for &v in tri {v.pos=global_point(e,v.pos)}
 			offset:=u32(len(s.output)-base)
 			append(&s.output,..tri[:])
 			append(&s.indices,offset,offset+1,offset+2)
@@ -152,7 +157,7 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int) {
 		}
 		if len(s.indices)>start {
 			pass:=g.light_modes[int(l.additive)]
-			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base)})
+			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false})
 		}
 	}
 }
