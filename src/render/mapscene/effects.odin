@@ -119,7 +119,7 @@ deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32) {
 	}
 }
 
-coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
+coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> (uv:UV) {
 	switch p.tc {
 	case .Lightmap: uv=v.lm
 	case .Texture,.Bad: uv=v.uv
@@ -133,7 +133,13 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
 	for &m in p.mods[:p.mod_count] {
 		switch m.kind {
 		case .None: return
-		case .Entity: // World entity has zero texture translation.
+		case .Entity:
+			if input!=nil {
+				for &x,i in uv {
+					offset:=f64(input.entity.shader_tex_coord[i])*f64(t)
+					x=f32(f64(x)+ (offset-math.floor(offset)))
+				}
+			}
 		case .Scale: uv*=m.scale
 		case .Scroll:
 			for &x,i in uv {
@@ -163,21 +169,32 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (uv:UV) {
 
 channel :: proc(x:f32) -> byte {return byte(clamp(x,0,1)*255)}
 
-shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32) -> (rgba:[4]byte) {
+shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> (rgba:[4]byte) {
 	rgba={255,255,255,255}
 	switch p.rgb {
-	case .Bad,.Identity,.Identity_Lighting,.Entity,.Diffuse,.Fog:
+	case .Bad,.Identity,.Identity_Lighting,.Fog:
+	case .Entity:
+		if input!=nil do rgba=input.entity.shader_rgba
+	case .Diffuse:
+		if input!=nil {
+			l:=input.light
+			k:=max(f32(0),world.dot(v.normal,l.direction))
+			for i in 0..<3 do rgba[i]=byte(clamp(l.ambient[i]+k*l.directed[i],0,255))
+		}
 	case .Vertex,.Exact:rgba=v.color
 	case .Const:rgba=p.color
 	case .Inverse_Vertex:for i in 0..<3 do rgba[i]=255-v.color[i]
-	case .Inverse_Entity:rgba={0,0,0,255}
+	case .Inverse_Entity:
+		rgba={}
+		if input!=nil do for &x,i in rgba {x=255-input.entity.shader_rgba[i]}
 	case .Wave:
 		x:=channel(sample_wave(p.rgb_wave,t))
 		rgba={x,x,x,255}
 	}
 	switch p.alpha {
-	case .Identity,.Entity:rgba[3]=255
-	case .Inverse_Entity:rgba[3]=0
+	case .Identity:rgba[3]=255
+	case .Entity:rgba[3]=input!=nil ? input.entity.shader_rgba[3] : 255
+	case .Inverse_Entity:rgba[3]=input!=nil ? 255-input.entity.shader_rgba[3] : 0
 	case .Skip:
 	case .Vertex:rgba[3]=v.color[3]
 	case .Inverse_Vertex:rgba[3]=255-v.color[3]

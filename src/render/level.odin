@@ -14,7 +14,7 @@ Map_State :: struct {
 	vertices:[FRAME_COUNT]Buffer,
 	pipelines:[]vk.Pipeline,
 	format:vk.Format,
-	white,fog:int,
+	white,fog,dlight:int,
 	indices: [FRAME_COUNT]Buffer,
 	pictures: []int,
 	atlas, missing: int,
@@ -46,6 +46,8 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		mapped_buffer(r,&b,vk.DeviceSize(size_of(ms.Draw_Vertex)*level.max_vertices),{.VERTEX_BUFFER}) or_return
 	}
 	l.white=add_picture(r,Pixels{1,1,[]byte{255,255,255,255}},false) or_return
+	blob:=ms.light_image()
+	l.dlight=add_picture(r,Pixels{16,16,blob[:]},false,true) or_return
 	for &b in l.indices {
 		mapped_buffer(r,&b,vk.DeviceSize(4*level.max_indices),{.INDEX_BUFFER}) or_return
 	}
@@ -124,6 +126,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		id:=l.white
 		if batch.picture==ms.ATLAS {id=l.atlas}
 		else if batch.picture==ms.FOG {id=l.fog}
+		else if batch.picture==ms.DLIGHT {id=l.dlight}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)

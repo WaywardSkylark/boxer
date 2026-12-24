@@ -2,6 +2,7 @@
 package mapscene
 
 import "core:math"
+import "../md3"
 import sh "../script"
 import "core:strings"
 import world "../../world"
@@ -19,6 +20,10 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32 }
 Scene :: struct {
+	grid: Light_Grid,
+	sines: md3.Sines,
+	lights: []Light,
+	light_left: int,
 	w: ^world.World,
 	library:sh.Library,
 	fogs:[]Fog,
@@ -117,6 +122,8 @@ lightmap_index :: proc(surf:^world.Surface) -> int {
 
 build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
+	s.grid=grid_for_world(w)
+	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
 	sh.load(&s.library,files) or_return
 	_ = mode(s,{sh.DEPTH_WRITE,.Both,false})
@@ -199,6 +206,11 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 		}
 	}
 	s.heads = make([]int,len(s.groups))
+	s.max_vertices+=LIGHT_VERTICES
+	s.max_indices+=LIGHT_VERTICES
+	reserve(&s.visible,len(w.leaves))
+	reserve(&s.scratch,len(s.vertices))
+	reserve(&s.batches,len(s.groups)*41+16)
 	reserve(&s.output,s.max_vertices)
 	reserve(&s.indices,s.max_indices)
 	return .None
@@ -246,6 +258,7 @@ collect :: proc(s:^Scene,c:^Camera) {
 	clear(&s.indices)
 	clear(&s.output)
 	clear(&s.batches)
+	s.light_left=LIGHT_VERTICES
 	if s.has_sky {
 		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
 		for pic,i in s.sky {
