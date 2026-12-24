@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package files
+
+import "core:encoding/endian"
+import "core:hash"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import engine "../core"
+
+@(test)
+home_boundary :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("","home-*", context.allocator)
+	testing.expect(t, err == nil)
+	if err != nil { return }
+	defer delete(root)
+	defer os.remove_all(root)
+	s: System
+	errors: engine.Errors
+	init(&s, &errors, root)
+	defer destroy(&s)
+	for path in ([]string{"","..","../x","a/../../x","a//b","./x","/etc/x","a/",
+	                      "a/./x","c:/x","C:x","\\\\server\\x","a\\..\\x","a\x00b",
+	                      "a:b","t /x",".. /x","a/NUL.txt","COM1","lpt².cfg","con .txt",
+	                      "x.pk3","x.QvM","x.so.1.2","x.dll","x.dylib","x.exe"}) {
+		testing.expect(t, write_home(&s, path, nil) == .Drop, path)
+		testing.expect(t, errors.pending == .Drop)
+		errors = {}
+	}
+	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg", transmute([]byte)string("old")) == .None)
+	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg", transmute([]byte)string("new")) == .None)
+	target := strings.concatenate({root, "/baseq3/cfg/a.cfg"})
+	defer delete(target)
+	when ODIN_OS == .Linux {
+		outside, other_err := os.make_directory_temp("","outside-*", context.allocator)
+		testing.expect(t, other_err == nil)
+		if other_err != nil { return }
+		defer delete(outside)
+		defer os.remove_all(outside)
+		link := strings.concatenate({root, "/link"})
+		defer delete(link)
+		testing.expect(t, os.symlink(outside, link) == nil)
+		testing.expect(t, write_home(&s, "link/escape", nil) == .Drop)
+		errors = {}
+		testing.expect(t, os.remove(link) == nil)
+		testing.expect(t, os.symlink(target, link) == nil)
+		testing.expect(t, write_home(&s, "link", nil) == .Drop)
+		errors = {}
+		testing.expect(t, os.remove(link) == nil)
+		redirect := strings.concatenate({root, "/baseq3/redirect"})
+		defer delete(redirect)
+		testing.expect(t, os.symlink(target, redirect) == nil)
+		testing.expect(t, add_game(&s, root, "baseq3") == .None)
+		probe, opened := open(&s, "redirect")
+		if opened do close(&probe)
+		testing.expect(t, !opened)
+		testing.expect(t, os.link(target, link) == nil)
+		testing.expect(t, write_home(&s, "link", nil) == .None)
+	}
+	data, read_err := os.read_entire_file(target, context.allocator)
+	defer delete(data)
+	testing.expect(t, read_err == nil && string(data) == "new")
+}
+
+// Single-member archive built entirely from synthetic bytes.
+fixture :: proc(name: string, plain, packed: []byte, method: u16) -> []byte {
+	start := 30+len(name)+len(packed)
+	length := 46+len(name)
+	buf := make([]byte, start+length+22)
+	d, tail := buf[start:], buf[start+length:]
+	put :: endian.unchecked_put_u32le
+	short :: endian.unchecked_put_u16le
+	put(buf, 0x04034b50)
+	short(buf[4:], 20)
+	short(buf[8:], method)
+	put(buf[14:], hash.crc32(plain))
+	put(buf[18:], u32(len(packed)))
+	put(buf[22:], u32(len(plain)))
+	short(buf[26:], u16(len(name)))
+	copy(buf[30:], name)
+	copy(buf[30+len(name):], packed)
+	put(d, 0x02014b50)
+	copy(d[6:], buf[4:30])
+	copy(d[46:], name)
+	put(tail, 0x06054b50)
+	short(tail[8:], 1)
+	short(tail[10:], 1)
+	put(tail[12:], u32(length))
+	put(tail[16:], u32(start))
+	return buf
+}
+
+@(test)
+damaged_archives :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("","pak-*", context.allocator)
+	testing.expect(t, err == nil)
+	if err != nil { return }
+	defer delete(root)
+	defer os.remove_all(root)
+	path := strings.concatenate({root, "/a.pk3"})
+	defer delete(path)
+	payload := []byte{'a','b','c'}
+	stream := []byte{0x4b, 0x4c, 0x4a, 0x06, 0}
+	buf := fixture("X", payload, stream, 8)
+	defer delete(buf)
+	for n in 0..<len(buf) {
+		testing.expect(t, os.write_entire_file(path, buf[:n]) == nil)
+		p: Pak
+		ok := open_pak(&p, path, 0)
+		testing.expect(t, !ok)
+		if ok do close_pak(&p)
+	}
+	// Include an invalid local header, raw stream, central sizes, offsets,
+	// entry count, end record and declared payload CRC.
+	for at in ([]int{-1, 0, 14, 18, 26, 28, 31, 36, 36+20, 36+24, 36+28, 36+42, len(buf)-12, len(buf)-6}) {
+		if at >= 0 { buf[at] ~= 0xff }
+		testing.expect(t, os.write_entire_file(path, buf) == nil)
+		if at >= 0 { buf[at] ~= 0xff }
+		p: Pak
+		if !open_pak(&p, path, 0) {
+			testing.expect(t, at >= 0)
+			continue
+		}
+		defer close_pak(&p)
+		content, ok := extract(&p, p.entries[0])
+		defer delete(content)
+		testing.expect(t, ok == (at == -1))
+		if ok { testing.expect(t, string(content[:]) == "abc") }
+	}
+}
+
+@(test)
+order_and_pure :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("","order-*", context.allocator)
+	testing.expect(t, err == nil)
+	if err != nil { return }
+	defer delete(root)
+	defer os.remove_all(root)
+	game := strings.concatenate({root, "/baseq3"})
+	defer delete(game)
+	testing.expect(t, os.make_directory(game) == nil)
+	for name, i in ([]string{"pak1.pk3","PAK2.pk3","pak3.pk3"}) {
+		data := []byte{byte(i)}
+		path := strings.concatenate({game, "/", name})
+		defer delete(path)
+		buf := fixture(i == 2 ? "vm/ui.qvm" : "vm/cgame.qvm", data, data, 0)
+		defer delete(buf)
+		testing.expect(t, os.write_entire_file(path, buf) == nil)
+	}
+	errors: engine.Errors
+	s: System
+	init(&s, &errors, root)
+	defer destroy(&s)
+	testing.expect(t, write_home(&s, "baseq3/test.cfg", nil) == .None)
+	testing.expect(t, write_home(&s, "baseq3/test.txt", nil) == .None)
+	testing.expect(t, write_home(&s, "baseq3/z.pk3dir/other", nil) == .None)
+	testing.expect(t, add_game(&s, root, "baseq3") == .None)
+	testing.expect(t, add_game(&s, root, "baseq3") == .None)
+	testing.expect(t, len(s.order) == 5)
+	if len(s.order) != 5 { return }
+	first, second := s.order[4].pak, s.order[3].pak
+	testing.expect(t, s.order[2].name == "pak3")
+	old := first.pure
+	restart(&s, 123, []i32{first.sum, second.sum})
+	testing.expect(t, len(s.order) == 4 && s.order[0].pak == first && s.order[1].pak == second)
+	testing.expect(t, old != first.pure && !s.order[3].allowed)
+	for name, i in ([]string{"test.cfg","test.txt","other"}) {
+		f, ok := open(&s, name)
+		testing.expect(t, ok == (i == 0))
+		if ok do close(&f)
+	}
+	f, ok := open(&s, "vm/cgame.qvm")
+	testing.expect(t, ok && f.pak == first && first.refs == {.General, .CGame})
+	if ok {
+		defer close(&f)
+		data, kind := read(&s, &f)
+		defer delete(data)
+		testing.expect(t, kind == .None && len(data) == 1 && data[0] == 0)
+	}
+	names := list(&s, "vm",".QVM")
+	defer free_list(names)
+	testing.expect(t, len(names) == 1 && names[0] == "cgame.qvm")
+	clear_references(&s, {.General})
+	testing.expect(t, first.refs == {.CGame})
+	set_pure(&s, nil)
+	testing.expect(t, len(s.order) == 5 && s.order[1].expanded)
+	ui := s.order[2].pak.pure
+	cg := second.pure
+	total := s.feed ~ ui ~ cg ~ 2
+	testing.expect(t, check_client(&s, 5, 4, cg, ui, nil, 0) == .Stale)
+	testing.expect(t, check_client(&s, 5, 5, cg, ui, []i32{ui, cg}, total) == .Accept)
+	testing.expect(t, check_client(&s, 5, 5, cg, ui, []i32{ui, cg}, total+1) == .Reject)
+	testing.expect(t, check_client(&s, 5, 5, cg, ui, []i32{ui, ui}, s.feed ~ 2) == .Reject)
+	testing.expect(t, check_client(&s, 5, 5, cg, ui, []i32{0}, s.feed ~ 1) == .Reject)
+	testing.expect(t, !needs_pak(&s, "../bad", 0) && !needs_pak(&s, "baseq3/pak0", 0))
+	testing.expect(t, needs_pak(&s, "mod/extra", 0) && !needs_pak(&s, "mod/extra", first.sum))
+	buf: [64]byte
+	testing.expect(t, file_list(&s, "vm",".qvm", buf[:]) == 2)
+	testing.expect(t, file_list(&s, "vm",".qvm", buf[:8]) == 0)
+	other, found := open(&s, "other")
+	testing.expect(t, found)
+	if found do close(&other)
+}
+
+@(test)
+whole_file_lifetime :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("","files-*", context.allocator)
+	testing.expect(t, err == nil)
+	if err != nil { return }
+	defer delete(root)
+	defer os.remove_all(root)
+	e: engine.Engine
+	defer engine.destroy(&e)
+	s: System
+	init(&s, &e.errors, root)
+	defer destroy(&s)
+	testing.expect(t, write_home(&s, "baseq3/a.cfg", []byte{1, 2}) == .None)
+	testing.expect(t, write_home(&s, "baseq3/b.cfg", nil) == .None)
+	testing.expect(t, add_game(&s, root, "baseq3") == .None)
+	testing.expect(t, write_home(&s, "mod/test.pk3dir/data", nil) == .None)
+	testing.expect(t, write_home(&s, "mod/description.txt", []byte{'M'}) == .None)
+	mods: [32]byte
+	testing.expect(t, file_list(&s, "$modlist","", mods[:]) == 1 && string(mods[:6]) == "mod\x00M\x00")
+	a, found, kind := read_file(&s, &e, "a.cfg")
+	testing.expect(t, found && kind == .None && len(a.bytes) == 2)
+	testing.expect(t, free_file(&s, &a) == .None)
+	testing.expect(t, engine.start(&e, 256) == .None)
+	a, found, kind = read_file(&s, &e, "a.cfg")
+	testing.expect(t, found && kind == .None)
+	b, found_b, kind_b := read_file(&s, &e, "b.cfg")
+	testing.expect(t, found_b && kind_b == .None && len(b.bytes) == 0)
+	testing.expect(t, free_file(&s, &a) == .None && s.borrows == 1)
+	testing.expect(t, free_file(&s, &b) == .None && s.borrows == 0)
+	for bank in e.hunk.ends do testing.expect(t, bank.temp == bank.permanent)
+}

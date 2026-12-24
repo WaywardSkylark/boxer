@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package files
+
+import "core:strings"
+import l "core:sys/linux"
+
+// Resolve one component at a time relative to an already-open directory.
+// Never truncate a user-supplied inode, even if the final name is a hard link.
+replace_home :: proc(home, path: string, data: []byte) -> bool {
+	root := strings.clone_to_cstring(home)
+	defer delete(root)
+	flags := l.Open_Flags{.DIRECTORY, .NOFOLLOW, .CLOEXEC}
+	dir, err := l.open(root, flags)
+	if err != .NONE { return false }
+	defer l.close(dir)
+	rest := path
+	for {
+		slash := strings.index_byte(rest, '/')
+		if slash < 0 { break }
+		part := strings.clone_to_cstring(rest[:slash])
+		defer delete(part)
+		made := l.mkdirat(dir, part, {.IRUSR, .IWUSR, .IXUSR})
+		if made != .NONE && made != .EEXIST { return false }
+		child, e := l.openat(dir, part, flags)
+		if e != .NONE { return false }
+		l.close(dir)
+		dir = child
+		rest = rest[slash+1:]
+	}
+	name := strings.clone_to_cstring(rest)
+	defer delete(name)
+	info: l.Stat
+	stat := l.fstatat(dir, name, &info, {.SYMLINK_NOFOLLOW})
+	if stat == .NONE {
+		if info.mode & l.S_IFMT != l.S_IFREG { return false }
+	} else if stat != .ENOENT { return false }
+	tmp := strings.concatenate({rest, ".writing"})
+	defer delete(tmp)
+	temp := strings.clone_to_cstring(tmp)
+	defer delete(temp)
+	f, e := l.openat(dir, temp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, {.IRUSR, .IWUSR})
+	if e != .NONE { return false }
+	ok := false
+	defer if !ok do l.unlinkat(dir, temp, {})
+	n := 0
+	for n < len(data) {
+		written, write_err := l.write(f, data[n:])
+		if write_err != .NONE || written <= 0 { break }
+		n += written
+	}
+	if l.close(f) != .NONE || n != len(data) { return false }
+	ok = l.renameat(dir, temp, dir, name) == .NONE
+	return ok
+}
