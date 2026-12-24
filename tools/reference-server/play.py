@@ -375,18 +375,22 @@ class Match:
             self.notice("Vote "+outcome,both,start)
             self.wait(lambda: all(self.snap[i].vote==0 for i in both),"vote finished")
         self.send(2,"join")
-        self.wait(lambda: any("full" in x.lower() for x in self.events if x.startswith("reason 2 ")),"server full")
+        self.wait(lambda: "reason 2 Server is full" in self.events,"server full")
         self.send(2,"leave")
         self.send(0,"leave")
         self.wait(lambda: self.log().count("ClientDisconnect:")>=1,"voluntary departure")
+        self.notice('print "unit0^7 disconnected',[1])
         self.sleep(1.3)
         self.join([0])
         self.send(1,"pause")
         self.wait(lambda: self.log().count("ClientDisconnect:")>=2,"timeout",9)
+        self.notice('print "unit1^7 timed out',[0])
+        self.join([2])
         self.admin("kick unit0")
         self.wait(lambda: self.log().count("ClientDisconnect:")>=3,"kick")
-        require(self.log().count("ClientBegin:")>=3,"rejoin log")
-        for i,n in enumerate((2,1)):
+        self.notice('print "unit0^7 was kicked',[2])
+        require(self.log().count("ClientBegin:")>=4,"rejoin log")
+        for i,n in enumerate((2,1,1)):
             require(self.events.count(f"state {i} Connected")==n,"unexpected reconnect")
         return "warmup=1 restart=1 votes=pass,fail full=1 rejoin=1 timeout=1 kick=1"
 

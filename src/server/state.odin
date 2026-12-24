@@ -31,7 +31,7 @@ Client :: struct {
     number: int,
     userinfo, name: string,
     connected, last_packet, timeouts, next_snapshot, interval, rate, next_command: int,
-    pure, delayed: bool,
+    pure, delayed, dropping: bool,
     ping, old_time: i32,
     last: p.Command,
     received, sequence, ack, message, delta, gamestate: i32,

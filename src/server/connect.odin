@@ -116,7 +116,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
             if i >= start && cl.state == .Free { slot = i; break }
         }
     }
-    if slot < 0 { notice(s,from,"Server is full.\n"); return .None }
+    if slot < 0 { notice(s,from,"Server is full\n"); return .None }
     cl := &s.clients[slot]
     candidate := Client{address=from,number=slot,connected=s.now,last_packet=s.now,gamestate= -1,delta= -1}
     if !userinfo(&candidate,info) { notice(s,from,"Invalid userinfo.\n"); return .None }

@@ -219,17 +219,11 @@ not identical packet timings or random spawn choices.
 Compare the tab-separated play lines from the same scenario on the two
 executables. The four gameplay results match both directly and through the
 relay. A 2–1 duel, warmup and voting sequence, 1–0 team frag and 1–0 flag
-capture are checked as outcomes. Two differences in the control transcript
-are expected with the current server.
-
-* The refusal in connect.odin ends with a period. SV_DirectConnect in
-  sv_client.c sends the same text without the period.
-* SV_DropClient broadcasts a print command before removing the client. The
-  Odin drop path notifies the departing player directly and omits the
-  broadcast. It immediately transmits a final snapshot, so the silent
-  player can receive the timeout reason. The C timeout path frees the slot
-  before its next scheduled snapshot. The test checks the server's
-  ClientDisconnect log for all three departures.
+capture are checked as outcomes. The controls run checks the exact full-server
+refusal and requires a remaining player to see the name and reason for each
+departure. The third player retries after the timeout to observe the kick.
+The reliable print precedes game disconnect processing, followed by the
+private disconnect command. A timed-out slot is freed immediately.
 
 Server IDs use different clock origins. The Odin frame clock starts after
 binding, while the C common frame clock includes startup. The script checks
