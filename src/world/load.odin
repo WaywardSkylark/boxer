@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// BSP layouts and collision rules adapted from Quake III Arena.
+// Copyright (C) 1999-2005 Id Software, Inc.
+package world
+
+import engine "../core"
+
+Vec :: [3]f32
+Bounds :: [2]Vec
+Lump :: struct { offset, size: i32 }
+Header :: struct { magic: [4]byte, version: i32, lumps: [17]Lump }
+Shader :: struct { name: [64]byte, flags, contents: i32 }
+Disk_Plane :: struct { normal: Vec, dist: f32 }
+Node :: struct { plane: i32, children: [2]i32, bounds: [2][3]i32 }
+Leaf :: struct {
+	cluster, area: i32,
+	bounds: [2][3]i32,
+	first_surface, surfaces, first_brush, brushes: i32,
+}
+Model :: struct {
+	bounds: Bounds,
+	first_surface, surfaces, first_brush, brushes: i32,
+}
+Disk_Brush :: struct { first, count, shader: i32 }
+Side :: struct { plane, shader: i32 }
+Vertex :: struct { xyz: Vec, st, light: [2]f32, normal: Vec, color: [4]byte }
+Fog :: struct { name: [64]byte, brush, visible: i32 }
+Surface :: struct {
+	shader, fog, kind: i32,
+	first_vertex, vertices, first_index, indices: i32,
+	lightmap, x, y, width, height: i32,
+	origin: Vec, axes: [3]Vec,
+	columns, rows: i32,
+}
+#assert(size_of(Header)==144 && size_of(Vertex)==44 && size_of(Surface)==104)
+#assert(ODIN_ENDIAN == .Little)
+
+Plane :: struct {
+	normal: Vec,
+	dist: f32,
+	kind, signs: u8,
+}
+Brush :: struct {
+	bounds: Bounds,
+	sides: []Side,
+	contents: i32,
+}
+World :: struct {
+	// All disk records borrow this private aligned copy.
+	data: []byte,
+	entities: string,
+	shaders: []Shader,
+	planes: []Plane,
+	nodes: []Node,
+	leaves: []Leaf,
+	leaf_surfaces, leaf_brushes: []i32,
+	models: []Model,
+	brushes: []Brush,
+	sides: []Side,
+	vertices: []Vertex,
+	indices: []i32,
+	fogs: []Fog,
+	surfaces: []Surface,
+	lightmaps: [][128*128*3]byte,
+	lightgrid: [][8]byte,
+	visibility: []byte,
+	clusters, stride, areas: int,
+	portals, flood: []i32,
+}
+
+destroy :: proc(w: ^World) {
+	delete(w.planes)
+	delete(w.brushes)
+	delete(w.portals)
+	delete(w.flood)
+	delete(w.data)
+	w^ = {}
+}
+
+view :: proc(b: []byte, $T: typeid) -> []T {
+	return (cast([^]T)raw_data(b))[:len(b)/size_of(T)]
+}
+
+valid :: #force_inline proc(i: i32, n: int) -> bool { return i >= 0 && int(i) < n }
+span :: proc(first,count: i32, n: int) -> bool {
+	return first >= 0 && count >= 0 && int(first)+int(count) <= n
+}
+
+finite :: proc(v: Vec) -> bool {
+	for x in v {
+		if !(abs(x) <= 1e10) { return false }
+	}
+	return true
+}
+
+plane_of :: proc(normal: Vec, dist: f32) -> Plane {
+	p := Plane{normal=normal,dist=dist,kind=3}
+	for x,i in normal {
+		if x == 1 && p.kind == 3 do p.kind = u8(i)
+		if x < 0 do p.signs |= 1<<uint(i)
+	}
+	return p
+}
+
+// Transactional. A failed load leaves the previous level alive.
+load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind {
+	w: World
+	committed := false
+	defer if !committed do destroy(&w)
+	if len(bytes)<size_of(Header) || len(bytes)>128*1024*1024 {
+		return engine.raise_error(errors,.Drop,"BSP size")
+	}
+	header: Header
+	copy((cast([^]byte)&header)[:size_of(Header)],bytes[:size_of(Header)])
+	if string(header.magic[:]) != "IBSP" || header.version != 46 {
+		return engine.raise_error(errors,.Drop,"BSP header")
+	}
+	widths := [17]int{1,72,16,36,48,4,4,40,12,8,44,4,72,104,49152,8,1}
+	limits := [17]int{262144,1024,131072,131072,131072,131072,262144,256,32768,131072,524288,524288,256,131072,170,1048576,2097152}
+	w.data = make([]byte,len(bytes))
+	copy(w.data,bytes)
+	b: [17][]byte
+	for l,i in header.lumps {
+		a,z := int(l.offset),int(l.size)
+		if a<0 || z<0 || a+z>len(bytes) || z%widths[i]!=0 || z/widths[i]>limits[i] ||
+		   (z>0 && (a<size_of(Header) || a%4!=0)) {
+			return engine.raise_error(errors,.Drop,"BSP lump range or size")
+		}
+		if z==0 do continue
+		for other in header.lumps[:i] {
+			if other.size>0 && a<int(other.offset)+int(other.size) && int(other.offset)<a+z {
+				return engine.raise_error(errors,.Drop,"overlapping BSP lumps")
+			}
+		}
+		b[i]=w.data[a:a+z]
+	}
+	if len(b[0])==0 || b[0][len(b[0])-1]!=0 { return engine.raise_error(errors,.Drop,"BSP entities") }
+	w.entities=string(b[0][:len(b[0])-1])
+	w.shaders=view(b[1],Shader)
+	planes:=view(b[2],Disk_Plane)
+	w.nodes=view(b[3],Node)
+	w.leaves=view(b[4],Leaf)
+	w.leaf_surfaces=view(b[5],i32)
+	w.leaf_brushes=view(b[6],i32)
+	w.models=view(b[7],Model)
+	brushes:=view(b[8],Disk_Brush)
+	w.sides=view(b[9],Side)
+	w.vertices=view(b[10],Vertex)
+	w.indices=view(b[11],i32)
+	w.fogs=view(b[12],Fog)
+	w.surfaces=view(b[13],Surface)
+	w.lightmaps=view(b[14],[49152]byte)
+	w.lightgrid=view(b[15],[8]byte)
+	if len(w.shaders)==0 || len(planes)==0 || len(w.nodes)==0 || len(w.models)==0 || len(w.leaves)==0 {
+		return engine.raise_error(errors,.Drop,"missing BSP structure")
+	}
+	for s in w.shaders {
+		if s.name[63]!=0 { return engine.raise_error(errors,.Drop,"BSP shader name") }
+	}
+	w.planes=make([]Plane,len(planes))
+	for p,i in planes {
+		if !finite(p.normal) || !(abs(p.dist)<=1e10) { return engine.raise_error(errors,.Drop,"BSP plane") }
+		w.planes[i]=plane_of(p.normal,p.dist)
+	}
+	for s in w.sides {
+		if !valid(s.plane,len(planes)) || !valid(s.shader,len(w.shaders)) { return engine.raise_error(errors,.Drop,"BSP brush side") }
+	}
+	w.brushes=make([]Brush,len(brushes))
+	for d,i in brushes {
+		if d.count<6 || !span(d.first,d.count,len(w.sides)) || !valid(d.shader,len(w.shaders)) {
+			return engine.raise_error(errors,.Drop,"BSP brush")
+		}
+		br:=&w.brushes[i]
+		br.sides=w.sides[d.first:d.first+d.count]
+		br.contents=w.shaders[d.shader].contents
+		for axis in 0..<3 {
+			br.bounds[0][axis]= -w.planes[br.sides[2*axis].plane].dist
+			br.bounds[1][axis]=  w.planes[br.sides[2*axis+1].plane].dist
+		}
+	}
+	for m in w.models {
+		if !finite(m.bounds[0]) || !finite(m.bounds[1]) || !span(m.first_surface,m.surfaces,len(w.surfaces)) ||
+		   !span(m.first_brush,m.brushes,len(brushes)) { return engine.raise_error(errors,.Drop,"BSP model") }
+	}
+	for i in w.leaf_surfaces {
+		if !valid(i,len(w.surfaces)) { return engine.raise_error(errors,.Drop,"BSP leaf surface") }
+	}
+	for i in w.leaf_brushes {
+		if !valid(i,len(brushes)) { return engine.raise_error(errors,.Drop,"BSP leaf brush") }
+	}
+	for l in w.leaves {
+		if !span(l.first_surface,l.surfaces,len(w.leaf_surfaces)) || !span(l.first_brush,l.brushes,len(w.leaf_brushes)) ||
+		   l.cluster < -1 || l.cluster>=131072 || l.area < -1 || l.area>=256 {
+			return engine.raise_error(errors,.Drop,"BSP leaf")
+		}
+		w.clusters=max(w.clusters,int(l.cluster)+1)
+		w.areas=max(w.areas,int(l.area)+1)
+	}
+	seen:=make([]bool,len(w.nodes))
+	defer delete(seen)
+	if !tree(&w,seen,0,0) { return engine.raise_error(errors,.Drop,"BSP node tree") }
+	for found in seen {
+		if !found { return engine.raise_error(errors,.Drop,"unreachable BSP node") }
+	}
+	if reason:=check_surfaces(&w); reason!="" { return engine.raise_error(errors,.Drop,reason) }
+	if len(b[16])>0 {
+		vis:=view(b[16],i32)
+		if len(vis)<2 || int(vis[0])<w.clusters || vis[0]>131072 || vis[1]<(vis[0]+7)/8 ||
+		   int(vis[0])*int(vis[1])!=len(b[16])-8 { return engine.raise_error(errors,.Drop,"BSP visibility") }
+		w.clusters,w.stride=int(vis[0]),int(vis[1])
+		w.visibility=b[16][8:]
+	} else {
+		w.stride=(w.clusters+31) &~ 31
+	}
+	w.portals=make([]i32,w.areas*w.areas)
+	w.flood=make([]i32,w.areas)
+	for &a,i in w.flood do a=i32(i)
+	destroy(dst)
+	dst^=w
+	committed=true
+	return .None
+}
+
+tree :: proc(w: ^World, seen: []bool, n: i32, depth: int) -> bool {
+	if n<0 { return -1-int(n)<len(w.leaves) }
+	if !valid(n,len(w.nodes)) || seen[n] || depth>=256 { return false }
+	seen[n]=true
+	node:=w.nodes[n]
+	return valid(node.plane,len(w.planes)) && tree(w,seen,node.children[0],depth+1) && tree(w,seen,node.children[1],depth+1)
+}
+
+check_surfaces :: proc(w: ^World) -> string {
+	for v in w.vertices {
+		if !finite(v.xyz) || !finite(v.normal) || !finite({v.st.x,v.st.y,0}) ||
+		   !finite({v.light.x,v.light.y,0}) { return "BSP vertex" }
+	}
+	for f in w.fogs {
+		if f.name[63]!=0 || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
+		   int(f.visible)>=len(w.brushes[f.brush].sides) { return "BSP fog" }
+	}
+	for s in w.surfaces {
+		if !valid(s.shader,len(w.shaders)) || s.fog < -1 || int(s.fog)>=len(w.fogs) ||
+		   s.kind<1 || s.kind>4 || !span(s.first_vertex,s.vertices,len(w.vertices)) ||
+		   !span(s.first_index,s.indices,len(w.indices)) || s.indices%3!=0 { return "BSP surface" }
+		if s.kind==2 && (s.columns<3 || s.columns>129 || s.rows<3 || s.rows>129 ||
+		   s.columns%2==0 || s.rows%2==0 || s.rows*s.columns!=s.vertices || s.vertices>1024) { return "BSP patch" }
+		if int(s.lightmap)>=len(w.lightmaps) || !finite(s.origin) { return "BSP lightmap" }
+		for v in s.axes {
+			if !finite(v) { return "BSP surface axis" }
+		}
+		for index in w.indices[s.first_index:s.first_index+s.indices] {
+			if !valid(index,int(s.vertices)) { return "BSP triangle index" }
+		}
+	}
+	return ""
+}

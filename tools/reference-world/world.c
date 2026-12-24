@@ -158,8 +158,10 @@ static void collision(const char *map, uint32_t seed, unsigned count) {
     Z_Free(patches);
 }
 
+#include "cases.h"
+
 int main(int argc, char **argv) {
-    int trace = argc == 6 && !strcmp(argv[1], "collision");
+    int trace = argc == 6 && (!strcmp(argv[1], "collision") || !strcmp(argv[1], "points"));
     int scan = argc >= 4 && !strcmp(argv[1], "batch");
     int names = argc == 4 && !strcmp(argv[1], "names");
     if (!trace && !scan && !names && !(argc >= 5 && !strcmp(argv[1], "files"))) {
@@ -177,7 +179,8 @@ int main(int argc, char **argv) {
             fs_serverPaks[fs_numServerPaks++] = atoi(argv[i]);
     }
     FS_AddGameDirectory(argv[2], "baseq3");
-    if (trace) collision(argv[3], number(argv[4]), number(argv[5]));
+    if (trace && !strcmp(argv[1], "points")) points(argv[3],number(argv[4]),number(argv[5]));
+    else if (trace) collision(argv[3], number(argv[4]), number(argv[5]));
     else if (names) {
         for (searchpath_t *s = fs_searchpaths; s; s = s->next)
             if (s->pack)
