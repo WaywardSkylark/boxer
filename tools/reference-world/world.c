@@ -2,7 +2,11 @@
 #include "files.c"
 #include "cm_local.h"
 #include "cm_patch.h"
+#include <sys/mman.h>
 #include <limits.h>
+
+static cvar_t base = {.string = "baseq3"};
+cvar_t *com_basegame = &base;
 #include <stdint.h>
 
 static unsigned bits(float f) {
@@ -19,7 +23,7 @@ static unsigned number(const char *s) {
     return n;
 }
 
-static void files(int count, char **names) {
+static void search_order(void) {
     int rank = 0;
     for (searchpath_t *s = fs_searchpaths; s; s = s->next) {
         pack_t *p = s->pack;
@@ -30,30 +34,63 @@ static void files(int count, char **names) {
             printf("search\t%d\tdir %s\n", rank++, s->dir->gamedir);
     }
     printf("pure\tloaded\t%s\n", FS_LoadedPakPureChecksums());
-    for (int i = 0; i < count; ++i) {
-        fileHandle_t h;
-        long size = FS_FOpenFileRead(names[i], &h, qfalse);
-        if (!h) {
-            printf("file\t%s\tmissing\n", names[i]);
-            continue;
-        }
-        if (size < 0 || size > INT_MAX) Com_Error(ERR_FATAL, "invalid file size");
-        const char *source = "loose";
-        if (fsh[h].zipFile) {
-            // With uniqueFILE false, the open file borrows its pak's zip handle.
-            searchpath_t *s = fs_searchpaths;
-            while (s && (!s->pack || s->pack->handle != fsh[h].handleFiles.file.z))
-                s = s->next;
-            if (!s) Com_Error(ERR_FATAL, "unknown pak handle");
-            source = s->pack->pakBasename;
-        }
+}
+
+static void file_record(const char *name) {
+    fileHandle_t h;
+    long size = FS_FOpenFileRead(name, &h, qfalse);
+    if (!h) {
+        printf("file\t%s\tmissing\n", name);
+        return;
+    }
+    if (size < 0 || size > INT_MAX) Com_Error(ERR_FATAL, "invalid file size");
+    const char *source = "loose";
+    if (fsh[h].zipFile) {
+        // With uniqueFILE false, the open file borrows its pak's zip handle.
+        searchpath_t *s = fs_searchpaths;
+        while (s && (!s->pack || s->pack->handle != fsh[h].handleFiles.file.z))
+            s = s->next;
+        if (!s) Com_Error(ERR_FATAL, "unknown pak handle");
+        source = s->pack->pakBasename;
+    }
+    unsigned sum;
+    if (!fsh[h].zipFile && size) {
+        void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE,
+                          fileno(fsh[h].handleFiles.file.o), 0);
+        if (data == MAP_FAILED) Com_Error(ERR_FATAL, "mapping failed");
+        sum = Com_BlockChecksum(data, size);
+        munmap(data, size);
+    } else {
         void *data = Z_Malloc(size);
         if (FS_Read(data, size, h) != size) Com_Error(ERR_FATAL, "short read");
-        FS_FCloseFile(h);
-        printf("file\t%s\t%s %ld %08x\n", names[i], source, size,
-               Com_BlockChecksum(data, size));
+        sum = Com_BlockChecksum(data, size);
         Z_Free(data);
     }
+    FS_FCloseFile(h);
+    printf("file\t%s\t%s %ld %08x\n", name, source, size, sum);
+}
+
+static void batch(void) {
+    char line[4096];
+    search_order();
+    printf("loaded\tnames\t%s\n", FS_LoadedPakNames());
+    printf("loaded\tsums\t%s\n", FS_LoadedPakChecksums());
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\n")] = 0;
+        char *name = line + 2;
+        if (line[0] == 'F') file_record(name);
+        else if (line[0] == 'D') {
+            char *ext = strchr(name, '\t');
+            if (ext) *ext++ = 0;
+            int count;
+            char **list = FS_ListFiles(name, ext, &count);
+            printf("directory\t%s\t%d\n", name, count);
+            for (int i = 0; i < count; i++) printf("entry\t%d\t%s\n", i, list[i]);
+            FS_FreeFileList(list);
+        } else Com_Error(ERR_FATAL, "bad request");
+    }
+    printf("referenced\tnames\t%s\n", FS_ReferencedPakNames());
+    printf("referenced\tsums\t%s\n", FS_ReferencedPakChecksums());
     printf("pure\treferenced\t%s\n", FS_ReferencedPakPureChecksums());
 }
 
@@ -123,7 +160,9 @@ static void collision(const char *map, uint32_t seed, unsigned count) {
 
 int main(int argc, char **argv) {
     int trace = argc == 6 && !strcmp(argv[1], "collision");
-    if (!trace && !(argc >= 5 && !strcmp(argv[1], "files"))) {
+    int scan = argc >= 4 && !strcmp(argv[1], "batch");
+    int names = argc == 4 && !strcmp(argv[1], "names");
+    if (!trace && !scan && !names && !(argc >= 5 && !strcmp(argv[1], "files"))) {
         fprintf(stderr, "usage: %s collision ROOT MAP SEED COUNT\n"
                         "       %s files ROOT FEED NAME...\n", argv[0], argv[0]);
         return 2;
@@ -133,8 +172,24 @@ int main(int argc, char **argv) {
     static cvar_t debug;
     fs_debug = &debug;
     fs_checksumFeed = trace ? 0 : (int)number(argv[3]);
+    if (scan) {
+        for (int i = 4; i < argc && fs_numServerPaks < MAX_SEARCH_PATHS; i++)
+            fs_serverPaks[fs_numServerPaks++] = atoi(argv[i]);
+    }
     FS_AddGameDirectory(argv[2], "baseq3");
     if (trace) collision(argv[3], number(argv[4]), number(argv[5]));
-    else files(argc - 4, argv + 4);
+    else if (names) {
+        for (searchpath_t *s = fs_searchpaths; s; s = s->next)
+            if (s->pack)
+                for (int i = 0; i < s->pack->numfiles; ++i)
+                    puts(s->pack->buildBuffer[i].name);
+    } else if (scan) {
+        FS_ReorderPurePaks();
+        batch();
+    } else {
+        search_order();
+        for (int i = 4; i < argc; ++i) file_record(argv[i]);
+        printf("pure\treferenced\t%s\n", FS_ReferencedPakPureChecksums());
+    }
     return fflush(stdout) || ferror(stdout);
 }
