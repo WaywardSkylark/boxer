@@ -61,7 +61,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	l.pictures = make([]int,len(level.sources))
 	grid_id, sky_id := -1,-1
 	for source,i in level.sources {
-		p,found := load_picture(files,source.name) or_return
+		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)
 		if !found {
 			if level.has_sky && i <= level.sky[5] {
@@ -79,7 +79,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		// Default r_picmip 1. Sky and explicitly unscaled stages retain level zero.
 		base := p
 		if source.flags&sh.PICMIP!=0 {
-			base.width,base.height = reduce(base.rgba,p.width,p.height)
+			base.width,base.height = reduce(base.rgba,p.width,p.height,true)
 			base.rgba = base.rgba[:4*base.width*base.height]
 		}
 		l.pictures[i] = add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return

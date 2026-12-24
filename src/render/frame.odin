@@ -18,6 +18,7 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	t := &r.target
 	clear: [2]vk.ClearValue
 	clear[0].color.float32 = {0.035, 0.052, 0.11, 1}
+	if r.level.scene!=nil do clear[0].color.float32={0,0,0,1}
 	clear[1].depthStencil = {1, 0}
 	area := vk.Rect2D{extent = t.size}
 	info := vk.RenderPassBeginInfo{sType = .RENDER_PASS_BEGIN_INFO, renderPass = t.pass, framebuffer = a.framebuffer,
@@ -100,6 +101,10 @@ save_png :: proc(r: ^Renderer, path: string) -> engine.Kind {
 	img.pixels = make([dynamic]byte, n)
 	defer delete(img.pixels)
 	copy(img.pixels[:], (cast([^]byte)t.readback.mapped)[:n])
+	// Blend alpha is framebuffer state, not screenshot transparency.
+	if r.level.scene!=nil {
+		for i:=3;i<n;i+=4 do img.pixels[i]=255
+	}
 	if png.save_to_file(path, &img) != nil { return fail(r, "Cannot write PNG") }
 	return .None
 }

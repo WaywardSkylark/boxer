@@ -10,7 +10,7 @@ import fs "../../files"
 
 SKY :: 0x4
 NODRAW :: 0x80
-Source :: struct { name: string, flags: int }
+Source :: struct { name: string, flags: int, video:bool }
 Face :: struct {
 	picture, next: int,
 	start,count: u32,
@@ -101,11 +101,11 @@ vertex :: proc(v:world.Vertex,lm:int) -> Vertex {
 	return out
 }
 
-source :: proc(s: ^Scene, name: string, flags: int) -> int {
+source :: proc(s: ^Scene, name: string, flags: int, video:=false) -> int {
 	for item,i in s.sources {
-		if item.flags == flags && strings.equal_fold(name,item.name) { return i }
+		if item.video==video && item.flags == flags && strings.equal_fold(name,item.name) { return i }
 	}
-	append(&s.sources,Source{strings.clone(name),flags})
+	append(&s.sources,Source{strings.clone(name),flags,video})
 	return len(s.sources)-1
 }
 
@@ -120,13 +120,21 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 	for &face in s.faces do face.picture = -1
 	model := w.models[0]
 	start, end := int(model.first_surface),int(model.first_surface+model.surfaces)
-	for surf in w.surfaces[start:end] {
-		if w.shaders[surf.shader].flags & SKY == 0 { continue }
-		name:=world.name(w.shaders[surf.shader].name[:])
+	// SURF_SKY also marks ordinary stage shaders with no skyParms.
+	// Only an actual cloud or box shader bypasses the surface passes.
+	sky_flags:=make([]bool,len(w.shaders))
+	defer delete(sky_flags)
+	have_sky:=false
+	for &shader,id in w.shaders {
+		if shader.flags & SKY == 0 { continue }
+		name:=world.name(shader.name[:])
 		mat:sh.Shader
 		if body,ok:=sh.lookup(&s.library,name);ok do _=sh.parse(body,&mat)
-		add_sky(s,&mat)
-		break
+		sky_flags[id]=mat.sky
+		if mat.sky && !have_sky {
+			add_sky(s,&mat)
+			have_sky=true
+		}
 	}
 	g := new(Grid)
 	defer free(g)
@@ -139,7 +147,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 		m:=owners[i]
 		if (i<start || i>=end) && m==nil {continue}
 		surf := &w.surfaces[i]
-		if w.shaders[surf.shader].flags & (NODRAW|SKY) != 0 || surf.kind == 4 || surf.vertices == 0 { continue }
+		if w.shaders[surf.shader].flags & NODRAW != 0 || sky_flags[surf.shader] || surf.kind == 4 || surf.vertices == 0 { continue }
 		face := &s.faces[i]
 		face.picture=group(s,int(surf.shader),int(surf.lightmap),int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {

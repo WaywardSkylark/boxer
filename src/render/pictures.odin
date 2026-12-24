@@ -98,7 +98,7 @@ load_picture :: proc(files: ^fs.System, name: string) -> (p: Pixels, found: bool
 }
 
 // Box-filter in place, including the final row/column on odd-sized levels.
-reduce :: proc(bytes: []byte, w, h: int) -> (int, int) {
+reduce :: proc(bytes: []byte, w, h: int, truncate:=false) -> (int, int) {
 	nw, nh := max(1, w/2), max(1, h/2)
 	for y in 0..<nh {
 		for x in 0..<nw {
@@ -110,7 +110,9 @@ reduce :: proc(bytes: []byte, w, h: int) -> (int, int) {
 					n += 1
 				}
 			}
-			for k in 0..<4 do bytes[(y*nw+x)*4+k] = byte((sums[k]+n/2)/n)
+			// The classic renderer shifts its integer sum without rounding.
+			bias:=truncate ? 0 : n/2
+			for k in 0..<4 do bytes[(y*nw+x)*4+k] = byte((sums[k]+bias)/n)
 		}
 	}
 	return nw, nh
@@ -134,7 +136,7 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 	copy(scratch, p.rgba)
 	for level in 0..<t.levels {
 		upload_level(r, t.image.handle, level, w, h, scratch) or_return
-		if level+1 < t.levels { w, h = reduce(scratch, w, h) }
+		if level+1 < t.levels { w, h = reduce(scratch, w, h,r.level.scene!=nil) }
 	}
 	if r.sets_left == 0 { grow_pool(r) or_return }
 	info := vk.DescriptorSetAllocateInfo{sType = .DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = r.pools[len(r.pools)-1],

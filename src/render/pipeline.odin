@@ -17,7 +17,7 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 		pSetLayouts = &sets[0], pushConstantRangeCount = 1, pPushConstantRanges = &push}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
 	sampler := vk.SamplerCreateInfo{sType = .SAMPLER_CREATE_INFO, minFilter = .LINEAR, magFilter = .LINEAR,
-		mipmapMode = .LINEAR, maxLod = vk.LOD_CLAMP_NONE}
+		mipmapMode = .NEAREST, maxLod = vk.LOD_CLAMP_NONE}
 	check(r, vk.CreateSampler(r.device, &sampler, nil, &r.sampler), "CreateSampler") or_return
 	sampler.addressModeU,sampler.addressModeV=.CLAMP_TO_EDGE,.CLAMP_TO_EDGE
 	return check(r,vk.CreateSampler(r.device,&sampler,nil,&r.edge),"Clamp sampler")

@@ -96,7 +96,7 @@ triangles :: proc(a:^App) -> (n:int) {
 inspect :: proc(a: ^App) -> engine.Kind {
 	count := 0
 	for src in a.level.sources {
-		p,found := render.load_picture(&a.files,src.name) or_return
+		p,found := render.load_source(&a.files,src) or_return
 		delete(p.rgba)
 		if found do count += 1
 	}

@@ -33,7 +33,7 @@ register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
 			} else if name=="$lightmap" {
 				pass.pictures[k]=lightmap ? ATLAS : WHITE
 			} else {
-				pass.pictures[k]=source(s,name,p.flags[k])
+				pass.pictures[k]=source(s,name,p.video ? sh.CLAMP : p.flags[k],p.video)
 			}
 		}
 	}
