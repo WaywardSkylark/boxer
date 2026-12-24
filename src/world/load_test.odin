@@ -197,3 +197,37 @@ unused_nodes :: proc(t:^testing.T) {
 	nodes[0].children={1,1}
 	testing.expect(t,load(&w,data,&e)==.Drop)
 }
+
+@(test)
+terminated_names :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	data:=make([]byte,len(base)+size_of(Fog))
+	defer delete(data)
+	copy(data,base)
+	h:=&view(data,Header)[0]
+	h.lumps[12]={i32(len(base)),size_of(Fog)}
+	shader:=data[h.lumps[1].offset:][:64]
+	fog:=data[len(base):][:64]
+	for &b in shader do b='x'
+	for &b in fog do b='y'
+	copy(shader,"stone\x00")
+	copy(fog,"mist\x00")
+	w:World
+	defer destroy(&w)
+	e:engine.Errors
+	testing.expect(t,load(&w,data,&e)==.None)
+	if len(w.shaders)==0 || len(w.fogs)==0 do return
+	s:=name(w.shaders[0].name[:])
+	f:=name(w.fogs[0].name[:])
+	testing.expect(t,s=="stone" && f=="mist")
+	shader[5]='x'
+	testing.expect(t,load(&w,data,&e)==.Drop)
+	shader[63]=0
+	fog[4]='y'
+	e={}
+	testing.expect(t,load(&w,data,&e)==.Drop)
+	fog[63]=0
+	e={}
+	testing.expect(t,load(&w,data,&e)==.None)
+}

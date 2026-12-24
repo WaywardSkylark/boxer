@@ -102,6 +102,15 @@ view :: proc(b: []byte, $T: typeid) -> []T {
 	return (cast([^]T)raw_data(b))[:len(b)/size_of(T)]
 }
 
+// Borrow the name up to its first NUL. Map compilers may leave the
+// remaining bytes uninitialized. Loaded shader and fog names always fit.
+name :: proc(raw: []byte) -> (string,bool) #optional_ok {
+	for b,i in raw {
+		if b==0 do return string(raw[:i]),true
+	}
+	return "",false
+}
+
 valid :: #force_inline proc(i: i32, n: int) -> bool { return i >= 0 && int(i) < n }
 span :: proc(first,count: i32, n: int) -> bool {
 	return first >= 0 && count >= 0 && int(first)+int(count) <= n
@@ -174,8 +183,9 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	if len(w.shaders)==0 || len(planes)==0 || len(w.nodes)==0 || len(w.models)==0 || len(w.leaves)==0 {
 		return engine.raise_error(errors,.Drop,"missing BSP structure")
 	}
-	for s in w.shaders {
-		if s.name[63]!=0 { return engine.raise_error(errors,.Drop,"BSP shader name") }
+	for &s in w.shaders {
+		_,ok:=name(s.name[:])
+		if !ok { return engine.raise_error(errors,.Drop,"BSP shader name") }
 	}
 	w.planes=make([]Plane,len(planes)+6)
 	for p,i in planes {
@@ -268,8 +278,9 @@ check_surfaces :: proc(w: ^World) -> string {
 		if !finite(v.xyz) || !finite(v.normal) || !texture_pair(v.st) ||
 		   !texture_pair(v.light) { return "BSP vertex" }
 	}
-	for f in w.fogs {
-		if f.name[63]!=0 || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
+	for &f in w.fogs {
+		_,ok:=name(f.name[:])
+		if !ok || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
 		   int(f.visible)>=len(w.brushes[f.brush].sides) { return "BSP fog" }
 	}
 	for s in w.surfaces {
