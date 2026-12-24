@@ -22,9 +22,9 @@ parsing and formatting without opening a socket.
 
 The source limiter ignores the UDP port. A ten-request burst drains by one
 per second per source. The shared outbound burst drains by one every 100 ms.
-Bad remote-console passwords also consume a separate global budget. To bound
-work before decompression the source check includes malformed requests and
-connect packets. All connectionless reply types share the outbound limit.
+Only getinfo, getstatus and getchallenge share this outbound limit. Remote
+console checks the source limit and uses a separate global budget for failed
+passwords. Connect and unrecognized commands consume neither bucket.
 Oversized packets, incomplete compressed connects and overlong request lines
 are discarded. Remote-console command text is only available after successful
 authentication.
@@ -50,3 +50,37 @@ consumes its challenge. The host owns the send callback and must use or copy
 the supplied datagram before returning. Remote-console output is limited to
 one bounded reply. The server supports protocol 71 without legacy encoding,
 voice or file downloads.
+
+## Game session
+
+Set `Q3_ROOT` to the installation directory containing baseq3.
+
+```sh
+odin build tools/reference-server/smoke -thread-count:2 -o:speed -out:build/server-smoke
+build/server-smoke "$Q3_ROOT"
+```
+
+The fixture reads qagame through the filesystem and runs it in the interpreter.
+It supplies two synthetic spawn records and an empty world. It disables game
+logging and opens no sockets. A protocol client exchanges datagrams through the
+server callback, completes the challenge and compressed connect, reads the
+gamestate, sends a pure response and moves, decodes snapshots, disconnects and
+waits for the slot to expire. The output gives the number of ticks, simulated
+milliseconds, total snapshots and delta snapshots. No game files are copied.
+
+Call init and begin_level before start_game. Keep the Game, filesystem and map
+alive until stop_game returns. Stop the game before clearing map memory or
+destroying the server. Supply a complete World callback table for a loaded
+map. The first parameter borrows the map, leaf reads its cluster and area,
+model_count includes model zero, and the trace callbacks translate collision
+results to the 56-byte game ABI. The server maintains links, applies ownership
+and visibility filters and walks portal views. Collision and PVS data come
+from the map callbacks. An empty World is for fixtures only.
+
+Guest spans mask the starting address and reject a range crossing the memory
+boundary. Typed arguments also require proper alignment, shared entity
+pointers must identify a complete registered record, and output strings need
+room for a terminator. File handles are per game. Writes are restricted to
+mutable home files, buffered up to 64 MiB and flushed on each write. Seeks
+outside the current contents are refused. Bot allocation returns -1 and
+bot library and debug drawing services are disabled.

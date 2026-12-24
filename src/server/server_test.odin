@@ -69,12 +69,25 @@ lifecycle :: proc(t: ^testing.T) {
     testing.expect(t,packet(s,from,d) == .None && cl.state == .Active)
     testing.expect(t,cl.name == "new" && cl.received == 1 && cl.sequence == 1 && cl.last.serverTime == 50)
     testing.expect(t,packet(s,from,d) == .None && cl.sequence == 1)
+    // Skip sequence 2, then deliver it after 3. Neither its address nor
+    // its commands can replace those of the last accepted packet.
+    late_buf: [1400]byte
+    late,_ := p.transmit(&remote,data[:p.size(&m)],late_buf[:])
+    current,_ := p.transmit(&remote,data[:p.size(&m)],buf[:])
+    testing.expect(t,packet(s,from,current) == .None && cl.channel.incoming == 3)
+    stale := from
+    stale.port += 1
+    testing.expect(t,packet(s,stale,late) == .None && cl.address == from && cl.channel.incoming == 3)
     testing.expect(t,frame(s,99) == .None && s.now == 50 && s.level.residual == 49)
     testing.expect(t,frame(s,1) == .None && s.now == 100)
     _,err = c.set(&s.console,"sv_timeout","1",.Engine)
     testing.expect(t,err == .None)
     for _ in 0..<27 do testing.expect(t,frame(s,50) == .None)
     testing.expect(t,cl.state == .Free)
+    testing.expect(t,connect(s,from,info) == .None && cl.state == .Free)
+    fresh := issue(s,from)
+    info = fmt.bprintf(text[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\again",fresh)
+    testing.expect(t,connect(s,from,info) == .None && cl.state == .Connected && cl.name == "again")
 }
 
 @(test)

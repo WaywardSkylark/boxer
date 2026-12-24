@@ -64,10 +64,9 @@ connectionless :: proc(data: []byte) -> bool {
     return len(data) >= 4 && string(data[:4]) == "\xff\xff\xff\xff"
 }
 
-// Strings in the result borrow scratch. Reject requests before doing expensive work.
+// Strings in the result borrow scratch. Only the three discovery queries share outbound capacity.
 parse_query :: proc(l: ^Limits, s: ^Scratch, from: Address, now: int, data: []byte, password: string) -> Request {
-    if !connectionless(data) || len(data) <= 4 || len(data) > protocol.MAX_MESSAGE ||
-       !admit(l,from,now) { return {} }
+    if !connectionless(data) || len(data) <= 4 || len(data) > protocol.MAX_MESSAGE { return {} }
     n := 0
     if len(data) >= 12 && string(data[4:12]) == "connect " {
         suffix,ok := protocol.decompress(&s.tree,data[12:],s.text[8:])
@@ -93,6 +92,7 @@ parse_query :: proc(l: ^Limits, s: ^Scratch, from: Address, now: int, data: []by
     else if console.same(cmd,"getchallenge") { r.kind = .Challenge }
     else if cmd == "connect" && len(args) == 2 { r.kind = .Connect }
     else if console.same(cmd,"rcon") {
+        if !admit(l,from,now) do return {}
         r.kind = .Rcon
         r.authorized = password != "" && password == r.value
         r.extra = ""
@@ -103,9 +103,11 @@ parse_query :: proc(l: ^Limits, s: ^Scratch, from: Address, now: int, data: []by
             r.extra = i >= 0 ? strings.trim_space(rest[i:]) : ""
         }
         r.value = ""
+        return r
     } else { return {} }
+    if r.kind == .Connect do return r
+    if !admit(l,from,now) || !allow(&l.outbound,now,100) do return {}
     if (r.kind == .Info || r.kind == .Status) && len(r.value) > 128 do return {}
-    if !allow(&l.outbound,now,100) do return {}
     return r
 }
 

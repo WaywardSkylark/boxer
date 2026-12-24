@@ -196,6 +196,10 @@ command :: proc(s: ^Server, n: int, text: string) -> core.Kind {
 }
 
 config_command :: proc(s: ^Server, cl: ^Client, index: int) -> core.Kind {
+    if index == 0 && s.view == game_view {
+        g := cast(^Game)s.game
+        if cl.number < g.count && shared(g,cl.number).flags&0x200 != 0 do return .None
+    }
     text := s.level.config[index]
     buf: [1024]byte
     if len(text) < 1000 {

@@ -78,3 +78,29 @@ requests :: proc(t: ^testing.T) {
     r = parse_query(l,&scratch,{},9000,data[:12+len(tail)],"")
     testing.expect(t,r.kind == .Connect && r.value == src[1:len(src)-1])
 }
+
+@(test)
+discovery_limit :: proc(t: ^testing.T) {
+    l := new(Limits)
+    defer free(l)
+    scratch: Scratch
+    first,_ := parse("127.0.0.1:29000")
+    second,_ := parse("127.0.0.2:29000")
+    data: [512]byte
+    for _ in 0..<10 {
+        r := parse_query(l,&scratch,first,3000,packet(data[:],"getinfo 1"),"")
+        testing.expect(t,r.kind == .Info)
+    }
+    testing.expect(t,parse_query(l,&scratch,second,3000,packet(data[:],"getstatus"),"").kind == .Invalid)
+    for _ in 0..<20 {
+        parse_query(l,&scratch,second,3000,packet(data[:],"unknown"),"")
+    }
+    r := parse_query(l,&scratch,second,3000,packet(data[:],"rcon fixture status"),"fixture")
+    testing.expect(t,r.kind == .Rcon && r.authorized)
+    packet(data[:],"connect ")
+    info := "\"\\name\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""
+    tail,ok := protocol.compress(&scratch.tree,transmute([]byte)info,data[12:])
+    testing.expect(t,ok)
+    r = parse_query(l,&scratch,first,3000,data[:12+len(tail)],"")
+    testing.expect(t,r.kind == .Connect && l.outbound.burst == 10)
+}

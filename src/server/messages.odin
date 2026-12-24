@@ -124,7 +124,7 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string) -> core.Kind {
     cl.state = .Zombie
     cl.last_packet = s.now
     for &ch in s.challenges {
-        if ch.address == cl.address && ch.token == cl.channel.challenge do ch.connected = false
+        if ch.address == cl.address && ch.token == cl.channel.challenge do ch = {}
     }
     _,err := invoke(s,.Disconnect,cl.number)
     if err != .None do return err
