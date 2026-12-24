@@ -43,3 +43,48 @@ expression recursion have depth limits of 64. Invalid input can be rejected
 earlier than in C, including recursive includes, overflowing numbers,
 unterminated comments and missing conditional terminators. Synthetic tests
 exercise invalid inputs only in Odin.
+
+## Area awareness system
+
+Run `sh tools/reference-bots/aas.sh "$Q3_ROOT" 512` on Linux. The final
+argument sets the number of segments per map. The harness reads the active
+baseq3 AAS and BSP pairs in memory. The port computes the checksum from the
+actual BSP with the files package. The upstream driver receives the expected
+checksum as its server variable and uses the original file, sample, entity
+and BSP readers. Only use trusted stock archives with the upstream driver.
+
+The text comparison includes BSP class names and origins, moving entities
+over 32 frames with gaps in updates, all area centers with presence and
+ground face, and deterministic pairs of centers. Each pair tests an area
+box query, up to 64 crossed areas with entry points, and a standing or
+crouching trace with its end face. Float fields are printed as unsigned
+bit patterns. No extracted maps or comparison streams are saved.
+
+Call load_aas with a Library, AAS bytes, the BSP checksum, BSP entity text
+and the entity capacity. An empty error string means success. The package
+owns its copy and preserves the old map on failure. Node 1 is the root,
+zero means solid and negative children identify areas. A shared leaf is
+valid. A repeated internal node, a path past 125 internal nodes, or an
+unreachable internal node fails validation. The parser accepts plain v4
+and encoded v5 headers. The stock files use v5. Unit tests construct both
+layouts and exercise truncated and damaged files without invoking C.
+
+Use start_frame before the frame's update_entity calls. A missed update
+clears the valid bit immediately and removes the links at the following
+frame boundary. Passing nil removes an entity immediately. Import callbacks
+take the library's host pointer. A nonnegative pass number enables dynamic
+collisions in trace_client. A negative pass number traces the area tree alone.
+Model bounds and actual entity collision are supplied by the server. The
+synthetic tests use callbacks and require no server process.
+
+The installed set includes an orphan q3ctf5.aas. The driver uses the BSP
+for q3ctf4 only after checking that the two AAS files are byte-for-byte
+identical. There are 36 AAS entries for 35 distinct BSPs. test_bigbox.bsp
+has no AAS. Every installed AAS has precomputed reachabilities and clusters.
+The default run compares 106,850 area centers and 18,432 segments.
+
+One deliberate correction is in the portal case of reach_index. The C
+reader replaces the negative portal reference with a positive cluster
+number, then uses its negative as a portal subscript. The port reads both
+the front cluster and the local number from the original portal. This
+case is covered by the synthetic test and excluded from C comparisons.

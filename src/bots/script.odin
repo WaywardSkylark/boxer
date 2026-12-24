@@ -26,6 +26,8 @@ Token :: struct {
 
 Read :: #type proc(host: rawptr, path: string) -> (string, bool)
 Library :: struct {
+    nav: Navigation,
+    imports: Imports,
     host: rawptr,
     read: Read, // relative to botfiles, borrowed until the next read
     variables: [dynamic]^Variable,
