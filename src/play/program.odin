@@ -13,6 +13,7 @@ import "../world"
 
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
+    search:Search,
     audio:Audio,
     movies:[16]^Movie,
     fullscreen:int,
@@ -29,7 +30,7 @@ Program :: struct {
     real,wall,last_send:int,
     sent:[32]struct{time,command:i32},
     quit,ready:bool,
-    script,address,game:string,
+    script,address:string,
     demo:[dynamic]byte,
     remaining:[]byte,
     recorder:cl.Recorder,
@@ -105,7 +106,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",0},
         {"com_protocol","71",c.ROM},{"protocol","71",c.ROM},{"sv_running","0",c.ROM},
-        {"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
+        {"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
+        {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
         {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
         {"cl_running","1",c.ROM},{"com_buildScript","0",0},{"cl_paused","0",c.ROM},
     }) { c.get(con,v.name,v.val,v.bits) or_return }
@@ -117,7 +119,6 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     c.get(con,"password","",c.USERINFO) or_return
     settings(con,args,false) or_return
     base,path,mod:=get(p,"fs_basepath"),get(p,"fs_homepath"),get(p,"fs_game")
-    p.game=strings.clone(mod=="" ? "baseq3" : mod)
     for fs,i in ([2]^files.System{&p.fs,&p.mounts}) {
         files.init(fs,i==0 ? &p.engine.errors : &p.local.errors,path)
         for game in ([2]string{"baseq3",mod}) {
@@ -148,6 +149,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     actual.host,actual.cinematic=p,movie_call
     sh.attach(h,s,&p.engine,&p.fs,actual)
+    h.browser=sh.Browser{host=p,update=update_pings,status=status,cache=cache}
+    for name in ([]string{"localservers","globalservers","ping","serverstatus"}) do c.register(con,name,browse)
     for name in ([]string{"play","music","stopmusic","cinematic"}) do c.register(con,name,media_command)
     for name in ([]string{"map","devmap","map_restart","killserver","connect","disconnect",
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
@@ -209,9 +212,13 @@ destroy :: proc(p:^Program) {
     core.destroy(&p.local)
     delete(p.script)
     delete(p.address)
-    delete(p.game)
 }
 
 fail :: proc(p:^Program,msg:string)->core.Kind {
     return core.raise_error(&p.engine.errors,.Drop,msg)
+}
+
+current_game :: proc(p:^Program)->string {
+    game:=get(p,"fs_game")
+    return game=="" ? "baseq3" : game
 }

@@ -94,7 +94,7 @@ record :: proc(p:^Program,name:string)->core.Kind {
         append(buf,..data)
         return len(buf)==n+len(data)
     }}
-    p.recording=strings.concatenate({p.game,"/",path})
+    p.recording=strings.concatenate({current_game(p),"/",path})
     if !cl.record(&p.client,&p.recorder) do return fail(p,"Cannot record demo")
     return .None
 }
@@ -120,6 +120,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     arg:=len(args)>1 ? args[1] : ""
     switch {
     case c.same(cmd,"quit"):
+        save_config(p) or_return
         p.quit=true
         con.used=0
     case c.same(cmd,"disconnect"),c.same(cmd,"killserver"):
@@ -139,7 +140,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     case c.same(cmd,"connect"),c.same(cmd,"reconnect"):
         if c.same(cmd,"reconnect") do arg=p.address
         if arg=="" do return .None
-        peer,ok:=net.parse(arg)
+        peer,ok:=resolve(arg)
         if !ok || peer.address==nil { c.say(con,"Bad server address\n"); return .None }
         leave(p) or_return
         return connect(p,arg,peer)

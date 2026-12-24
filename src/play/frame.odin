@@ -139,6 +139,7 @@ events :: proc(p:^Program)->core.Kind {
     for _ in 0..<64 {
         from,data,ok:=net.receive(&p.socket,buf[:])
         if !ok do break
+        if browser_reply(p,from,data) do continue
         if p.server.game!=nil { sv.packet(&p.server,from,data) or_return }
         else { receive(p,from,data) or_return }
     }
@@ -163,6 +164,7 @@ interval :: proc(p:^Program)->int {
 
 update :: proc(p:^Program,elapsed:int)->core.Kind {
     s,h,x:=&p.shell,&p.modules,&p.client
+    save_config(p) or_return
     p.wall+=elapsed
     events(p) or_return
     if p.quit do return .None
