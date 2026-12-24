@@ -5,6 +5,7 @@
 #include "tr_mesh.c"
 #include "tr_surface.c"
 
+void QDECL Com_Error(int level, const char *error, ...) { abort(); }
 trGlobals_t tr;
 refimport_t ri;
 backEndState_t backEnd;
@@ -32,6 +33,12 @@ static void check(int id,md3Header_t *h) {
     ent.e.frame=h->numFrames-1;
     ent.e.oldframe=0;
     md3Surface_t *s=(md3Surface_t *)((byte *)h+h->ofsSurfaces);
+    md3Surface_t *p=s;
+    for(int k=0;k<h->numSurfaces;k++,p=(md3Surface_t *)((byte *)p+p->ofsEnd)) {
+        if(p->numVerts>=SHADER_MAX_VERTEXES || p->numTriangles*3>=SHADER_MAX_INDEXES) {
+            printf("oversize\t%d\t1\n",id);return;
+        }
+    }
     for(int k=0;k<h->numSurfaces;k++,s=(md3Surface_t *)((byte *)s+s->ofsEnd)) {
         for(int j=0;j<3;j++) {
             LerpMeshVertexes_scalar(s,j==0?0:j==1?0.375f:1.0f);

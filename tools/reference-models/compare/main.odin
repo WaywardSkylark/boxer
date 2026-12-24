@@ -10,6 +10,7 @@ import world "../../../src/world"
 
 vec :: proc(v:md3.Vec) {for x in v do fmt.printf(" %08x",transmute(u32)x)}
 record :: proc(id:int,m:^md3.Model,table:^md3.Sines) {
+	if !md3.drawable(m) {fmt.printf("oversize\t%d\t1\n",id);return}
 	last:=len(m.frames)-1
 	for &s,k in m.surfaces {
 		for back,j in ([3]f32{0,0.375,1}) {

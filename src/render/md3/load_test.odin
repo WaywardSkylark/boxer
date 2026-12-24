@@ -49,7 +49,7 @@ validate :: proc(t:^testing.T) {
 		case 5:b.h.tags=0x7fffffff
 		case 6:b.s.triangles= -1
 		case 7:b.s.shaders=257
-		case 8:b.s.vertices=1000
+		case 8:b.s.vertices=4097
 		case 9:b.s.point_at=216
 		case 10:b.s.index_at=100
 		case 11:b.s.shader_at=116

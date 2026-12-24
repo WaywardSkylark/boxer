@@ -80,7 +80,7 @@ decode :: proc(m:^Model,bytes:[]byte) -> string {
 	copy(m.data,bytes)
 	h:=cast(^Header)raw_data(m.data)
 	if string(h.magic[:])!="IDP3" || h.version!=15 || h.end<108 || int(h.end)>len(bytes) {return "MD3 header"}
-	if h.frames<1 || h.frames>1024 || h.tags<0 || h.tags>16 || h.surfaces<0 || h.surfaces>32 ||
+	if h.frames<1 || h.frames>1024 || h.tags<0 || h.tags>16 || h.surfaces<0 || h.surfaces>1024 ||
 	   h.skins<0 || h.skins>256 {return "MD3 counts"}
 	r:=Regions{limit=int(h.end)}
 	ok:bool
@@ -110,7 +110,7 @@ decode :: proc(m:^Model,bytes:[]byte) -> string {
 		if string(v.magic[:])!="IDP3" || v.frames!=h.frames || v.end<108 || int(v.end)>len(data) || v.end%4!=0 {
 			return "Invalid MD3 surface header"
 		}
-		if v.vertices<0 || v.vertices>=1000 || v.triangles<0 || v.triangles>=2000 || v.shaders<0 || v.shaders>256 {
+		if v.vertices<0 || v.vertices>4096 || v.triangles<0 || v.triangles>8192 || v.shaders<0 || v.shaders>256 {
 			return "MD3 surface counts"
 		}
 		name,terminated:=world.name(v.name[:])
@@ -149,4 +149,13 @@ load :: proc(dst:^Model,bytes:[]byte,errors:^engine.Errors) -> engine.Kind {
 	destroy(dst)
 	dst^=m
 	return .None
+}
+
+// R_LoadMD3 also enforces the smaller GL1 tessellation buffer limits.
+// Oversized geometry is a missing model, not a malformed file.
+drawable :: proc(m:^Model) -> bool {
+	for &s in m.surfaces {
+		if len(s.uv)>=1000 || len(s.indices)>=6000 {return false}
+	}
+	return true
 }
