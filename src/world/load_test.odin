@@ -152,3 +152,82 @@ fallback_and_flare :: proc(t:^testing.T) {
 	testing.expect(t,load(&w,data,&e)==.Drop)
 	testing.expect(t,w.surfaces[0].kind==4)
 }
+
+@(test)
+modern_lump_sizes :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	w:World
+	defer destroy(&w)
+	// Keep the original references valid while padding each table independently.
+	for spec in ([6][2]int{{2,131073*16},{10,524289*44},{11,524289*4},
+	                       {14,171*49152},{15,1048577*8},{7,257*40}}) {
+		data:=make([]byte,len(base)+spec[1])
+		defer delete(data)
+		copy(data,base)
+		l:=&view(data,Header)[0].lumps[spec[0]]
+		copy(data[len(base):],base[l.offset:l.offset+l.size])
+		l^={i32(len(base)),i32(spec[1])}
+		e:engine.Errors
+		expected:engine.Kind=spec[0]==7 ? .Drop : .None
+		testing.expect(t,load(&w,data,&e)==expected)
+		destroy(&w)
+	}
+}
+
+@(test)
+unused_nodes :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	data:=make([]byte,len(base)+2*size_of(Node))
+	defer delete(data)
+	copy(data,base)
+	h:=&view(data,Header)[0]
+	h.lumps[3]={i32(len(base)),2*size_of(Node)}
+	nodes:=view(data[len(base):],Node)
+	nodes[0]=Node{plane=1,children={-1,-2}}
+	nodes[1]=nodes[0]
+	w:World
+	defer destroy(&w)
+	e:engine.Errors
+	testing.expect(t,load(&w,data,&e)==.None)
+	nodes[1].children[0]=1
+	testing.expect(t,load(&w,data,&e)==.None)
+	nodes[1]=nodes[0]
+	nodes[0].children={1,1}
+	testing.expect(t,load(&w,data,&e)==.Drop)
+}
+
+@(test)
+terminated_names :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	data:=make([]byte,len(base)+size_of(Fog))
+	defer delete(data)
+	copy(data,base)
+	h:=&view(data,Header)[0]
+	h.lumps[12]={i32(len(base)),size_of(Fog)}
+	shader:=data[h.lumps[1].offset:][:64]
+	fog:=data[len(base):][:64]
+	for &b in shader do b='x'
+	for &b in fog do b='y'
+	copy(shader,"stone\x00")
+	copy(fog,"mist\x00")
+	w:World
+	defer destroy(&w)
+	e:engine.Errors
+	testing.expect(t,load(&w,data,&e)==.None)
+	if len(w.shaders)==0 || len(w.fogs)==0 do return
+	s:=name(w.shaders[0].name[:])
+	f:=name(w.fogs[0].name[:])
+	testing.expect(t,s=="stone" && f=="mist")
+	shader[5]='x'
+	testing.expect(t,load(&w,data,&e)==.Drop)
+	shader[63]=0
+	fog[4]='y'
+	e={}
+	testing.expect(t,load(&w,data,&e)==.Drop)
+	fog[63]=0
+	e={}
+	testing.expect(t,load(&w,data,&e)==.None)
+}

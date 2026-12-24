@@ -76,7 +76,7 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
         if len(args) < 6 || args[4] != "@" || s.fs == nil do return drop(s,cl,"Invalid pure response")
         sums: [1024]i32
         for v,i in args[5:len(args)-1] do sums[i] = c.integer(v)
-        result := files.check_client(s.fs,s.level.id,c.integer(args[1]),c.integer(args[2]),
+        result := files.check_client(s.fs,s.level.first_id,c.integer(args[1]),c.integer(args[2]),
                                      c.integer(args[3]),sums[:len(args)-6],c.integer(args[len(args)-1]))
         if result == .Reject do return drop(s,cl,"Cannot validate pure client!")
         if result == .Accept do cl.pure = true
@@ -97,9 +97,11 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
     cl.last_packet = s.now
     cl.message,cl.ack = input.message,input.ack
     if input.id != s.level.id || cl.state == .Connected {
+        if input.id >= s.level.first_id && input.id < s.level.id do return .None
         if cl.state != .Active && input.message > cl.gamestate do return prime(s,cl)
         return .None
     }
+    cl.old_time = 0
     for line in input.lines[:input.count] {
         cl.received += 1
         client_command(s,cl,line) or_return
@@ -118,14 +120,8 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
     }
     if number(s,"sv_pure") != 0 && !cl.pure do return .None
     if cl.state == .Primed {
-        cl.state,cl.last,cl.delta,cl.next_snapshot = .Active,input.cmds[0],-1,0
-        for changed,i in cl.pending {
-            if changed do config_command(s,cl,i) or_return
-            if cl.state != .Active do return .None
-        }
-        cl.pending = {}
-        _,err := invoke(s,.Begin,cl.number)
-        if err != .None do return err
+        cl.last = input.cmds[0]
+        enter_world(s,cl) or_return
     }
     for cmd in input.cmds[:input.moves] {
         if cl.state != .Active do break
@@ -164,6 +160,19 @@ poll :: proc(s: ^Server,socket: ^net.Socket) -> core.Kind {
         from,data,ok := net.receive(socket,buf[:])
         if !ok do break
         packet(s,from,data) or_return
+        if s.quit || number(s,"sv_running")==0 do break
     }
+    return .None
+}
+
+enter_world :: proc(s: ^Server,cl: ^Client) -> core.Kind {
+    cl.state,cl.delta,cl.next_snapshot = .Active,-1,0
+    for changed,i in cl.pending {
+        if changed do config_command(s,cl,i) or_return
+        if cl.state != .Active do return .None
+    }
+    cl.pending = {}
+    _,err := invoke(s,.Begin,cl.number)
+    if err != .None do return err
     return .None
 }

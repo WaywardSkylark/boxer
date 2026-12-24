@@ -32,7 +32,7 @@ Client :: struct {
     userinfo, name: string,
     connected, last_packet, timeouts, next_snapshot, interval, rate, next_command: int,
     pure, delayed: bool,
-    ping: i32,
+    ping, old_time: i32,
     last: p.Command,
     received, sequence, ack, message, delta, gamestate: i32,
     reliable: [64]string,
@@ -40,7 +40,7 @@ Client :: struct {
     history: []Snapshot,
 }
 Level :: struct {
-    id, feed, time: i32,
+    id, feed, time, first_id, restart_at: i32,
     residual: int,
     loading: bool,
     config: [1024]string,
@@ -50,6 +50,11 @@ Event :: enum i32 {
     Init, Shutdown, Connect, Begin, Userinfo, Disconnect, Command, Think, Frame, Console, Bot_Frame,
 }
 Server :: struct {
+    quit: bool,
+    program: ^Game,
+    bsp: Map,
+    serial, clock: i32,
+    frame_number, last_reset: u64,
     engine: ^core.Engine,
     fs: ^files.System,
     console: c.Console,
@@ -115,23 +120,6 @@ forward :: proc(host: rawptr,line: string,args: []string) {
     if handled == 0 && err == .None do c.say(&s.console,"Unknown command %s\n",args[0])
 }
 
-admin :: proc(con: ^c.Console, args: []string) -> core.Kind {
-    s := cast(^Server)con.host
-    if c.same(args[0],"status") {
-        c.say(con,"map: %s\n",value(s,"mapname"))
-        for &cl in s.clients {
-            if cl.state >= .Connected do c.say(con,"%d %d %s\n",cl.number,cl.ping,cl.name)
-        }
-    } else if len(args) == 2 {
-        for &cl in s.clients {
-            if cl.state >= .Connected && (c.same(cl.name,args[1]) || c.same(args[1],"all")) {
-                drop(s,&cl,"was kicked") or_return
-            }
-        }
-    }
-    return .None
-}
-
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
     s.engine,s.fs = e,fs
@@ -139,8 +127,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
     con := &s.console
     c.init(con,&e.errors)
     con.host,con.print,con.read,con.forward = s,output,read_script,forward
-    c.register(con,"status",admin)
-    c.register(con,"kick",admin)
+    for name in ([]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}) do c.register(con,name,admin)
     buf: [32]byte
     defaults := [?]struct{name,initial:string, bits:u32}{
         {"sv_maxclients",fmt.bprint(buf[:],capacity),c.SERVERINFO|c.LATCH},
@@ -239,7 +226,9 @@ sync_info :: proc(s: ^Server) -> core.Kind {
 }
 
 begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
+    old_time := s.level.time
     clear_level(s)
+    s.level.first_id = id
     s.flags ~= 4
     s.level.id,s.level.feed,s.level.loading = id,feed,true
     buf: [32]byte
@@ -251,7 +240,7 @@ begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
     for &cl in s.clients {
         if cl.state < .Connected do continue
         cl.state,cl.delta,cl.gamestate,cl.pure = .Connected,-1,-1,false
-        cl.last,cl.pending = {},{}
+        cl.last,cl.pending,cl.old_time = {},{},old_time
     }
     return sync_info(s)
 }

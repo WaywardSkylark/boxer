@@ -84,3 +84,78 @@ room for a terminator. File handles are per game. Writes are restricted to
 mutable home files, buffered up to 64 MiB and flushed on each write. Seeks
 outside the current contents are refused. Bot allocation returns -1 and
 bot library and debug drawing services are disabled.
+
+## Dedicated program
+
+Run from the project root. Set Q3_ROOT to the directory containing baseq3.
+The default bind address is 127.0.0.1. Select another numeric address with
+`+set net_ip ADDRESS`. Set fs_homepath explicitly to enable home file writes.
+
+```sh
+./build.sh
+build/iodinquake3 +set fs_basepath "$Q3_ROOT" +set net_port 27960 +map q3dm17
+```
+
+The terminal accepts map, devmap, map_restart, killserver, kick, clientkick,
+status, serverinfo, systeminfo, dumpuser and quit. Ctrl+C and SIGTERM request
+clean shutdown on Linux. Windows handles Ctrl+C and Break, and allows up
+to 4.5 seconds for cleanup on close, logoff or shutdown if the OS permits.
+EOF stops terminal reads and leaves the process serving packets. A final
+unterminated command runs once. The process sleeps between polls. Commands longer than 1023 bytes,
+including lines containing a NUL, are discarded. A map load from inside a
+running game syscall drops the map to avoid unloading an active interpreter.
+Queue map changes with the command buffer.
+
+A normal map change checks existence before shutdown, applies latched server
+settings and keeps occupied slots. Each connected client receives a fresh
+gamestate on its next packet. Fast restarts retain the map, checksum feed,
+baselines and channel state. They restore a saved copy of the VM data in
+place and advance the server ID. A change to sv_maxclients or g_gametype
+forces a full load. The VM image consumes one extra data segment in the hunk.
+
+```sh
+sh tools/reference-server/admin.sh "$REF"
+python3 tools/reference-server/program.py
+python3 tools/reference-server/program.py "$Q3_ROOT"
+build/server-smoke "$Q3_ROOT" maps
+```
+
+The first check compares console text from the original status, dumpuser and
+clientkick commands with identical synthetic clients. The Python checks run
+the dedicated executable with partial input, EOF, quit, a malformed map and
+an invalid bind. On POSIX they also send SIGINT and SIGTERM. With an installation supplied
+they query the running program over loopback UDP while a terminal line is
+incomplete, then request a restart, map change and shutdown. On POSIX a second run
+checks getinfo after EOF before ending the server with SIGINT.
+
+The maps variant of the protocol client drives the server directly with the
+same packets as the empty-world fixture. It checks a grounded player on
+q3dm17, chooses a level route using BSP traces, then sends movement commands
+and verifies the wall stop in decoded snapshots. It checks a delayed restart
+without another gamestate, the new server ID, a change to q3dm1, a second pure
+handshake and disconnection.
+
+## Long-running servers
+
+At the 0x70000000 ms guard, shutdown releases clients, clears challenges,
+rate limits, clocks and ID counters, then queues the current map for a fresh
+load. The frame clock and ID counter have their own guard in case they run
+ahead of game ticks. An idle process resets its clock without loading a map.
+This keeps the signed 32-bit frame clock from wrapping at 24.9 days. IDs
+increase within a session and start again at the new frame time (at least
+one). The game seed uses the new frame time. Both can repeat across a full
+shutdown. The checksum feed is drawn independently on each full load.
+The maps fixture forces rollover with an active client and verifies that a
+fresh client can join the reloaded map.
+
+## Timed session for a stock client
+
+After building the executable, run the following for a 90-second session.
+
+```sh
+python3 tools/reference-server/timed.py "$Q3_ROOT" 90
+```
+
+Connect to 127.0.0.1:27960 or select another port with `--port N`. The script
+starts q3dm17 with sv_pure enabled, sends status every three seconds from map
+startup and ends with quit.
