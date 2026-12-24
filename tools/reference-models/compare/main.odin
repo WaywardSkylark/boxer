@@ -5,6 +5,8 @@ import "core:os"
 import "core:strings"
 import engine "../../../src/core"
 import fs "../../../src/files"
+import "../../../src/render/api"
+import ms "../../../src/render/mapscene"
 import "../../../src/render/md3"
 import world "../../../src/world"
 
@@ -71,9 +73,46 @@ run :: proc(root:string,raw:bool) -> engine.Kind {
 			count+=1
 		}
 	}
+	if !raw do marks()
 	fmt.eprintln(count,"MD3,",other,"MDR/IQM,",bad,"rejected")
 	return count>0 && bad==0 ? .None : .Drop
 }
 main :: proc() {
 	if len(os.args)<2 || run(os.args[1],len(os.args)>2)!=.None do os.exit(1)
+}
+
+marks :: proc() {
+	g:ms.Game
+	defer ms.shutdown(&g)
+	s:=&g.scene
+	w:=&g.bsp
+	s.w=w
+	w.leaves=make([]world.Leaf,1)
+	w.leaves[0].surfaces=2
+	w.leaf_surfaces=make([]i32,2)
+	w.shaders=make([]world.Shader,1)
+	w.surfaces=make([]world.Surface,1)
+	w.surfaces[0]={kind=1,indices=6,axes={{},{},{0,0,1}}}
+	idx:=[6]i32{0,2,1,0,3,2}
+	w.indices=idx[:]
+	s.faces=make([]ms.Face,1)
+	s.faces[0].count=4
+	for i in 0..<4 {
+		append(&s.vertices,ms.Vertex{pos={i==1 || i==2 ? 16 : -16,i>=2 ? 16 : -16,0}})
+	}
+	for k in 0..<48 {
+		p:[4]ms.Vec
+		out:[64]ms.Vec
+		f:[8]api.Fragment
+		w.shaders[0].flags=k==46 ? 32 : 0
+		for &a,i in p do a={f32(k-22)+(i==1 || i==2 ? 5 : -5),i<2 ? 6 : -6,3}
+		n,_:=ms.mark_fragments(&g,p[:],{f32(k%3),0,k==45 ? 10 : -10},out[:k==47 ? 2 : 64],f[:k==22 ? 1 : 8])
+		fmt.printf("mark\t%d\t%d",k,n)
+		for frag in f[:n] {
+			fmt.printf(" %d %d",frag.first_point,frag.num_points)
+			for v in out[frag.first_point:frag.first_point+frag.num_points] do vec(v)
+		}
+		fmt.println()
+	}
+	delete(w.leaves);delete(w.leaf_surfaces);delete(w.shaders);delete(w.surfaces)
 }

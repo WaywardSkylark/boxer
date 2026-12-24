@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package mapscene
+
+import "core:testing"
+import engine "../../core"
+import fs "../../files"
+import "../api"
+
+@(test)
+scene_calls :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files,config={width=640,height=480}}
+	defer shutdown(&g)
+	api_table:=calls(&g)
+	cfg:api.Config
+	testing.expect(t,api_table.begin_level(&g,&cfg)==.None)
+	id,k:=api_table.register_shader_no_mip(&g,"$whiteimage")
+	testing.expect(t,id!=0 && k==.None)
+	testing.expect(t,api_table.end_level(&g)==.None)
+	begin_frame(&g,100)
+	r:=api.Refdef{width=640,height=480,view_axis={{1,0,0},{0,1,0},{0,0,1}},flags=api.RDF_NOWORLDMODEL,fov_x=90,fov_y=70}
+	e:=api.Entity{origin={100,0,0},old_origin={100,120,0},radius=8,custom_shader=id,shader_rgba=255}
+	for kind in ([5]api.Entity_Type{.Sprite,.Beam,.Rail_Core,.Rail_Rings,.Lightning}) {
+		e.kind=kind
+		testing.expect(t,api_table.add_entity(&g,&e)==.None)
+	}
+	p:[4]api.Poly_Vertex
+	testing.expect(t,api_table.add_polys(&g,id,4,p[:])==.None)
+	testing.expect(t,api_table.render_scene(&g,&r)==.None)
+	testing.expect(t,len(g.scene.batches)==6 && len(g.scene.output)==60)
+	testing.expect(t,len(g.entities)==0)
+	color:=api.Color{1,0.5,0,1}
+	_=api_table.set_color(&g,&color)
+	_=api_table.draw_stretch_pic(&g,4,8,10,20,0,0,1,1,id)
+	testing.expect(t,len(g.scene.spans)==2 && g.scene.output[len(g.scene.output)-1].color[1]==127)
+	_=api_table.set_color(&g,nil)
+	testing.expect(t,g.color[1]==255)
+	begin_frame(&g,101)
+	testing.expect(t,len(g.scene.batches)==0 && len(g.scene.indices)==0)
+}
+
+@(test)
+mark_capacity :: proc(t:^testing.T) {
+	out:[3]Vec
+	frag:[1]api.Fragment
+	m:=Mark{box={{-2,-2,-2},{2,2,2}},points=out[:2],fragments=frag[:]}
+	add_fragment(&m,{0,0,0},{1,0,0},{1,1,0})
+	testing.expect(t,m.count==0)
+	m.points=out[:]
+	add_fragment(&m,{0,0,0},{1,0,0},{1,1,0})
+	testing.expect(t,m.count==1 && frag[0].num_points==3)
+}

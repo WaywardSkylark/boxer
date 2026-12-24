@@ -34,3 +34,9 @@ separate lump checks, since the C renderer accepts more than the nominal 32.
 The oversized file has 1,217 vertices on one surface. The GL1 path rejects
 surfaces at 1,000 vertices or 6,000 indices before interpolation. Both
 drivers emit a single oversize record in that case.
+
+The same comparison includes 48 calls to R_MarkFragments on a synthetic
+two-triangle wall. Both programs project the same square across its boundary
+at different angles and report fragment ranges and every clipped point.
+A duplicate leaf reference, back-facing projection, no-marks flag and
+limited point and fragment capacities exercise the rejection paths.

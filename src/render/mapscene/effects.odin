@@ -115,7 +115,7 @@ deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32) {
 		// World entity shadow plane and light direction default to zero.
 		for &v in points do v.pos.z=0
 	case .None,.Text0,.Text1,.Text2,.Text3,.Text4,.Text5,.Text6,.Text7:
-		// The viewer has no game-supplied text to expand.
+		// Text changes the index count and is expanded by text_quads.
 	}
 }
 

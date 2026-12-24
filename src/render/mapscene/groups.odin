@@ -97,6 +97,9 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 		}
 		for &d in program.deforms[:program.deform_count] do deform(s.scratch[start:],&d,c,t)
 	}
+	for d in program.deforms[:program.deform_count] {
+		if d.kind>=.Text0 do text_quads(s,c,first,int(d.kind)-int(sh.Deform_Type.Text0))
+	}
 	count:=len(s.indices)-first
 	if count==0 {return}
 	for &p,i in program.stages[:program.count] {

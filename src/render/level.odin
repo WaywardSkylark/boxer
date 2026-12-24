@@ -38,7 +38,7 @@ free_pipelines :: proc(r:^Renderer) {
 // and can reattach it to a fresh device after a restart.
 attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.Kind {
 	l := &r.level
-	if l.scene != nil || len(level.vertices) == 0 || level.max_indices == 0 {
+	if l.scene != nil || level.max_indices == 0 {
 		return fail(r,"Invalid map attachment")
 	}
 	l.scene = level
@@ -113,12 +113,29 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	vk.CmdBindVertexBuffers(cmd,0,1,&vb.handle,&offset)
 	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)
 	last:=-1
-	for batch in s.batches {
+	camera:=&l.camera
+	span:=0
+	for batch,i in s.batches {
+		for span<len(s.spans) && s.spans[span].first==i {
+			view:=&s.spans[span]
+			span+=1
+			camera=&view.camera
+			vp:=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
+			vk.CmdSetViewport(cmd,0,1,&vp)
+			rect:=vk.Rect2D{offset={view.x,view.y},extent={u32(view.width),u32(view.height)}}
+			vk.CmdSetScissor(cmd,0,1,&rect)
+			if view.clear_depth {
+				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
+				clear.clearValue.depthStencil={1,0}
+				area:=vk.ClearRect{rect=rect,layerCount=1}
+				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
+			}
+		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
 			last=batch.mode
 		}
-		mvp:=batch.sky ? l.camera.sky : l.camera.transform
+		mvp:=batch.sky ? camera.sky : camera.transform
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
 		options:=s.modes[batch.mode].state>>28
 		if batch.sky do options|=8
@@ -131,4 +148,11 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
+}
+
+// The client fills the game through api.Calls between begin_frame and
+// game_frame. Attach the scene after end_level and before creating targets.
+game_frame :: proc(r:^Renderer,g:^ms.Game) -> (bool,engine.Kind) {
+	if !g.ready || r.level.scene!=&g.scene {return false,fail(r,"Unattached game scene")}
+	return frame(r,{u32(g.config.width),u32(g.config.height)},nil)
 }
