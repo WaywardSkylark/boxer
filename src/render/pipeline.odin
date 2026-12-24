@@ -13,13 +13,20 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 1,
 		pSetLayouts = &r.set_layout, pushConstantRangeCount = 1, pPushConstantRanges = &push}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
-	size := vk.DescriptorPoolSize{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1024}
-	pool := vk.DescriptorPoolCreateInfo{sType = .DESCRIPTOR_POOL_CREATE_INFO, maxSets = size.descriptorCount,
-		poolSizeCount = 1, pPoolSizes = &size}
-	check(r, vk.CreateDescriptorPool(r.device, &pool, nil, &r.descriptors), "CreateDescriptorPool") or_return
 	sampler := vk.SamplerCreateInfo{sType = .SAMPLER_CREATE_INFO, minFilter = .LINEAR, magFilter = .LINEAR,
 		mipmapMode = .LINEAR, maxLod = vk.LOD_CLAMP_NONE}
 	return check(r, vk.CreateSampler(r.device, &sampler, nil, &r.sampler), "CreateSampler")
+}
+
+grow_pool :: proc(r: ^Renderer) -> engine.Kind {
+	size := vk.DescriptorPoolSize{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1024}
+	pool := vk.DescriptorPoolCreateInfo{sType = .DESCRIPTOR_POOL_CREATE_INFO, maxSets = size.descriptorCount,
+		poolSizeCount = 1, pPoolSizes = &size}
+	handle: vk.DescriptorPool
+	check(r, vk.CreateDescriptorPool(r.device, &pool, nil, &handle), "CreateDescriptorPool") or_return
+	append(&r.pools, handle)
+	r.sets_left = size.descriptorCount
+	return .None
 }
 
 create_pass :: proc(r: ^Renderer) -> engine.Kind {
@@ -38,6 +45,7 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 	stages := vk.PipelineStageFlags{.COLOR_ATTACHMENT_OUTPUT, .EARLY_FRAGMENT_TESTS, .LATE_FRAGMENT_TESTS}
 	deps := [2]vk.SubpassDependency{
 		{srcSubpass = vk.SUBPASS_EXTERNAL, dstSubpass = 0, srcStageMask = stages, dstStageMask = stages,
+		 srcAccessMask = {.COLOR_ATTACHMENT_WRITE, .DEPTH_STENCIL_ATTACHMENT_WRITE},
 		 dstAccessMask = {.COLOR_ATTACHMENT_WRITE, .DEPTH_STENCIL_ATTACHMENT_WRITE}},
 		{srcSubpass = 0, dstSubpass = vk.SUBPASS_EXTERNAL, srcStageMask = {.COLOR_ATTACHMENT_OUTPUT},
 		 srcAccessMask = {.COLOR_ATTACHMENT_WRITE}, dstStageMask = {.TRANSFER}, dstAccessMask = {.TRANSFER_READ}},

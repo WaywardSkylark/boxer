@@ -81,3 +81,22 @@ complete_shader_modules :: proc(t: ^testing.T) {
 		testing.expect(t, string(mem.slice_to_bytes(words)) == string(bytes))
 	}
 }
+
+@(test)
+surface_retry_and_restart :: proc(t: ^testing.T) {
+	e: engine.Engine
+	r := Renderer{errors = &e.errors}
+	testing.expect(t, surface_error(&r, .ERROR_OUT_OF_DATE_KHR, "size") == .None)
+	testing.expect(t, r.dirty && !r.lost && e.errors.pending == .None)
+	testing.expect(t, surface_error(&r, .ERROR_SURFACE_LOST_KHR, "modes") == .Drop)
+	testing.expect(t, r.lost && engine.finish_frame(&e, 1000) == .Drop)
+}
+
+@(test)
+oversize_header :: proc(t: ^testing.T) {
+	bytes: [18]byte
+	bytes[2], bytes[16] = 2, 24
+	for i in 12..<16 do bytes[i] = 255
+	p, ok := decode(bytes[:], "tga")
+	testing.expect(t, !ok && p.rgba == nil)
+}

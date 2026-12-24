@@ -8,7 +8,7 @@ SLOT_BYTES :: 4<<20
 Ring :: struct {
 	buffer: Buffer,
 	slots: [3]Frame,
-	next: int,
+	next, used: int,
 }
 
 init_ring :: proc(r: ^Renderer) -> engine.Kind {
@@ -41,6 +41,15 @@ submit :: proc(r: ^Renderer, f: ^Frame, signal: vk.Semaphore = 0) -> engine.Kind
 	return check(r, vk.QueueSubmit(r.queue, 1, &info, f.done), "QueueSubmit")
 }
 
+flush_uploads :: proc(r: ^Renderer) -> engine.Kind {
+	ring := &r.upload
+	if ring.used == 0 { return .None }
+	submit(r, &ring.slots[ring.next]) or_return
+	ring.next = (ring.next+1)%len(ring.slots)
+	ring.used = 0
+	return .None
+}
+
 // A fence protects each reusable mapped range. A mip can span many ranges.
 // Copies and subsequent rendering are ordered on the same graphics queue.
 upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data: []byte) -> engine.Kind {
@@ -51,13 +60,17 @@ upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data:
 		srcQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
 		oldLayout = .UNDEFINED, newLayout = .TRANSFER_DST_OPTIMAL, dstAccessMask = {.TRANSFER_WRITE}}
 	for y := 0; y < h; {
-		lines := min(h-y, SLOT_BYTES/stride)
+		if ring.used+stride > SLOT_BYTES { flush_uploads(r) or_return }
 		f := &ring.slots[ring.next]
-		wait(r, f) or_return
-		offset := ring.next*SLOT_BYTES
+		if ring.used == 0 {
+			wait(r, f) or_return
+			begin(r, f) or_return
+		}
+		lines := min(h-y, (SLOT_BYTES-ring.used)/stride)
+		offset := ring.next*SLOT_BYTES + ring.used
+		ring.used += stride*lines
 		dst := cast([^]byte)ring.buffer.mapped
 		copy(dst[offset:offset+stride*lines], data[y*stride:(y+lines)*stride])
-		begin(r, f) or_return
 		if y == 0 {
 			vk.CmdPipelineBarrier(f.cmd, {.TOP_OF_PIPE}, {.TRANSFER}, {}, 0, nil, 0, nil, 1, &barrier)
 		}
@@ -71,8 +84,6 @@ upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data:
 			barrier.srcAccessMask, barrier.dstAccessMask = {.TRANSFER_WRITE}, {.SHADER_READ}
 			vk.CmdPipelineBarrier(f.cmd, {.TRANSFER}, {.FRAGMENT_SHADER}, {}, 0, nil, 0, nil, 1, &barrier)
 		}
-		submit(r, f) or_return
-		ring.next = (ring.next+1)%len(ring.slots)
 	}
 	return .None
 }

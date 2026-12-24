@@ -43,10 +43,20 @@ destroy_target :: proc(r: ^Renderer) {
 	t^ = {}
 }
 
+surface_error :: proc(r: ^Renderer, result: vk.Result, operation: string) -> engine.Kind {
+	if result == .ERROR_OUT_OF_DATE_KHR || result == .INCOMPLETE {
+		r.dirty = true
+		return .None
+	}
+	return check(r, result, operation)
+}
+
 swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	t := &r.target
 	caps: vk.SurfaceCapabilitiesKHR
-	check(r, vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(r.physical, r.surface, &caps), "SurfaceCapabilities") or_return
+	if res := vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(r.physical, r.surface, &caps); res != .SUCCESS {
+		return surface_error(r, res, "SurfaceCapabilities")
+	}
 	t.size = caps.currentExtent
 	if t.size.width == max(u32) {
 		t.size.width = clamp(requested.width, caps.minImageExtent.width, caps.maxImageExtent.width)
@@ -54,11 +64,15 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	}
 	if t.size.width == 0 || t.size.height == 0 { return .None }
 	n: u32
-	check(r, vk.GetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &n, nil), "SurfaceFormats") or_return
+	if res := vk.GetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &n, nil); res != .SUCCESS {
+		return surface_error(r, res, "SurfaceFormats")
+	}
 	if n == 0 { return fail(r, "No surface formats") }
 	formats := make([]vk.SurfaceFormatKHR, n)
 	defer delete(formats)
-	check(r, vk.GetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &n, raw_data(formats)), "SurfaceFormats") or_return
+	if res := vk.GetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &n, raw_data(formats)); res != .SUCCESS {
+		return surface_error(r, res, "SurfaceFormats")
+	}
 	chosen := formats[0]
 	for f in formats[:n] {
 		if f.colorSpace == .SRGB_NONLINEAR && (f.format == .B8G8R8A8_UNORM || f.format == .R8G8B8A8_UNORM) {
@@ -70,10 +84,14 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	t.format = chosen.format
 	t.mode = .FIFO
 	if !r.vsync {
-		check(r, vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, nil), "PresentModes") or_return
+		if res := vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, nil); res != .SUCCESS {
+		return surface_error(r, res, "PresentModes")
+	}
 		modes := make([]vk.PresentModeKHR, n)
 		defer delete(modes)
-		check(r, vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, raw_data(modes)), "PresentModes") or_return
+		if res := vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, raw_data(modes)); res != .SUCCESS {
+		return surface_error(r, res, "PresentModes")
+	}
 		for mode in modes[:n] {
 			if mode == .MAILBOX { t.mode = mode }
 			if mode == .IMMEDIATE { t.mode = mode; break }
@@ -94,8 +112,7 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 		info.queueFamilyIndexCount, info.pQueueFamilyIndices = 2, &families[0]
 	}
 	result := vk.CreateSwapchainKHR(r.device, &info, nil, &t.swapchain)
-	if result == .ERROR_OUT_OF_DATE_KHR { return .None }
-	check(r, result, "CreateSwapchain") or_return
+	if result != .SUCCESS { return surface_error(r, result, "CreateSwapchain") }
 	check(r, vk.GetSwapchainImagesKHR(r.device, t.swapchain, &n, nil), "GetSwapchainImages") or_return
 	images := make([]vk.Image, n)
 	defer delete(images)

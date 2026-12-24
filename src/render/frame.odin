@@ -56,6 +56,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		resize(r, size) or_return
 		if r.dirty { return false, .None }
 	}
+	flush_uploads(r) or_return
 	f := &r.frames[r.next]
 	wait(r, f) or_return
 	index: u32

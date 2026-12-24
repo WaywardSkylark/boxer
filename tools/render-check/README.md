@@ -52,7 +52,7 @@ frame to the skip path. The restart injects the same Vulkan result handled
 on a real loss at a frame boundary. It does not induce a hardware fault.
 
 Use `--validation` to explicitly request VK_LAYER_KHRONOS_validation.
-The Linux check runs both PNGs and the window stress test, captures the
+The Linux check enables synchronization validation and runs both PNGs and the window stress test, captures the
 layer's output, compares the files with cmp, and checks the frame counts.
 
 ```sh
@@ -83,7 +83,9 @@ signaled. A suboptimal acquisition still submits and consumes its signal.
 The pipeline cache lives across target changes and ends with the device.
 
 Optimal images are suballocated by memory type and alignment in blocks
-of at least 16 MiB, grouped by target or texture lifetime. The descriptor
-pool has 1,024 picture sets. Three 4 MiB ranges in one coherent staging
+of at least 16 MiB, grouped by target or texture lifetime. Descriptor
+pools grow in batches of 1,024 picture sets. Three 4 MiB ranges in one coherent staging
 buffer rotate under separate fences. Large mips are split by rows.
-Filtering on the CPU avoids depending on optional blit support.
+One ring submission batches copies across pictures and mip levels.
+Filtering on the CPU avoids depending on optional blit support. Decode
+checks headers first and caps images at 8,192 per side and 16 Mi pixels.

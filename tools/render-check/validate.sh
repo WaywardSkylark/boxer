@@ -18,6 +18,8 @@ layers="$HOME/.local/opt/vulkan-layers/usr"
 export VK_ADD_LAYER_PATH="$layers/share/vulkan/explicit_layer.d"
 export LD_LIBRARY_PATH="$layers/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 unset VK_INSTANCE_LAYERS
+unset VK_LAYER_ENABLES
+export VK_LAYER_VALIDATE_SYNC=1
 run() {
     local log=$1
     shift
