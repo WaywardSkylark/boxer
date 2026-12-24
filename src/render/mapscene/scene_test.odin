@@ -128,3 +128,27 @@ deformed_positions :: proc(t:^testing.T) {
 	deform(points[:],&d,&c,1)
 	testing.expect(t,points[0].pos==Vec{3,6,11})
 }
+
+@(test)
+fog_and_cloud :: proc(t:^testing.T) {
+	c:=camera(View{eye={-8,0,0}},1.6)
+	f:=Fog{normal={1,0,0},scale=1.0/128}
+	testing.expect(t,fog_factor(fog_uv(&f,&c,{-1,0,0}))==0)
+	testing.expect(t,fog_factor(fog_uv(&f,&c,{32,0,0}))==1)
+	uv:=cloud_uv({0,0,512},512)
+	testing.expect(t,abs(uv.x-1.5707963)<0.0001 && uv.x==uv.y)
+	buf:=fog_pixels()
+	defer delete(buf)
+	testing.expect(t,buf[3]==0 && buf[len(buf)-1]==255)
+}
+
+@(test)
+inline_poses :: proc(t:^testing.T) {
+	w:world.World
+	w.models=[]world.Model{{},{bounds={{-16,-16,0},{16,16,48}}}}
+	w.entities=`{ "classname" "func_door" "model" "*1" "spawnflags" "1" "angle" "-1" }
+	             { "classname" "func_plat" "model" "*1" "origin" "1 2 100" }`
+	items:=instances(&w)
+	defer delete(items)
+	testing.expect(t,len(items)==2 && items[0].origin.z==40 && items[1].origin.z==60)
+}

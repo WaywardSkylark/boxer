@@ -8,7 +8,7 @@ import sh "../script"
 Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
 Pass :: struct { mode:int, pictures:[8]int }
 Group :: struct {
-	shader:int,
+	shader,fog,fog_mode:int,
 	program: sh.Shader,
 	passes:[8]Pass,
 }
@@ -39,10 +39,10 @@ register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
 	}
 }
 
-group :: proc(s:^Scene,shader,lm:int) -> int {
-	key:=[2]int{shader,min(lm,0)}
+group :: proc(s:^Scene,shader,lm,fog:int) -> int {
+	key:=[3]int{shader,min(lm,0),fog}
 	if index,found:=s.lookup[key];found {return index}
-	g:=Group{shader=shader}
+	g:=Group{shader=shader,fog=fog,fog_mode= -1}
 	name:=world.name(s.w.shaders[shader].name[:])
 	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') do name=name[:dot]
 	if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
@@ -51,6 +51,11 @@ group :: proc(s:^Scene,shader,lm:int) -> int {
 		g.program=sh.implicit(name,lm)
 	}
 	register(s,&g.program,&g,lm>=0)
+	if fog>=0 && (g.program.sort<=3 || g.program.contents&64!=0) {
+		state:u32=0x65
+		if g.program.sort<=3 do state|=sh.EQUAL
+		g.fog_mode=mode(s,{state,g.program.cull,g.program.offset})
+	}
 	index:=len(s.groups)
 	s.lookup[key]=index
 	append(&s.groups,g)
@@ -102,8 +107,18 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
 				}
 			}
-			append(&s.output,Draw_Vertex{v.pos,uv,shade(program,&p,&v,c,t)})
+			color:=shade(program,&p,&v,c,t)
+			if g.fog>=0 && p.adjust!=.None {
+				adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
+			}
+			append(&s.output,Draw_Vertex{v.pos,uv,color})
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base)})
+	}
+	if g.fog_mode>=0 {
+		fog:=&s.fogs[g.fog]
+		base:=len(s.output)
+		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base)})
 	}
 }

@@ -21,8 +21,12 @@ Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32
 Scene :: struct {
 	w: ^world.World,
 	library:sh.Library,
+	fogs:[]Fog,
+	models:[dynamic]Instance,
+	cloud:Group,
+	clouds:[dynamic]Vertex,
 	groups:[dynamic]Group,
-	lookup:map[[2]int]int,
+	lookup:map[[3]int]int,
 	modes:[dynamic]Mode,
 	order:[dynamic]int,
 	output:[dynamic]Draw_Vertex,
@@ -45,6 +49,9 @@ Scene :: struct {
 
 destroy :: proc(s: ^Scene) {
 	sh.destroy(&s.library)
+	delete(s.clouds)
+	delete(s.models)
+	delete(s.fogs)
 	delete(s.groups)
 	delete(s.lookup)
 	delete(s.modes)
@@ -102,34 +109,13 @@ source :: proc(s: ^Scene, name: string, flags: int) -> int {
 	return len(s.sources)-1
 }
 
-// tr_sky.c st_to_vec and sky_texorder. Each face uses its own picture.
-add_sky :: proc(s: ^Scene, prefix, cloud: string) {
-	axes := [6][3]int{{3,-1,2},{-3,1,2},{1,3,2},{-1,-3,2},{-2,-1,3},{2,-1,-3}}
-	for side,i in ([6]string{"rt","lf","bk","ft","up","dn"}) {
-		if prefix != "" {
-			name := strings.concatenate({prefix,"_",side})
-			defer delete(name)
-			s.sky[i] = source(s,name,sh.MIP|sh.CLAMP)
-		} else {
-			s.sky[i] = source(s,cloud,sh.MIP)
-		}
-		for uv in ([4][2]f32{{0,0},{0,1},{1,1},{1,0}}) {
-			b := Vec{2*uv.x-1,1-2*uv.y,1}
-			pos: Vec
-			for axis,k in axes[i] do pos[k] = b[abs(axis)-1]*(axis<0 ? -512 : 512)
-			append(&s.vertices,Vertex{pos=pos,uv=uv,lm={-2,-2},color={255,255,255,255}})
-		}
-	}
-	s.has_sky = true
-	s.max_indices = 36
-	s.max_vertices=24
-}
-
 build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
 	sh.load(&s.library,files) or_return
 	_ = mode(s,{sh.DEPTH_WRITE,.Both,false})
+	read_fogs(s)
+	s.models=instances(w)
 	s.faces = make([]Face,len(w.surfaces))
 	for &face in s.faces do face.picture = -1
 	model := w.models[0]
@@ -139,16 +125,23 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 		name:=world.name(w.shaders[surf.shader].name[:])
 		mat:sh.Shader
 		if body,ok:=sh.lookup(&s.library,name);ok do _=sh.parse(body,&mat)
-		add_sky(s,mat.outer,mat.stages[0].images[0])
+		add_sky(s,&mat)
 		break
 	}
 	g := new(Grid)
 	defer free(g)
-	for i in start..<end {
+	owners:=make([]^Instance,len(w.surfaces))
+	defer delete(owners)
+	for &m in s.models {
+		for j in m.first..<m.last do owners[j]=&m
+	}
+	for i in 0..<len(w.surfaces) {
+		m:=owners[i]
+		if (i<start || i>=end) && m==nil {continue}
 		surf := &w.surfaces[i]
 		if w.shaders[surf.shader].flags & (NODRAW|SKY) != 0 || surf.kind == 4 || surf.vertices == 0 { continue }
 		face := &s.faces[i]
-		face.picture=group(s,int(surf.shader),int(surf.lightmap))
+		face.picture=group(s,int(surf.shader),int(surf.lightmap),int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {
 			return engine.raise_error(files.errors,.Drop,"Map exceeds pipeline or shader limit")
 		}
@@ -174,7 +167,15 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 			s.max_indices += int(surf.indices)
 		}
 		face.count=u32(len(s.vertices))-face.start
-		s.max_vertices+=int(face.count)*s.groups[face.picture].program.count
+		if m!=nil {
+			for &v in s.vertices[face.start:] {
+				v.pos=m.origin+rotate(m,v.pos)
+				v.normal=rotate(m,v.normal)
+			}
+			if face.grid!=nil do face.grid.origin=m.origin+rotate(m,face.grid.origin)
+		}
+		group_info:=&s.groups[face.picture]
+		s.max_vertices+=int(face.count)*(group_info.program.count+int(group_info.fog_mode>=0))
 		if s.max_vertices>4_000_000 || len(s.vertices)>2_000_000 || s.max_indices>12_000_000 {
 			return engine.raise_error(files.errors,.Drop,"Map geometry budget exceeded")
 		}
@@ -201,6 +202,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	}
 	s.stamp += 1
 	for &head in s.heads do head = -1
+	mark_inline(s,c)
 	for i in s.visible {
 		l := &w.leaves[i]
 		if s.cluster >= 0 && !w.no_areas && l.area >= 0 && here.area >= 0 &&
@@ -234,6 +236,7 @@ collect :: proc(s:^Scene,c:^Camera) {
 			append(&s.batches,Batch{pic,u32(6*i),6,true,0,0})
 		}
 	}
+	draw_clouds(s,c)
 	for id in s.order {
 		if s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}

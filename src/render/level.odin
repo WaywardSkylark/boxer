@@ -14,7 +14,7 @@ Map_State :: struct {
 	vertices:[FRAME_COUNT]Buffer,
 	pipelines:[]vk.Pipeline,
 	format:vk.Format,
-	white:int,
+	white,fog:int,
 	indices: [FRAME_COUNT]Buffer,
 	pictures: []int,
 	atlas, missing: int,
@@ -53,6 +53,11 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	atlas := Pixels{size,size,ms.atlas(level)}
 	defer delete(atlas.rgba)
 	l.atlas = add_picture(r,atlas,false) or_return
+	if len(level.fogs)>0 {
+		pixels:=ms.fog_pixels()
+		defer delete(pixels)
+		l.fog=add_picture(r,Pixels{256,32,pixels},false,true) or_return
+	}
 	l.pictures = make([]int,len(level.sources))
 	grid_id, sky_id := -1,-1
 	for source,i in level.sources {
@@ -118,6 +123,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		id:=l.white
 		if batch.picture==ms.ATLAS {id=l.atlas}
+		else if batch.picture==ms.FOG {id=l.fog}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
