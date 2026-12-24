@@ -13,7 +13,7 @@ checkout remains separate and retains its own notices.
 
 ## Source graph
 
-Run `graphify update .` from the root after adding or changing source files.
+Run `odin-graph-refresh .` from the root after adding or changing source files.
 Use `graphify query "symbol"` to trace a definition. The index covers the
 implementation in this repository. The reference tree, generated builds
 and runtime data are excluded. There is no Odin source to index in stage 1.1.
