@@ -22,3 +22,15 @@ backwards with line, or request the visible row numbers with notifications.
 The row slices borrow console memory. Submit printable bytes and editing
 controls through char_event. The console and chat fields share overstrike
 mode. A connected client receives chat through its reliable queue.
+
+After the client parses a gamestate, call system_info with the connection.
+For a CS_SYSTEMINFO replacement pass false for restart. Demo playback only
+updates the server ID. On a game change the shell mounts baseq3 and the
+requested game from the original roots. Game names must pass both the
+single-directory check and the file layer's portable path checks. Release
+borrowed files before changing games or disconnecting. Call restore_settings
+before destroying the connection's file system. This restores the original
+mounts and fs_game, clears pure restrictions and enables local cheats.
+
+Run `odin test src/shell` for editing, wrap and colour handling, input,
+server cvar permissions, pure mode and game changes.

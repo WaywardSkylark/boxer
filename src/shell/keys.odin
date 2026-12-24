@@ -31,6 +31,7 @@ actions := [?]string{
 Shell :: struct {
     console: c.Console,
     connection: ^client.Client,
+    server: Server_Settings,
     screen: Scroll,
     input,chat: Field,
     history: [32]Field,
@@ -69,10 +70,12 @@ init :: proc(s:^Shell, errors:^core.Errors) -> core.Kind {
         c.register(con,prefix=="+" ? "+mlook" : "-mlook",handle)
     }
     movement_settings(con) or_return
+    server_settings_init(s) or_return
     return console_init(s)
 }
 
 destroy :: proc(s:^Shell) {
+    restore_settings(s)
     for text in s.bindings do delete(text)
     c.destroy(&s.console)
     s^ = {}
