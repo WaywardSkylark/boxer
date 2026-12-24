@@ -14,7 +14,16 @@ send :: proc(host:rawptr,to:net.Address,data:[]byte) {
     assert(ok)
 }
 
+save :: proc(dst:rawptr,data:[]byte)->bool {
+    buf:=cast(^[dynamic]byte)dst
+    append(buf,..data)
+    return true
+}
+
 main :: proc() {
+    demo:[dynamic]byte
+    defer delete(demo)
+    rec:=cl.Recorder{write=save,dst=&demo}
     peer,valid:=net.parse("127.0.0.1",28971)
     assert(valid)
     local:=peer
@@ -53,6 +62,10 @@ main :: proc() {
             }
         }
         if s.state==.Offline || deltas>=20 do break
+        if len(os.args)>3 && s.state==.Active && len(demo)==0 {
+            ok=cl.record(s,&rec)
+            assert(ok)
+        }
         if s.state>=.Primed {
             if !sent {
                 for path in ([]string{"vm/cgame.qvm","vm/ui.qvm","maps/q3dm1.bsp"}) {
@@ -73,5 +86,10 @@ main :: proc() {
     }
     fmt.println("client",s.state,"deltas",deltas,"pure sent",sent,"ack",s.ack)
     assert(s.state==.Active && deltas>=20 && s.ack>0)
+    if len(os.args)>3 {
+        ok=cl.stop_recording(s)
+        assert(ok && len(demo)>0)
+        assert(os.write_entire_file(os.args[3],demo[:])==nil)
+    }
     cl.disconnect(s,"done")
 }

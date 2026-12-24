@@ -46,11 +46,14 @@ Client :: struct {
     cmd_num:int,
     sent:[32]int,
     waiting,playback:bool,
+    recording:^Recorder,
+    demo_status:Demo_Status,
 }
 
 begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:int)->bool {
     if len(info)>930 || strings.contains_any(info,"\";\n\r\x00") do return false
     // info may point into the previous connection during reconnect.
+    if cl.recording!=nil do stop_recording(cl)
     saved:Line
     set(&saved,info)
     send,host,fs:=cl.send,cl.host,cl.fs
@@ -164,6 +167,7 @@ write_packet :: proc(cl:^Client,dup:=1,no_delta:=false)->bool {
 }
 
 disconnect :: proc(cl:^Client,reason:string) {
+    if cl.recording!=nil do stop_recording(cl)
     if cl.state>=.Connected && !cl.playback && queue(cl,"disconnect") {
         for _ in 0..<3 do write_packet(cl)
     }
@@ -200,5 +204,9 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
         disconnect(cl,"Malformed server message")
         return false
     }
+    if cl.recording!=nil && !cl.waiting {
+        if !record_message(cl.recording,cl.message,payload) do cl.recording=nil
+    }
+    if cl.recording!=nil && cl.state==.Offline do stop_recording(cl)
     return true
 }

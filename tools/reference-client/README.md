@@ -30,3 +30,23 @@ If very short userinfo cannot be compressed within the reference prefix budget,
 the client pads outside the closing quote with spaces to avoid a clipped prefix.
 The server tokenizer ignores them. Invalid messages end the connection, except
 for missing snapshot bases which request a full frame on the next move.
+
+## Recordings
+
+Run `sh tools/reference-client/demo.sh "$Q3_ROOT"` for both playback directions.
+The reference client uses SDL offscreen rendering and software OpenGL 1 with
+sound and networking disabled. It records a local session. The Odin reader
+must see snapshots, the end marker and no remaining bytes. A second session
+uses the loopback dedicated server and the Odin client writer. The reference
+client must finish timed playback of that recording. Both home directories
+and the recordings are temporary and removed on exit.
+
+For recording, pass a Recorder with a synchronous write callback to record.
+Keep it alive until stop_recording or disconnect. A failed sink sets failed
+and stops recording without dropping the connection. The first message is
+a new gamestate. The client requests a full snapshot and skips deltas until
+one arrives. Subsequent frames retain the original server payloads.
+
+For playback, call play then read_demo with a pointer to the remaining byte
+slice. Each Message advances it by one record. End, Invalid and Truncated
+stop playback. Playback does not apply pure file settings or send packets.

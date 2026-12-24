@@ -12,4 +12,6 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true; rm -rf "$tmp"' EXIT
 sleep 2
 kill -0 "$pid"
-build/client/live "$1" "$tmp"
+root=$1
+shift
+build/client/live "$root" "$tmp" "$@"
