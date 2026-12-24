@@ -73,3 +73,82 @@ checked_lumps :: proc(t:^testing.T) {
 	}
 	testing.expect(t,point_contents(&w,{1,0,0})==1)
 }
+
+@(test)
+queries :: proc(t:^testing.T) {
+	data:=fixture()
+	defer delete(data)
+	e:engine.Errors
+	w:World
+	defer destroy(&w)
+	testing.expect(t,load(&w,data,&e)==.None)
+	list:[1]i32
+	n,last,overflow:=box_leafnums(&w,{{0,0,0},{2,2,2}},list[:])
+	testing.expect(t,n==1 && last==1 && overflow && list[0]==0)
+	testing.expect(t,len(cluster_pvs(&w,-1))==2)
+	row:=[1]byte{8}
+	for i in 0..<4 {
+		testing.expect(t,adjust_portal(&w,0,1,i<2,&e)==.None)
+		ok,k:=areas_connected(&w,1,0,&e)
+		testing.expect(t,k==.None && ok==(i!=3))
+		testing.expect(t,write_area_bits(&w,row[:],0)==1 && row[0]==11)
+	}
+	testing.expect(t,adjust_portal(&w,0,1,false,&e)==.Drop)
+	hit:=trace(&w,{3,0,0},{0,0,0},{},0,1)
+	testing.expect(t,hit.fraction==f32(1.875/3) && hit.plane.normal.x==1)
+	fixed:=trace(&w,{1,0,0},{1,0,0},{},0,1)
+	testing.expect(t,fixed.startsolid && fixed.allsolid && fixed.fraction==0)
+	b:=Bounds{{-2,-2,-4},{2,2,4}}
+	model:=temp_model(&w,b,false)
+	testing.expect(t,transformed_contents(&w,{6,0,0},model,{5,0,0},{})==BODY)
+	cap:=temp_model(&w,b,true)
+	r:=trace(&w,{10,0,0},{0,0,0},b,cap,-1,true)
+	testing.expect(t,r.fraction>0 && r.fraction<1 && r.contents==BODY)
+}
+
+@(test)
+curved_grid :: proc(t:^testing.T) {
+	w:World
+	defer destroy(&w)
+	vertices:[9]Vertex
+	for &v,i in vertices {
+		v.xyz={f32(i%3)*64,f32(i/3)*64,i==4 ? 128 : 0}
+	}
+	surfaces:=[1]Surface{{kind=2,columns=3,rows=3,vertices=9}}
+	shaders:=[1]Shader{{contents=1}}
+	w.surfaces,w.shaders,w.vertices=surfaces[:],shaders[:],vertices[:]
+	testing.expect(t,check_surfaces(&w)=="BSP surface")
+	surfaces[0].fog= -1
+	surfaces[0].lightmap= -1
+	testing.expect(t,check_surfaces(&w)=="")
+	testing.expect(t,build_patches(&w))
+	testing.expect(t,len(w.patches[0].facets)>1)
+	surfaces[0].columns=4
+	testing.expect(t,check_surfaces(&w)=="BSP patch")
+}
+
+@(test)
+fallback_and_flare :: proc(t:^testing.T) {
+	base:=fixture()
+	defer delete(base)
+	data:=make([]byte,len(base)+size_of(Surface))
+	defer delete(data)
+	copy(data,base)
+	h:=&view(data,Header)[0]
+	h.lumps[16]={}
+	h.lumps[13]={i32(len(base)),size_of(Surface)}
+	s:=&view(data[len(base):],Surface)[0]
+	s.kind=4
+	s.lightmap= -1
+	e:engine.Errors
+	w:World
+	defer destroy(&w)
+	testing.expect(t,load(&w,data,&e)==.None)
+	testing.expect(t,w.surfaces[0].fog== -1 && view(w.data[len(base):],Surface)[0].fog==0)
+	row:=cluster_pvs(&w,1)
+	testing.expect(t,len(row)==32 && row[0]==255 && row[31]==255)
+	s.kind=2
+	s.columns,s.rows=3,3
+	testing.expect(t,load(&w,data,&e)==.Drop)
+	testing.expect(t,w.surfaces[0].kind==4)
+}

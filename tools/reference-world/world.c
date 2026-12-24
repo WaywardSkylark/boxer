@@ -161,7 +161,7 @@ static void collision(const char *map, uint32_t seed, unsigned count) {
 #include "cases.h"
 
 int main(int argc, char **argv) {
-    int trace = argc == 6 && (!strcmp(argv[1], "collision") || !strcmp(argv[1], "points"));
+    int trace = argc == 6 && (!strcmp(argv[1], "collision") || !strcmp(argv[1], "points") || !strcmp(argv[1],"suite") || !strcmp(argv[1],"geometry") || !strcmp(argv[1],"handle"));
     int scan = argc >= 4 && !strcmp(argv[1], "batch");
     int names = argc == 4 && !strcmp(argv[1], "names");
     if (!trace && !scan && !names && !(argc >= 5 && !strcmp(argv[1], "files"))) {
@@ -180,6 +180,7 @@ int main(int argc, char **argv) {
     }
     FS_AddGameDirectory(argv[2], "baseq3");
     if (trace && !strcmp(argv[1], "points")) points(argv[3],number(argv[4]),number(argv[5]));
+    else if (trace && strcmp(argv[1],"collision")) suite(argv[3],number(argv[4]),number(argv[5]),argv[1]);
     else if (trace) collision(argv[3], number(argv[4]), number(argv[5]));
     else if (names) {
         for (searchpath_t *s = fs_searchpaths; s; s = s->next)

@@ -23,6 +23,7 @@ point_leaf :: proc(w: ^World, p: Vec) -> int {
 }
 
 model_bounds :: proc(w: ^World, model: int) -> Bounds {
+	if model==BOX || model==CAPSULE do return w.temp
 	b:=w.models[model].bounds
 	return {b[0]-1,b[1]+1}
 }
@@ -39,6 +40,7 @@ inside :: proc(w: ^World, br: ^Brush, p: Vec) -> bool {
 }
 
 point_contents :: proc(w: ^World, p: Vec, model:=0) -> i32 {
+	if model==BOX do return inside(w,&w.box,p) ? BODY : 0
 	if len(w.nodes)==0 || model<0 || model>=len(w.models) do return 0
 	result: i32
 	if model==0 {
@@ -54,4 +56,26 @@ point_contents :: proc(w: ^World, p: Vec, model:=0) -> i32 {
 		}
 	}
 	return result
+}
+
+// Keep walking after overflow. The server uses the last non-solid leaf
+// to extend a truncated list of clusters.
+box_leafnums :: proc(w:^World,b:Bounds,out:[]i32)->(count,last:int,overflow:bool) {
+	if len(w.nodes)>0 do collect_leaves(w,b,0,out,&count,&last,&overflow)
+	return
+}
+
+collect_leaves :: proc(w:^World,b:Bounds,n:i32,out:[]i32,count,last:^int,overflow:^bool) {
+	if n<0 {
+		k:= -1-n
+		if w.leaves[k].cluster!= -1 do last^=int(k)
+		if count^>=len(out) { overflow^=true; return }
+		out[count^]=k
+		count^+=1
+		return
+	}
+	node:=w.nodes[n]
+	s:=box_side(b,w.planes[node.plane])
+	if s&1!=0 do collect_leaves(w,b,node.children[0],out,count,last,overflow)
+	if s&2!=0 do collect_leaves(w,b,node.children[1],out,count,last,overflow)
 }

@@ -41,11 +41,19 @@ Plane :: struct {
 	kind, signs: u8,
 }
 Brush :: struct {
+	stamp:u64,
 	bounds: Bounds,
 	sides: []Side,
 	contents: i32,
 }
 World :: struct {
+	stamp:u64,
+	patches:[]^Patch,
+	scratch:^Intersections,
+	no_point_curves:bool,
+	temp:Bounds,
+	box:Brush,
+	box_sides:[6]Side,
 	// All disk records borrow this private aligned copy.
 	data: []byte,
 	entities: string,
@@ -61,15 +69,28 @@ World :: struct {
 	indices: []i32,
 	fogs: []Fog,
 	surfaces: []Surface,
+	surface_copy: []Surface,
 	lightmaps: [][128*128*3]byte,
 	lightgrid: [][8]byte,
 	visibility: []byte,
+	fallback: []byte,
+	no_areas, no_curves: bool,
 	clusters, stride, areas: int,
 	portals, flood: []i32,
 }
 
 destroy :: proc(w: ^World) {
+	for p in w.patches {
+		if p==nil do continue
+		delete(p.facets)
+		delete(p.planes)
+		free(p)
+	}
+	delete(w.patches)
+	delete(w.surface_copy)
+	if w.scratch!=nil do free(w.scratch)
 	delete(w.planes)
+	delete(w.fallback)
 	delete(w.brushes)
 	delete(w.portals)
 	delete(w.flood)
@@ -157,7 +178,7 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	for s in w.shaders {
 		if s.name[63]!=0 { return engine.raise_error(errors,.Drop,"BSP shader name") }
 	}
-	w.planes=make([]Plane,len(planes))
+	w.planes=make([]Plane,len(planes)+6)
 	for p,i in planes {
 		if !finite(p.normal) || !(abs(p.dist)<=1e10) { return engine.raise_error(errors,.Drop,"BSP plane") }
 		w.planes[i]=plane_of(p.normal,p.dist)
@@ -202,6 +223,20 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	for found in seen {
 		if !found { return engine.raise_error(errors,.Drop,"unreachable BSP node") }
 	}
+	// Some flares have a zero fog field even when no fog table exists.
+	// Keep the checksum bytes intact and expose only usable indices.
+	if len(w.fogs)==0 {
+		for s,i in w.surfaces {
+			if s.kind==4 && s.fog==0 {
+				if w.surface_copy==nil {
+					w.surface_copy=make([]Surface,len(w.surfaces))
+					copy(w.surface_copy,w.surfaces)
+					w.surfaces=w.surface_copy
+				}
+				w.surfaces[i].fog= -1
+			}
+		}
+	}
 	if reason:=check_surfaces(&w); reason!="" { return engine.raise_error(errors,.Drop,reason) }
 	if len(b[16])>0 {
 		vis:=view(b[16],i32)
@@ -211,10 +246,13 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 		w.visibility=b[16][8:]
 	} else {
 		w.stride=(w.clusters+31) &~ 31
+		w.fallback=make([]byte,w.stride)
+		for &b in w.fallback do b=255
 	}
 	w.portals=make([]i32,w.areas*w.areas)
 	w.flood=make([]i32,w.areas)
 	for &a,i in w.flood do a=i32(i)
+	if !build_patches(&w) do return engine.raise_error(errors,.Drop,"BSP patch limit")
 	destroy(dst)
 	dst^=w
 	committed=true
@@ -226,13 +264,13 @@ tree :: proc(w: ^World, seen: []bool, n: i32, depth: int) -> bool {
 	if !valid(n,len(w.nodes)) || seen[n] || depth>=256 { return false }
 	seen[n]=true
 	node:=w.nodes[n]
-	return valid(node.plane,len(w.planes)) && tree(w,seen,node.children[0],depth+1) && tree(w,seen,node.children[1],depth+1)
+	return valid(node.plane,len(w.planes)-6) && tree(w,seen,node.children[0],depth+1) && tree(w,seen,node.children[1],depth+1)
 }
 
 check_surfaces :: proc(w: ^World) -> string {
 	for v in w.vertices {
-		if !finite(v.xyz) || !finite(v.normal) || !finite({v.st.x,v.st.y,0}) ||
-		   !finite({v.light.x,v.light.y,0}) { return "BSP vertex" }
+		if !finite(v.xyz) || !finite(v.normal) || !texture_pair(v.st) ||
+		   !texture_pair(v.light) { return "BSP vertex" }
 	}
 	for f in w.fogs {
 		if f.name[63]!=0 || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
@@ -253,4 +291,12 @@ check_surfaces :: proc(w: ^World) -> string {
 		}
 	}
 	return ""
+}
+
+// Texture coordinates may have a much larger exponent than world positions.
+texture_pair :: proc(v:[2]f32)->bool {
+	for x in v {
+		if (transmute(u32)x)&0x7f800000==0x7f800000 do return false
+	}
+	return true
 }
