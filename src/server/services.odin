@@ -21,12 +21,18 @@ close_file :: proc(h: ^Handle) {
 }
 
 file_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Kind) {
-    fs := s.fs
-    if fs == nil do return 0,bad(s,"game files unavailable")
+    return vm_files(s.fs,value(s,"fs_game"),g.handles[:],m,a)
+}
+
+// Shared by qagame, cgame and UI. Each VM owns its handle table.
+vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16]i32) -> (answer:i32,failure:core.Kind) {
+    errors:=&m.runtime.engine.errors
+    if fs == nil do return 0,core.raise_error(errors,.Drop,"game files unavailable")
     op,x,y,z := a[0],a[1],a[2],a[3]
     if op == 38 {
         dir := guest_string(m,x) or_return
         ext := guest_string(m,y) or_return
+        if z==0 do return 0,core.raise_error(errors,.Drop,"null file list")
         dst := vm.span(m,z,int(a[4])) or_return
         return i32(files.file_list(fs,dir,ext,dst)),.None
     }
@@ -34,14 +40,14 @@ file_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i
         name := guest_string(m,x) or_return
         dst := pointer(m,y,i32,true) or_return
         if dst != nil do dst^ = 0
-        if z < 0 || z > 3 do return 0,bad(s,"bad file mode")
+        if z < 0 || z > 3 do return 0,core.raise_error(errors,.Drop,"bad file mode")
         index := 1
-        for index < len(g.handles) && g.handles[index].used do index += 1
-        if index == len(g.handles) do return -1,.None
-        h := &g.handles[index]
+        for index < len(handles) && handles[index].used do index += 1
+        if index == len(handles) do return -1,.None
+        h := &handles[index]
         if z != 0 {
             if dst == nil || fs.home == "" || !files.mutable(name) do return -1,.None
-            game := value(s,"fs_game")
+            game := mod
             if game == "" do game = "baseq3"
             if !files.safe_path(game) || len(game)+1+len(name) >= 256 do return -1,.None
             h.path = strings.concatenate({game,"/",name})
@@ -68,18 +74,19 @@ file_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i
     id := int(op == 11 || op == 12 ? z : x)
     buffer: []byte
     if op == 11 || op == 12 {
+        if x==0 && y!=0 do return 0,core.raise_error(errors,.Drop,"null file buffer")
         buffer = vm.span(m,x,int(y)) or_return
     }
     if id == 0 do return 0,.None
-    if id < 0 || id >= len(g.handles) || !g.handles[id].used do return 0,bad(s,"bad game file handle")
-    h := &g.handles[id]
+    if id < 0 || id >= len(handles) || !handles[id].used do return 0,core.raise_error(errors,.Drop,"bad game file handle")
+    h := &handles[id]
     switch op {
     case 11:
-        if h.mode != 0 do return 0,bad(s,"file not open for reading")
+        if h.mode != 0 do return 0,core.raise_error(errors,.Drop,"file not open for reading")
         h.pos += copy(buffer,h.data[h.pos:])
     case 12:
         src := buffer
-        if h.mode == 0 || len(src) > (64<<20)-h.pos do return 0,bad(s,"invalid file write")
+        if h.mode == 0 || len(src) > (64<<20)-h.pos do return 0,core.raise_error(errors,.Drop,"invalid file write")
         if h.pos+len(src) > len(h.data) do resize(&h.data,h.pos+len(src))
         h.pos += copy(h.data[h.pos:],src)
         return 0,files.write_home(fs,h.path,h.data[:])

@@ -72,18 +72,18 @@ route_key :: proc(s:^Shell,k:int,down:bool) {
 
 char_event :: proc(s:^Shell,ch:byte) {
     switch {
-    case s.catcher&1!=0: type_char(&s.input,ch,s.overwrite)
+    case s.catcher&1!=0: field_char(s,&s.input,ch)
     case s.catcher&(2|8)!=0:
         if s.module_key!=nil do s.module_key(s,int(ch)|1024,true)
-    case s.catcher&4!=0: type_char(&s.chat,ch,s.overwrite)
-    case s.disconnected: type_char(&s.input,ch,s.overwrite)
+    case s.catcher&4!=0: field_char(s,&s.chat,ch)
+    case s.disconnected: field_char(s,&s.input,ch)
     }
 }
 
 message_key :: proc(s:^Shell,k:int) {
     enter:=k==13 || key_name(k)=="KP_ENTER"
     if !enter && k!=27 {
-        edit_key(&s.chat,k,&s.overwrite)
+        field_key(s,&s.chat,k)
         return
     }
     if enter && s.chat.length>0 && s.connection!=nil && s.connection.state==.Active {
@@ -140,7 +140,7 @@ console_key :: proc(s:^Shell,k:int) {
     case name=="PGDN",name=="MWHEELDOWN": scroll(&s.screen,ctrl && name=="MWHEELDOWN" ? 6 : 2)
     case ctrl && name=="HOME": scroll(&s.screen,-s.screen.rows)
     case ctrl && name=="END": scroll(&s.screen,s.screen.rows)
-    case: edit_key(&s.input,k,&s.overwrite)
+    case: field_key(s,&s.input,k)
     }
 }
 
@@ -158,6 +158,7 @@ notifications :: proc(s:^Shell,out:[]int,intermission:=false) -> []int {
 forward :: proc(host:rawptr,line:string,args:[]string) {
     s:=cast(^Shell)host
     if len(args)==0 || len(args[0])==0 do return
+    if s.modules!=nil && module_command(s.modules,line) do return
     cl:=s.connection
     if cl==nil || cl.state<.Connected || cl.playback || args[0][0]=='+' || args[0][0]=='-' {
         c.say(&s.console,"Unknown command \"%s\"\n",args[0])

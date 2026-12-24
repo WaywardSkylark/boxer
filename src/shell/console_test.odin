@@ -56,3 +56,21 @@ editing :: proc(t:^testing.T) {
     key_event(s,13,true,10)
     testing.expect(t,s.catcher==0 && client.text(&s.connection.outgoing[1])=="say_team \"test\"\n")
 }
+
+@(test)
+paste :: proc(t:^testing.T) {
+    s:=new(Shell)
+    defer free(s)
+    errors:core.Errors
+    testing.expect(t,init(s,&errors)==.None)
+    defer destroy(s)
+    s.clipboard=proc(s:^Shell)->string {return "ab\x16cd"}
+    toggle(s)
+    char_event(s,22)
+    testing.expect(t,text(&s.input)=="abcd")
+    toggle(s)
+    testing.expect(t,c.execute_line(&s.console,"messagemode")==.None)
+    key_event(s,key_number("SHIFT"),true,1)
+    key_event(s,key_number("INS"),true,2)
+    testing.expect(t,text(&s.chat)=="abcd")
+}

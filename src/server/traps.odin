@@ -125,38 +125,7 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
         if y < 0 do return 0,bad(s,"bad polygon")
         _,err := vm.span(m,z,int(y)*size_of(Vec))
         return 0,err
-    case 41:
-        now := libc.time(nil)
-        if x != 0 {
-            dst := pointer(m,x,[9]i32) or_return
-            t := libc.localtime(&now)
-            if t == nil do return 0,.None
-            dst^ = {i32(t.tm_sec),i32(t.tm_min),i32(t.tm_hour),i32(t.tm_mday),i32(t.tm_mon),
-                    i32(t.tm_year),i32(t.tm_wday),i32(t.tm_yday),i32(t.tm_isdst)}
-        }
-        return i32(now),.None
-    case 42:
-        v := pointer(m,x,Vec) or_return
-        for &f in v^ {
-            lo := math.floor(f)
-            if f-lo == 0.5 { f = lo+f32(i32(lo)&1) }
-            else { f = math.round(f) }
-        }
-    case 100..=102:
-        dst := vm.span(m,x,int(z)) or_return
-        if op == 100 { for &b in dst do b = byte(y) }
-        else if op == 101 {
-            src := vm.span(m,y,int(z)) or_return
-            copy(dst,src)
-        } else {
-            src := m.memory[int(y)&m.mask:]
-            ncopy := min(len(dst),len(src))
-            if end := strings.index_byte(string(src[:ncopy]),0); end >= 0 { ncopy = end }
-            else if ncopy < len(dst) { return 0,bad(s,"bad strncpy source") }
-            copy(dst,src[:ncopy])
-            for &b in dst[ncopy:] do b = 0
-            return x,.None
-        }
+    case 41,42,100..=102: return vm_builtin(m,a)
     case 103..=111: return math_service(m,a)
     case: return 0,bad(s,"unknown game trap")
     }
@@ -208,4 +177,44 @@ math_service :: proc(m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Ki
     case 111: v = math.ceil(x)
     }
     return transmute(i32)f32(v),.None
+}
+
+// Real time, vector snapping and memory operations shared by the VMs.
+vm_builtin :: proc(m:^vm.Module,a:[16]i32) -> (answer:i32,failure:core.Kind) {
+    op,x,y,z:=a[0],a[1],a[2],a[3]
+    switch op {
+    case 41:
+        now := libc.time(nil)
+        if x != 0 {
+            dst := pointer(m,x,[9]i32) or_return
+            t := libc.localtime(&now)
+            if t == nil do return 0,.None
+            dst^ = {i32(t.tm_sec),i32(t.tm_min),i32(t.tm_hour),i32(t.tm_mday),i32(t.tm_mon),
+                    i32(t.tm_year),i32(t.tm_wday),i32(t.tm_yday),i32(t.tm_isdst)}
+        }
+        return i32(now),.None
+    case 42:
+        v := pointer(m,x,Vec) or_return
+        for &f in v^ {
+            lo := math.floor(f)
+            if f-lo == 0.5 { f = lo+f32(i32(lo)&1) }
+            else { f = math.round(f) }
+        }
+    case 100..=102:
+        dst := vm.span(m,x,int(z)) or_return
+        if op == 100 { for &b in dst do b = byte(y) }
+        else if op == 101 {
+            src := vm.span(m,y,int(z)) or_return
+            copy(dst,src)
+        } else {
+            src := m.memory[int(y)&m.mask:]
+            ncopy := min(len(dst),len(src))
+            if end := strings.index_byte(string(src[:ncopy]),0); end >= 0 { ncopy = end }
+            else if ncopy < len(dst) { return 0,core.raise_error(&m.runtime.engine.errors,.Drop,"bad strncpy source") }
+            copy(dst,src[:ncopy])
+            for &b in dst[ncopy:] do b = 0
+            return x,.None
+        }
+    }
+    return 0,.None
 }

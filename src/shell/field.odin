@@ -113,3 +113,25 @@ complete :: proc(con:^c.Console,f:^Field,autochat:bool) {
     }
     position(f,f.length)
 }
+
+field_char :: proc(s:^Shell,f:^Field,ch:byte) {
+    if ch!=22 {
+        type_char(f,ch,s.overwrite)
+        return
+    }
+    if s.clipboard==nil do return
+    contents:=s.clipboard(s)
+    for i in 0..<len(contents) {
+        if contents[i]==0 do break
+        // Never interpret clipboard bytes as another paste request.
+        type_char(f,contents[i],s.overwrite)
+    }
+}
+
+field_key :: proc(s:^Shell,f:^Field,k:int) {
+    if s.down[138] && (key_name(k)=="INS" || key_name(k)=="KP_INS") {
+        field_char(s,f,22)
+        return
+    }
+    edit_key(f,k,&s.overwrite)
+}

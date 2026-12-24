@@ -34,3 +34,56 @@ mounts and fs_game, clears pure restrictions and enables local cheats.
 
 Run `odin test src/shell` for editing, wrap and colour handling, input,
 server cvar permissions, pure mode and game changes.
+
+## Client game and UI
+
+The module host needs a stable Modules address and an engine with a hunk.
+Set Shell.connection and call attach with the same filesystem as the
+connection. Start the UI with start_ui. Run system_info and start_cgame
+after the gamestate. Call received_snapshot at receipt with the measured
+ping, then draw_frame with server time and realtime. A frame may use older
+snapshots. The initial command sequence is the last command executed by
+the game, which can differ from the last one received.
+
+Call stop_module before restoring a hunk mark, or shutdown for both VMs
+before destroying the shell. Guest strings, vertex arrays and scene
+records are valid only during the callback. The renderer uses api.Calls.
+The host supplies sound, cinematic and update-screen callbacks, the
+clipboard reader for Ctrl+V and Shift+Insert, product-key access, and
+network and cache operations for the server browser. No callback needs to
+translate a guest address. Server entries own their name and info strings.
+The script parser uses the shared bot preprocessor with a virtual file
+reader. Each module has separate script and open file handles.
+
+### Replaying a reference demo
+
+Use a Linux Makefiles CMake build of ioquake3 with its objects, Release
+client, opengl1 renderer and an installed baseq3. The first two commands
+prepare the instrumented executable and the Odin recorder.
+
+```sh
+python3 tools/reference-shell/link.py "$source" "$build"
+odin build tools/reference-shell/play -thread-count:2 -out:build/shell-play
+sh tools/reference-shell/record.sh "$game_root" "$build"
+```
+
+The script records a short q3dm1 demo offscreen with a temporary home.
+It replays the demo in the C client, recording the UI and cgame entry
+points, clocks, message sequence and key catcher. The Odin driver advances
+the same demo to each recorded message number. Both use the installed
+bytecode, a 640 by 480 virtual display, handle 1 for registrations and
+empty model bounds, tags, fonts and fragment results. Neither recorder
+plays audio. The C client still needs offscreen OpenGL to start.
+
+The first comparison checks the order of all media calls, asset names,
+stretch-picture arguments and local sounds. The second compares scene
+entities, refdefs, colour changes, tag requests, model bounds requests,
+mark polygons, sound positions, listener axes and track names. Each word
+is printed as hexadecimal bits. Both use cmp with diff on failure. The
+reference run produced 3,212 matching records in each stream across 18
+game frames, UI loading and shutdown. Counts vary with the recording.
+
+This exercises the VM interfaces with fixed renderer results. It does
+not compare pixels, audio samples, host clipboard contents, network
+queries, credentials or the live packet clock. Console command entry
+points need the interactive command buffer and are skipped during replay.
