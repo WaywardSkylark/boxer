@@ -69,3 +69,22 @@ test set.
 * A map exceeding 2 million output vertices, 12 million indices or
   65 control points per grid dimension is rejected. The render-check
   image limits apply to map pictures too.
+
+## Shader records
+
+Set REF to the ioquake3 source tree and Q3_ROOT to the game directory.
+Run `bash tools/map-viewer/compare.sh`. The script compiles the reference
+parser directly from tr_shader.c. It uses the same virtual file list as
+the viewer, feeds all scripts in that order to ScanAndLoadShaderFiles and
+compares text records with cmp. Records stay in a temporary directory.
+
+Each shader record includes its index, spelling, whether it wins lookup,
+parse success, flags, explicit sort, fog and sky. Stage records include
+state bits, generators, constants, requested pictures and image flags.
+Deformation and texture modifier records include wave parameters. Floats
+are written as eight hexadecimal digits. The comparison stops at
+ParseShader, before driver-specific multitexture optimizations. Picture
+and video requests always succeed in the host so absent game assets
+cannot mask a parser difference. The CPU tests cover implicit pictures,
+final sort defaults and invalid or duplicate definitions. Excess texture
+modifiers reject the definition instead of dropping the entire session.

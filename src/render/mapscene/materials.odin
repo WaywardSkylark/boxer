@@ -5,6 +5,7 @@ import "core:strings"
 import fs "../../files"
 import engine "../../core"
 import world "../../world"
+import sh "../script"
 
 // Minimal stage selection for the viewer. Keep only the first real map and
 // the outer sky name. Tokens borrow the current script while it is parsed.
@@ -57,89 +58,29 @@ token :: proc(src: ^string) -> Token {
 	return {}
 }
 
-parse_material :: proc(src: ^string) -> (m: Material) {
-	depth := 1
-	for depth > 0 {
-		t := token(src)
-		if t.kind == .End { break }
-		if t.kind == .Open { depth += 1; continue }
-		if t.kind == .Close { depth -= 1; continue }
-		k := t.text
-		if depth == 1 {
-			if strings.equal_fold(k,"skyparms") {
-				sky := token(src).text
-				if sky != "-" do m.sky = sky
-			}
-			if strings.equal_fold(k,"cull") {
-				mode := token(src).text
-				m.two_sided = strings.equal_fold(mode,"none") || strings.equal_fold(mode,"disable") || strings.equal_fold(mode,"twosided")
-			}
-			if strings.equal_fold(k,"nopicmip") || strings.equal_fold(k,"nomipmaps") do m.no_mip = true
-		}
-		if depth != 2 || m.picture != "" { continue }
-		anim := strings.equal_fold(k,"animmap")
-		if !anim && !strings.equal_fold(k,"map") && !strings.equal_fold(k,"clampmap") { continue }
-		if anim do _ = token(src)
-		pic := token(src).text
-		if len(pic) > 0 && pic[0] != '$' && pic[0] != '*' do m.picture = pic
-	}
-	return
-}
-
 read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
+	lib: sh.Library
+	defer sh.destroy(&lib)
+	sh.load(&lib,files) or_return
 	s.materials = make([]Material,len(s.w.shaders))
-	// The same picture name can have several BSP entries with different
-	// contents flags. Resolve the script once, then copy its result.
-	canonical := make([]int,len(s.materials))
-	defer delete(canonical)
-	wanted := make(map[string]int)
-	defer {
-		for k in wanted do delete(k)
-		delete(wanted)
-	}
 	for &shader,i in s.w.shaders {
-		k := strings.to_lower(world.name(shader.name[:]))
-		if index,exists := wanted[k]; exists {
-			canonical[i] = index
-			delete(k)
-			continue
+		name := world.name(shader.name[:])
+		m := &s.materials[i]
+		program: sh.Shader
+		if body,found := sh.lookup(&lib,name); found && sh.parse(body,&program) {
+			sh.finish(&program)
+			m.two_sided = program.cull == .Both
+			m.no_mip = program.no_picmip
+			m.sky = strings.clone(program.outer)
+			for &stage in program.stages[:program.count] {
+				image := stage.images[0]
+				if len(image)>0 && image[0]!='$' && image[0]!='*' {
+					name = image
+					break
+				}
+			}
 		}
-		canonical[i] = i
-		wanted[k] = i
-	}
-	names := fs.list(files,"scripts",".shader")
-	defer fs.free_list(names)
-	#reverse for name in names {
-		path := strings.concatenate({"scripts/",name})
-		defer delete(path)
-		f,found := fs.open(files,path)
-		if !found { continue }
-		defer fs.close(&f)
-		bytes := fs.read(files,&f) or_return
-		defer delete(bytes)
-		src := string(bytes[:])
-		for len(src)>0 {
-			label := token(&src)
-			if label.kind != .Word || token(&src).kind != .Open { break }
-			mat := parse_material(&src)
-			key := strings.to_lower(label.text)
-			defer delete(key)
-			i,ok := wanted[key]
-			if !ok || s.materials[i].picture != "" { continue }
-			if mat.picture == "" do mat.picture = world.name(s.w.shaders[i].name[:])
-			mat.picture = strings.clone(mat.picture)
-			mat.sky = strings.clone(mat.sky)
-			s.materials[i] = mat
-		}
-	}
-	for &m,i in s.materials {
-		if i != canonical[i] {
-			m = s.materials[canonical[i]]
-			m.picture = strings.clone(m.picture)
-			m.sky = strings.clone(m.sky)
-		} else if m.picture == "" {
-			m.picture = strings.clone(world.name(s.w.shaders[i].name[:]))
-		}
+		m.picture = strings.clone(name)
 	}
 	return .None
 }

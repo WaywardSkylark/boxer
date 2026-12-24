@@ -3,6 +3,7 @@ package mapscene
 
 import "core:testing"
 import world "../../world"
+import sh "../script"
 
 @(test)
 curve_and_lod :: proc(t: ^testing.T) {
@@ -37,9 +38,10 @@ camera_and_material :: proc(t: ^testing.T) {
 	testing.expect(t,in_view(&c,{{8,-1,-1},{9,1,1}}))
 	testing.expect(t,!in_view(&c,{{8,9,0},{8,10,1}}))
 	testing.expect(t,!in_view(&c,{{-8,0,0},{-7,1,1}}))
-	src := `/* test */ cull none { map $lightmap } { animMap 2 "art/a" art/b } }`
-	m := parse_material(&src)
-	testing.expect(t,m.picture == "art/a" && m.two_sided)
+	src := `{ /* test */ cull none { map $lightmap } { animMap 2 "art/a" art/b
+	} }`
+	m: sh.Shader
+	testing.expect(t,sh.parse(src,&m) && m.stages[1].images[0] == "art/a" && m.cull == .Both)
 	testing.expect(t,lighting({128,64,32}) == [4]byte{255,127,63,255})
 }
 
@@ -90,7 +92,7 @@ empty_entity_value :: proc(t: ^testing.T) {
 quoted_braces :: proc(t: ^testing.T) {
 	v := spawn(`{ "}" "{" "classname" "info_player_intermission" "origin" "6 7 8" }`)
 	testing.expect(t,v.eye == Vec{6,7,8})
-	src := `"}" "{" { map art/a } }`
-	m := parse_material(&src)
-	testing.expect(t,m.picture == "art/a" && token(&src).kind == .End)
+	src := `"}" "{" { }`
+	testing.expect(t,token(&src).kind == .Word && token(&src).kind == .Word)
+	testing.expect(t,token(&src).kind == .Open && token(&src).kind == .Close)
 }
