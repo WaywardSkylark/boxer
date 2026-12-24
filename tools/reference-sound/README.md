@@ -48,3 +48,33 @@ queues stereo S16 frames, clears queued data on a focus transition and
 advances the mixer silently while unfocused. A dry queue increments
 underruns. Pass device removal events to lost. The next pump reopens the
 default device. Close the stream before shutting down SDL.
+
+## RoQ video
+
+```sh
+SDL_AUDIODRIVER=dummy odin test src/video -thread-count:2 -define:ODIN_TEST_THREADS=2
+sh tools/reference-sound/video.sh "$Q3_ROOT"
+```
+
+The Linux comparison takes the installed baseq3 directory's parent. It uses
+anonymous memory for each compressed input. The unmodified cl_cin.c interrupt
+and the Odin decoder each emit hex records into pipes. cmp checks every RGBA
+byte and every sample delivered to the raw mixer, including the channel count.
+No audio device, video window or decoded output file is used. Supply only
+trusted original archives to the C reference driver.
+
+Pass open a zero-initialized Decoder and the complete compressed file. Retain
+those bytes until close. Call next until Frame, Samples, Held, End or Invalid.
+Frame exposes width, height and rgba in row order. Samples exposes pcm at
+22050 Hz, width 2, with channels set for sound.raw. Both views borrow decoder
+storage. The caller schedules output using fps. Setting hold takes precedence
+over looping. JPEG and hang chunks are skipped as in the reference.
+
+Two details matter at EOF. The reference counts the initial payload as eight
+bytes. With an eight-byte first payload it stops before displaying the final
+chunk. A larger first payload can leave room for repeat frames when consecutive
+equal-sized VQ chunks leave the final header in the lookahead buffer. The
+decoder bounds this replay by the reference byte count, with no reads beyond
+the file. It does not attempt to interpret stale memory as arbitrary chunks.
+Zero codebook flags with exactly 1536 payload bytes denote a small-only table.
+Dimensions must be positive multiples of 16, with at most 512 times 512 pixels.
