@@ -3,8 +3,9 @@
 An Odin engine project for running unmodified Quake III Arena game modules.
 So far it has the protocol, console, file system, game bytecode runner, maps
 and collision, network and server, each compared with the C engine, and the
-start of a Vulkan renderer, which draws a test scene and not maps yet. There
-is no client yet, so it cannot be played.
+start of a Vulkan renderer, which draws a test scene and not maps yet. The
+program is a dedicated server (see [its notes](tools/reference-server/README.md)).
+There is no client yet, so it cannot be played.
 
 See [the reference build](docs/reference.md) for the pinned upstream source,
 build options and headless check. Game data is required separately and is

@@ -37,7 +37,7 @@ Game :: struct {
     world: World,
     links: [1024]Link,
     tokens: string,
-    entities,players: []byte,
+    entities,players,initial: []byte,
     count,stride,player_stride: int,
     handles: [64]Handle,
     seed: i32,
@@ -65,7 +65,7 @@ game_event :: proc(s: ^Server,event: Event,n: int) -> (i32,core.Kind) {
     g := cast(^Game)s.game
     args: [13]i32
     args[0],args[1] = i32(event),i32(n)
-    if event == .Init { args[1],args[2] = s.level.time,g.seed }
+    if event == .Init { args[1],args[2],args[3] = s.level.time,g.seed,i32(n) }
     if event == .Connect do args[2] = 1
     if event == .Frame && g.players != nil {
         for &cl,i in s.clients do player(g,i).ping = cl.state == .Active ? cl.ping : 999
@@ -85,42 +85,17 @@ start_game :: proc(s: ^Server,g: ^Game,world: World,seed: i32) -> core.Kind {
     file,found,kind := files.read_file(s.fs,s.engine,"vm/qagame.qvm")
     if kind != .None do return kind
     if !found do return bad(s,"qagame.qvm missing")
-    for &l in g.links do l = Link{areas={-1,-1},last=-1}
     g.runtime.engine = s.engine
     g.world,g.tokens,g.seed = world,world.entities,seed
     err := vm.load(&g.runtime,&g.module,file.bytes,game_trap,s)
     released := files.free_file(s.fs,&file)
     if err != .None do return err
     if released != .None do return released
-    s.game,s.event,s.view = g,game_event,game_view
-    _,err = invoke(s,.Init)
-    if err != .None do return err
-    if g.players == nil do return bad(s,"game did not locate data")
-    for _ in 0..<3 {
-        _,err = invoke(s,.Frame,int(s.level.time))
-        if err != .None do return err
-        s.level.time += 100
-        s.now += 100
-    }
-    for i in 1..<min(g.count,1023) {
-        ent := shared(g,i)
-        if ent.linked != 0 {
-            ent.state.number = i32(i)
-            s.level.baseline[i] = ent.state
-        }
-    }
-    for &cl,i in s.clients {
-        if cl.state != .Connected do continue
-        reconnect: [13]i32
-        reconnect[0],reconnect[1] = i32(Event.Connect),i32(i)
-        result,code := vm.call(&g.module,reconnect)
-        if code != .None do return code
-        if result != 0 do release_client(&cl)
-    }
-    _,err = invoke(s,.Frame,int(s.level.time))
-    if err != .None do return err
-    s.level.time += 100
-    s.now += 100
+    // A fast restart restores only the writable image. Code, map data and
+    // collision structures stay in place and no hunk storage is allocated.
+    g.initial = core.reserve(s.engine,len(g.module.memory)) or_return
+    copy(g.initial,g.module.memory)
+    initialize_game(s,g,false) or_return
     names := [?]string{"sv_paks","sv_pakNames","sv_referencedPaks","sv_referencedPakNames"}
     kinds := [?]files.Pak_List{.Checksums,.Names,.Referenced_Checksums,.Referenced_Names}
     for name,i in names {
@@ -134,11 +109,58 @@ start_game :: proc(s: ^Server,g: ^Game,world: World,seed: i32) -> core.Kind {
     return .None
 }
 
-stop_game :: proc(s: ^Server) -> core.Kind {
+initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
+    for &l in g.links do l = Link{areas={-1,-1},last=-1}
+    g.tokens = g.world.entities
+    s.game,s.event,s.view = g,game_event,game_view
+    _,err := invoke(s,.Init,int(restart))
+    if err != .None do return err
+    if g.players == nil do return bad(s,"game did not locate data")
+    for _ in 0..<3 {
+        _,err = invoke(s,.Frame,int(s.level.time))
+        if err != .None do return err
+        s.level.time += 100
+        s.now += 100
+    }
+    if !restart {
+        for i in 1..<min(g.count,1023) {
+            ent := shared(g,i)
+            if ent.linked != 0 {
+                ent.state.number = i32(i)
+                s.level.baseline[i] = ent.state
+            }
+        }
+    }
+    for &cl,i in s.clients {
+        if cl.state < .Connected do continue
+        if restart {
+            command(s,i,"map_restart\n") or_return
+            if cl.state < .Connected do continue
+        }
+        reconnect: [13]i32
+        reconnect[0],reconnect[1] = i32(Event.Connect),i32(i)
+        result,code := vm.call(&g.module,reconnect)
+        if code != .None do return code
+        if result != 0 {
+            reason := guest_string(&g.module,result) or_return
+            drop(s,&cl,reason) or_return
+        } else if restart {
+            if cl.state != .Active do cl.last = {}
+            enter_world(s,&cl) or_return
+        }
+    }
+    _,err = invoke(s,.Frame,int(s.level.time))
+    if err != .None do return err
+    s.level.time += 100
+    s.now += 100
+    return .None
+}
+
+stop_game :: proc(s: ^Server,restart := false) -> core.Kind {
     if s.game == nil do return .None
     g := cast(^Game)s.game
     if g.module.active != 0 do return bad(s,"game still active")
-    _,err := invoke(s,.Shutdown)
+    _,err := invoke(s,.Shutdown,int(restart))
     for &h in g.handles do close_file(&h)
     s.game,s.event,s.view = nil,nil,nil
     g.entities,g.players,g.count = nil,nil,0

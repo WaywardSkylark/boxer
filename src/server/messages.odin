@@ -43,7 +43,7 @@ gamestate :: proc(s: ^Server,cl: ^Client,m: ^p.Message) -> bool {
 snapshot :: proc(s: ^Server,cl: ^Client,m: ^p.Message,now,old: ^Snapshot) -> bool {
     header(m,cl)
     p.write_bits(m,7,8)
-    p.write_bits(m,s.level.time,32)
+    p.write_bits(m,s.level.time+cl.old_time,32)
     p.write_bits(m,old != nil ? now.sequence-old.sequence : 0,8)
     flags := s.flags
     if cl.delayed do flags |= 1
@@ -143,17 +143,29 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string) -> core.Kind {
 }
 
 frame :: proc(s: ^Server,msec: int) -> core.Kind {
+    next_frame(s,msec)
+    c.execute(&s.console) or_return
+    return advance(s,msec)
+}
+
+advance :: proc(s: ^Server,msec: int) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
-    if msec < 0 || msec > 0x70000000-s.now do return core.raise_error(&s.engine.errors,.Drop,"server clock overflow")
+    if msec < 0 do return bad(s,"negative server frame time")
+    if msec > CLOCK_LIMIT-s.now || s.clock > CLOCK_LIMIT || s.serial > CLOCK_LIMIT do return roll_clock(s)
     fps := number(s,"sv_fps")
     if fps < 1 do fps = 10
     scale := c_scale(s)
     tick := max(1,int(f32(1000/fps)*scale))
     s.level.residual += msec
-    c.execute(&s.console) or_return
+    if s.level.restart_at != 0 && s.level.time >= s.level.restart_at {
+        s.level.restart_at = 0
+        c.add(&s.console,"map_restart 0\n")
+        return .None
+    }
     sync_info(s) or_return
     for s.level.residual >= tick {
         s.level.residual -= tick
+        if tick > CLOCK_LIMIT-s.now do return roll_clock(s)
         s.now += tick
         s.level.time += i32(tick)
         _,err := invoke(s,.Frame,int(s.level.time))
