@@ -109,6 +109,12 @@ source :: proc(s: ^Scene, name: string, flags: int, video:=false) -> int {
 	return len(s.sources)-1
 }
 
+// ParseTriSurf always chooses LIGHTMAP_BY_VERTEX, even when the disk
+// record says LIGHTMAP_NONE. The latter would request dynamic diffuse.
+lightmap_index :: proc(surf:^world.Surface) -> int {
+	return surf.kind==3 ? -3 : int(surf.lightmap)
+}
+
 build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
@@ -149,13 +155,13 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 		surf := &w.surfaces[i]
 		if w.shaders[surf.shader].flags & NODRAW != 0 || sky_flags[surf.shader] || surf.kind == 4 || surf.vertices == 0 { continue }
 		face := &s.faces[i]
-		face.picture=group(s,int(surf.shader),int(surf.lightmap),int(surf.fog))
+		lm:=lightmap_index(surf)
+		face.picture=group(s,int(surf.shader),lm,int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {
 			return engine.raise_error(files.errors,.Drop,"Map exceeds pipeline or shader limit")
 		}
 		face.start = u32(len(s.vertices))
 		verts := w.vertices[surf.first_vertex:surf.first_vertex+surf.vertices]
-		lm := int(surf.lightmap)
 		if surf.kind == 2 {
 			if surf.columns > LIMIT || surf.rows > LIMIT {
 				return engine.raise_error(files.errors,.Drop,"Patch exceeds renderer grid")
@@ -171,7 +177,11 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
-			for v in verts do append(&s.vertices,vertex(v,lm))
+			for v in verts {
+				point:=vertex(v,lm)
+				if surf.kind==1 do point.normal=surf.axes[2]
+				append(&s.vertices,point)
+			}
 			s.max_indices += int(surf.indices)
 		}
 		face.count=u32(len(s.vertices))-face.start

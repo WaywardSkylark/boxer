@@ -152,3 +152,14 @@ inline_poses :: proc(t:^testing.T) {
 	defer delete(items)
 	testing.expect(t,len(items)==2 && items[0].origin.z==40 && items[1].origin.z==60)
 }
+
+@(test)
+triangle_vertex_light :: proc(t:^testing.T) {
+	surf:=world.Surface{kind=3,lightmap= -1}
+	p:=sh.implicit("test",lightmap_index(&surf))
+	v:=Vertex{color={17,38,43,255}}
+	c:=camera({},1)
+	testing.expect(t,shade(&p,&p.stages[0],&v,&c,0)==v.color)
+	surf.kind=1
+	testing.expect(t,lightmap_index(&surf)== -1)
+}
