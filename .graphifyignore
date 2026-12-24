@@ -1,0 +1,6 @@
+/reference/
+/build/
+/home/
+/recheck/
+/graphify-out/
+/*.log
