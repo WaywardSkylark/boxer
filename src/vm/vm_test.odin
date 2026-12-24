@@ -89,7 +89,9 @@ file_bounds :: proc(t: ^testing.T) {
     v,err := call(&m,{})
     testing.expect(t, err == .None && v == 0x12345678 && word(m.memory,4) == 0x61626364)
     testing.expect(t, m.mask == 131071 && m.memory[8] == 0 && m.targets[0] == 1)
-    _,err = span(&m,131071,2)
+    wrapped,ok := span(&m,-131072,4)
+    testing.expect(t,ok == .None && word(wrapped,0) == 0x12345678)
+    _,err = span(&m,-1,2)
     testing.expect(t, err == .Drop)
 }
 
@@ -113,12 +115,12 @@ bad_instructions :: proc(t: ^testing.T) {
         case 4: emit(&f,.CONST,999); emit(&f,.CALL)
         case 5: emit(&f,.CONST,1); emit(&f,.CALL)
         case 6: emit(&f,.CONST,0); emit(&f,.CONST,0); emit(&f,.EQ,6)
-        case 7: emit(&f,.CONST,-1); emit(&f,.LOAD1)
-        case 8: emit(&f,.CONST,131071); emit(&f,.LOAD2)
-        case 9: emit(&f,.CONST,131070); emit(&f,.CONST,5); emit(&f,.STORE4)
-        case 10: emit(&f,.CONST,-4); emit(&f,.CONST,5); emit(&f,.STORE1)
+        case 7: emit(&f,.CONST,-1); emit(&f,.CONST,4); emit(&f,.BLOCK_COPY,1)
+        case 8: emit(&f,.CONST,0); emit(&f,.CONST,-1); emit(&f,.BLOCK_COPY,1)
+        case 9: emit(&f,.CONST,131071); emit(&f,.CONST,4); emit(&f,.BLOCK_COPY,1)
+        case 10: emit(&f,.CONST,0); emit(&f,.CONST,0); emit(&f,.DIVU)
         case 11: emit(&f,.CONST,0); emit(&f,.CONST,131070); emit(&f,.BLOCK_COPY,4)
-        case 12: emit(&f,.CONST,0); emit(&f,.ARG,16)
+        case 12: emit(&f,.CONST,1); emit(&f,.CONST,0); emit(&f,.MODU)
         case 13: emit(&f,.CONST,1); emit(&f,.CONST,0); emit(&f,.DIVI)
         case 14: emit(&f,.CONST,-2147483648); emit(&f,.CONST,-1); emit(&f,.MODI)
         case 15: emit(&f,.CONST,1); emit(&f,.JUMP)
@@ -192,7 +194,7 @@ reentrant_syscalls :: proc(t: ^testing.T) {
         testing.expect(t,load(&rt,&m,image(&f),callback,&p) == .None)
         testing.expect(t,load(&rt,&n,image(&f),callback,&p) == .None)
         v,err := call(&m,{})
-        testing.expect(t,p.calls == 2 && p.restored && rt.current == nil && rt.depth == 0)
+        testing.expect(t,p.calls == 2 && p.restored && rt.current == nil && rt.depth == 0 && rt.used == 0)
         testing.expect(t,m.stack == len(m.memory) && n.stack == len(n.memory))
         for bank in e.hunk.ends do testing.expect(t, bank.temp == bank.permanent)
         if p.fail {
@@ -203,5 +205,101 @@ reentrant_syscalls :: proc(t: ^testing.T) {
         } else {
             testing.expect(t,err == .None && v == 42 && m.breaks+n.breaks == 2)
         }
+    }
+}
+
+@(test)
+masked_access :: proc(t: ^testing.T) {
+    e: core.Engine
+    testing.expect(t,core.start(&e,1<<20) == .None)
+    defer core.destroy(&e)
+    rt := Runtime{engine=&e}
+    m: Module
+    f: Fixture
+    emit(&f,.ENTER,16)
+    emit(&f,.CONST,-1)
+    emit(&f,.LOAD4)
+    emit(&f,.ARG,80) // Program stack is 76 bytes below the end.
+    emit(&f,.CONST,131071)
+    emit(&f,.CONST,0x12345678)
+    emit(&f,.STORE4)
+    emit(&f,.CONST,-1)
+    emit(&f,.LOAD4)
+    emit(&f,.LEAVE,16)
+    testing.expect(t,load(&rt,&m,image(&f),nil) == .None)
+    v,err := call(&m,{})
+    testing.expect(t,err == .None && v == 0x12345678)
+    testing.expect(t,word(m.memory,4) == 0 && word(m.memory,0) == 0x12345678)
+    testing.expect(t,m.memory[m.mask] == 0x78)
+}
+
+@(private)
+File_Probe :: struct {
+    permanent: [2][]byte,
+    records: [2]int,
+}
+
+@(private)
+file_callback :: proc(m: ^Module, args: [16]i32) -> i32 {
+    rt := m.runtime
+    e := rt.engine
+    p := cast(^File_Probe)m.user
+    index := rt.depth-1
+    p.records[index] = rt.used
+    file,err := core.reserve(e,256<<10,true)
+    if err != .None do return 0
+    for &b in file do b = 0xff
+    // Freeing the last file clears temporary storage before permanent allocation.
+    for &bank in e.hunk.ends do bank.temp = bank.permanent
+    owned,status := core.reserve(e,256<<10)
+    if status != .None do return 0
+    for &b in owned do b = byte(index+1)
+    p.permanent[index] = owned
+    if index == 0 {
+        v,kind := call(m,{})
+        if kind != .None do return 0
+        return v+1
+    }
+    return 41
+}
+
+@(test)
+return_stack_lifetime :: proc(t: ^testing.T) {
+    e: core.Engine
+    testing.expect(t,core.start(&e,2<<20) == .None)
+    defer core.destroy(&e)
+    rt := Runtime{engine=&e}
+    m: Module
+    p: File_Probe
+    f: Fixture
+    emit(&f,.ENTER,16)
+    emit(&f,.CONST,4)
+    emit(&f,.CALL)
+    emit(&f,.LEAVE,16)
+    emit(&f,.ENTER,16)
+    emit(&f,.CONST,-1)
+    emit(&f,.CALL)
+    emit(&f,.LEAVE,16)
+    testing.expect(t,load(&rt,&m,image(&f),file_callback,&p) == .None)
+    v,err := call(&m,{})
+    testing.expect(t,err == .None && v == 42 && rt.used == 0 && rt.depth == 0)
+    testing.expect(t,p.records[0] == 2 && p.records[1] == 4)
+    for bank in e.hunk.ends do testing.expect(t,bank.temp == bank.permanent)
+    later,status := core.reserve(&e,256<<10,true)
+    testing.expect(t,status == .None)
+    for &b in later do b = 0xaa
+    for owned,i in p.permanent {
+        testing.expect(t,len(owned) == 256<<10)
+        intact := true
+        for b in owned {
+            if b != byte(i+1) { intact = false; break }
+        }
+        testing.expect(t,intact)
+    }
+    for used in ([?]int{len(rt.frames)-1,len(rt.frames)}) {
+        rt.used = used
+        e.errors = {}
+        _,err = call(&m,{})
+        testing.expect(t,err == .Drop && rt.used == used && rt.depth == 0 && rt.current == nil)
     }
 }

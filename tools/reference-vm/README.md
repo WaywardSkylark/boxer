@@ -29,6 +29,8 @@ diff before using the benchmark.
 Four generated programs vary instruction order and use 512 deterministic
 argument pairs each. Each executes every defined opcode, including IGNORE,
 a nested call, unaligned memory access and signed and unsigned arithmetic.
+The memory cases exercise negative and oversized addresses, starts in the
+last three bytes of the image, and argument stores across the image boundary.
 One uses equal operands for all comparisons. UNDEF is an invalid opcode and
 covered by the rejection tests. The benchmark measures one vmMain call with
 two million iterations of a ten-instruction decrement loop. Seven alternating
@@ -47,8 +49,18 @@ host buffers and validate lengths and string terminators within those slices.
 vm.call takes the command and twelve more 32-bit words. Negative CALL operands
 select a host service. On failure a callback latches an engine error and
 returns zero. Nested calls share the runtime. Each invocation restores its
-previous module, stack and temporary hunk reservation on return. The engine
-frame owns recovery.
+previous module, stack and return-record depth on return. The engine frame
+owns recovery.
+
+The runtime contains a single array of 8,192 return records (192 KiB on
+64-bit targets). Create it once outside the hunk and release it with its
+owner. Nested invocations append to that stack. A callback may clear file
+temporaries and allocate permanent data without invalidating live records.
+
+LOAD, STORE and ARG mask the starting address just as in C. A multibyte
+access may use the four zeroed bytes after the power-of-two image. A host
+span also masks its start, then checks the entire length against the image
+without those extra bytes. Block copies keep C's strict endpoint checks.
 
 ## Deliberate rejection rules
 
@@ -56,13 +68,10 @@ frame owns recovery.
   instruction count, opcode and immediate boundaries, frame alignment and
   all branch and version 2 table indices before reserving storage. Accept
   at most three zero padding bytes after the final instruction.
-* Ordinary accesses must fit entirely inside the power-of-two memory image.
-  The C interpreter masks arbitrary addresses and allows a word to extend
-  into extra padding. Block copies keep C's stricter endpoint check.
 * Require calls to enter a function, jumps to land inside code, and returns
   to match the saved frame and address. Check the operand stack per frame,
-  argument stores, program stack and syscall parameter area. No wrapping
-  stack indices or unchecked division traps. Reject signed division overflow.
+  program stack and syscall parameter area. Reject exhausted return storage,
+  wrapping operand indices, division by zero and signed division overflow.
 * Limit host reentry to 32 active invocations and default each invocation
-  to 100 million instructions. A caller can supply a different instruction
-  budget. Malformed programs and exhausted budgets raise Drop.
+  to 10 billion instructions as a guard against endless loops. A caller can
+  supply a different instruction budget. Malformed programs and exhausted budgets raise Drop.

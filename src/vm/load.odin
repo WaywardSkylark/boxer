@@ -27,7 +27,9 @@ Instruction :: struct {
 Runtime :: struct {
     engine: ^core.Engine,
     current: ^Module,
-    depth: int,
+    depth, used: int,
+    // One stack for all modules and nested invocations, owned with the runtime.
+    frames: [STACK_SIZE/8]Frame,
 }
 
 Host :: #type proc(m: ^Module, args: [16]i32) -> i32
@@ -69,7 +71,6 @@ decode :: proc(src: []byte, count: int, dst: []Instruction) -> bool {
         if op == .ARG {
             if pc == len(src) do return false
             arg = i32(src[pc])
-            if arg < 8 || arg%4 != 0 do return false
             pc += 1
             words += 1
         } else if branch || op == .CONST || op == .LOCAL || op == .BLOCK_COPY ||
@@ -127,12 +128,13 @@ load :: proc(rt: ^Runtime, m: ^Module, file: []byte, host: Host, user: rawptr = 
         if target < 0 || target >= count do return core.raise_error(e, .Drop, "invalid VM jump target")
     }
     code_bytes := count*size_of(Instruction)
-    buf := core.reserve(rt.engine, code_bytes+jt+size) or_return
+    buf := core.reserve(rt.engine, code_bytes+jt+size+4) or_return
     code := (cast([^]Instruction)raw_data(buf))[:count]
     targets := (cast([^]i32)raw_data(buf[code_bytes:]))[:jt/4]
     for &target,i in targets do target = word(table,i*4)
     decode(src, count, code)
-    memory := buf[code_bytes+jt:]
+    // Keep the four zeroed spill bytes outside the service-visible image.
+    memory := buf[code_bytes+jt:][:size]
     copy(memory, file[data:data+dl+lit])
     m^ = Module{runtime=rt, host=host, user=user, code=code, memory=memory,
                 mask=size-1, stack=size, stack_bottom=size-STACK_SIZE, targets=targets}
@@ -143,8 +145,9 @@ load :: proc(rt: ^Runtime, m: ^Module, file: []byte, host: Host, user: rawptr = 
 span :: proc(m: ^Module, offset: i32, length: int) -> ([]byte, core.Kind) {
     e := &m.runtime.engine.errors
     if e.pending != .None do return nil, e.pending
-    if offset < 0 || length < 0 || length > len(m.memory)-int(offset) {
+    start := int(offset) & m.mask
+    if length < 0 || length > len(m.memory)-start {
         return nil, core.raise_error(e, .Drop, "VM address out of range")
     }
-    return m.memory[int(offset):int(offset)+length], .None
+    return m.memory[start:start+length], .None
 }

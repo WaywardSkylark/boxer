@@ -72,6 +72,23 @@ def program(mode):
             emit("CONST", 17)
             emit("LOAD" + str(width))
             record()
+        # The generated image is 128 KiB. Mask only the starting byte.
+        for width in (1, 2, 4):
+            wild = rng.randrange(1, 1 << 13) * 131072 + rng.randrange(8192)
+            for addr in (-1, -2, -3, 131071, 131072, -wild & ~65536, wild):
+                emit("CONST", addr)
+                param(0)
+                emit("STORE" + str(width))
+                emit("CONST", addr)
+                emit("LOAD" + str(width))
+                record()
+        # sp == size - 124. Exercise spill bytes and wrapping in ARG too.
+        for offset in (123, 128, 255):
+            param(1)
+            emit("ARG", offset)
+            emit("CONST", offset - 124)
+            emit("LOAD4")
+            record()
         emit("CONST", 40)
         emit("CONST", 17)
         emit("BLOCK_COPY", 4)
