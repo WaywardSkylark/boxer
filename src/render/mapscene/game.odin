@@ -25,6 +25,11 @@ Game :: struct {
 	ready:bool,
 	beam:api.Handle,
 	flares:bool,
+	shadows:int,
+	portals:bool,
+	reverse:[]int,
+	shadow_mode:[3]int,
+	has_volume:bool,
 	flare_shader:api.Handle,
 	fade:[]Flare,
 	models:[dynamic]^Mesh,
@@ -44,11 +49,12 @@ shutdown :: proc(g:^Game) {
 	for c in g.skins {md3.free_skin(&c.skin);delete(c.name);free(c)}
 	for p in g.materials {delete(p.name);free(p)}
 	delete(g.fade)
+	delete(g.reverse)
 	delete(g.models);delete(g.skins);delete(g.materials)
 	delete(g.entities);delete(g.lights);delete(g.polys);delete(g.verts)
 	destroy(&g.scene)
 	world.destroy(&g.bsp)
-	g^=Game{flares=g.flares,files=g.files,config=g.config}
+	g^=Game{shadows=g.shadows,flares=g.flares,files=g.files,config=g.config}
 }
 
 begin_level :: proc(data:rawptr,config:^api.Config) -> engine.Kind {
@@ -80,15 +86,17 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	g:=game(data)
 	if g.ready {return .None}
 	prepare_flares(g) or_return
+	shadow_modes(g)
 	g.beam=register_material(g,"$whiteimage",-4,true) or_return
 	s:=&g.scene
 	reserve(&g.entities,1023);reserve(&g.lights,32)
 	reserve(&g.polys,600);reserve(&g.verts,3000)
+	prepare_portals(g)
 	s.max_vertices+=262144
 	s.max_indices+=524288
 	reserve(&s.output,s.max_vertices);reserve(&s.indices,s.max_indices)
 	reserve(&s.spans,256)
-	reserve(&s.batches,cap(s.batches)+16384)
+	reserve(&s.batches,cap(s.batches)*(1+int(g.portals))+16384)
 	reserve(&s.scratch,max(len(s.vertices),8192))
 	g.ready=true
 	return .None

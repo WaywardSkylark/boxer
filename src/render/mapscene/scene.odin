@@ -23,6 +23,7 @@ Scene :: struct {
 	grid: Light_Grid,
 	spans: [dynamic]Span,
 	area_mask:[32]byte,
+	pvs_origin:^Vec,
 	text:[8][32]byte,
 	sines: md3.Sines,
 	lights: []Light,
@@ -226,7 +227,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 
 mark :: proc(s: ^Scene, c: ^Camera) {
 	w := s.w
-	s.leaf = leaf_at(w,c.eye)
+	s.leaf = leaf_at(w,s.pvs_origin!=nil ? s.pvs_origin^ : c.eye)
 	here := w.leaves[s.leaf]
 	if s.cluster != int(here.cluster) {
 		s.cluster = int(here.cluster)
@@ -272,6 +273,9 @@ collect :: proc(s:^Scene,c:^Camera) {
 
 draw_world :: proc(s:^Scene,c:^Camera) {
 	mark(s,c)
+	for id in s.order {
+		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
+	}
 	if s.has_sky {
 		base:=i32(len(s.output))
 		first:=u32(len(s.indices))
@@ -284,6 +288,6 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 	}
 	draw_clouds(s,c)
 	for id in s.order {
-		if s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
+		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
 }

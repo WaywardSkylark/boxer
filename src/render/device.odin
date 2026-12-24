@@ -133,7 +133,7 @@ create_device :: proc(r: ^Renderer) -> engine.Kind {
 			if res != .ERROR_OUT_OF_DATE_KHR && (res != .SUCCESS || count == 0) { continue }
 		}
 		depth := vk.Format.UNDEFINED
-		for format in ([]vk.Format{.D32_SFLOAT, .D16_UNORM}) {
+		for format in ([]vk.Format{.D32_SFLOAT_S8_UINT, .D24_UNORM_S8_UINT, .D32_SFLOAT, .D16_UNORM}) {
 			fp: vk.FormatProperties
 			vk.GetPhysicalDeviceFormatProperties(p, format, &fp)
 			if .DEPTH_STENCIL_ATTACHMENT in fp.optimalTilingFeatures {

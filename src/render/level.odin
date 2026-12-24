@@ -126,6 +126,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			vk.CmdSetScissor(cmd,0,1,&rect)
 			if view.clear_depth {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
+				if has_stencil(r) do clear.aspectMask+={.STENCIL}
 				clear.clearValue.depthStencil={1,0}
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)

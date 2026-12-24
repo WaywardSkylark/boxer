@@ -53,3 +53,20 @@ mark_capacity :: proc(t:^testing.T) {
 	add_fragment(&m,{0,0,0},{1,0,0},{1,1,0})
 	testing.expect(t,m.count==1 && frag[0].num_points==3)
 }
+
+@(test)
+reflections_and_shadow_plane :: proc(t:^testing.T) {
+	r:=api.Refdef{view_origin={-10,2,5},view_axis={{1,0,0},{0,1,0},{0,0,1}},fov_x=90,fov_y=75}
+	e:=api.Entity{kind=.Portal_Surface}
+	p:=portal_view(&r,&e,{-1,0,0},0)
+	testing.expect(t,p.mirror && p.camera.eye==Vec{10,2,5} && p.camera.forward.x== -1)
+	e.old_origin={100,0,0}
+	e.axis=r.view_axis
+	p=portal_view(&r,&e,{-1,0,0},0)
+	testing.expect(t,!p.mirror && p.pvs==e.old_origin)
+	e.origin.z=10
+	e.shadow_plane=2
+	input:=Inputs{entity=&e,light={direction={1,0,0}}}
+	v:=projected({0,0,3},&input)
+	testing.expect(t,global_point(&e,v).z==2)
+}

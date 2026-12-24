@@ -120,27 +120,53 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	c:=view_camera(r)
+	if r.flags&api.RDF_NOWORLDMODEL==0 {
+		if s.w==nil {return bad(g,"Missing world")}
+		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
+		if g.portals {
+			if sub,ok:=find_portal(g,&c,r);ok {
+				if len(s.spans)+2>cap(s.spans) {return bad(g,"View limit")}
+				first:=len(s.batches)
+				s.pvs_origin=&sub.pvs
+				draw_view(g,r,sub.camera,true)
+				s.pvs_origin=nil
+				if sub.mirror {
+					for &b in s.batches[first:] do b.mode=g.reverse[b.mode]
+				}
+				if len(s.output)>(s.max_vertices-262144)/2+262144 || len(s.indices)>(s.max_indices-524288)/2+524288 ||
+				   len(s.batches)>cap(s.batches)-(len(s.groups)*41+16) {return bad(g,"Portal view budget")}
+			}
+		}
+	}
+	draw_view(g,r,c,false)
+	return clear_scene(g)
+}
+
+draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
+	s:=&g.scene
+	c:=camera_value
 	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true})
 	s.time=f32(r.time)*0.001
+	g.has_volume=false
 	s.text=r.text
 	no_world:=r.flags&api.RDF_NOWORLDMODEL!=0
 	if !no_world {
-		if s.w==nil {return bad(g,"Missing world")}
-		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
 		s.area_mask=r.area_mask
 		s.lights=g.lights[:]
 		draw_world(s,&c)
 	}
 	for &e in g.entities {
-		if e.renderfx&api.RF_THIRD_PERSON!=0 {continue}
-		if e.kind==.Model do draw_mesh(g,&c,&e,no_world)
+		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}
+		hidden:=!sub && e.renderfx&api.RF_THIRD_PERSON!=0
+		if hidden && g.shadows!=3 {continue}
+		if e.kind==.Model do draw_mesh(g,&c,&e,no_world,hidden)
 	}
+	finish_shadow(g,&c)
 	polygons(g,&c)
 	for &e in g.entities {
-		if e.kind!=.Model && e.renderfx&api.RF_THIRD_PERSON==0 do effect(g,&c,&e)
+		if e.kind!=.Model && e.renderfx&(sub ? api.RF_FIRST_PERSON : api.RF_THIRD_PERSON)==0 do effect(g,&c,&e)
 	}
 	if g.flares && !no_world do draw_flares(g,&c,r,s.spans[len(s.spans)-1].first)
-	return clear_scene(g)
 }
 
 // Expand an entity or world text deformation against the 16 by 16 font.

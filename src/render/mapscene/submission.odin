@@ -117,7 +117,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	}
 }
 
-draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world:bool) {
+draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	if e.model<=0 || int(e.model)>len(g.models) {return}
 	mesh:=g.models[e.model-1]
 	s:=&g.scene
@@ -125,6 +125,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world:bool) {
 	obj:=Camera{eye=local(e.axis,c.eye-e.origin),forward=local(e.axis,c.forward),
 	            right=local(e.axis,c.right),up=local(e.axis,c.up)}
 	if mesh.inline_id!=0 {
+		if hidden {return}
 		model:=g.bsp.models[mesh.inline_id]
 		for i in model.first_surface..<model.first_surface+model.surfaces {
 			f:=&s.faces[i]
@@ -164,6 +165,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world:bool) {
 			v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
 		}
 		for index in surface.indices do append(&s.indices,u32(index))
-		submit(g,&obj,m,&inputs,first,true)
+		if !hidden do submit(g,&obj,m,&inputs,first,true)
+		if !no_world && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
 	}
 }
