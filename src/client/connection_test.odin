@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
+package client
+
+import "core:testing"
+import net "../net"
+import p "../protocol"
+import "../files"
+import "../core"
+
+Capture :: struct { n:int, data:[p.MAX_PACKET]byte, size:int }
+capture :: proc(host:rawptr,to:net.Address,data:[]byte) {
+    out:=cast(^Capture)host
+    out.n+=1
+    out.size=copy(out.data[:],data)
+}
+
+@(test)
+handshake :: proc(t:^testing.T) {
+    s:=new(Client)
+    defer free(s)
+    out:Capture
+    s.host,s.send=&out,capture
+    peer,_:=net.parse("127.0.0.1")
+    testing.expect(t,begin(s,peer,"\\name\\test",2456,7,100))
+    tick(s,100)
+    tick(s,3099)
+    testing.expect(t,out.n==1 && string(out.data[4:out.size])=="getchallenge 7 Quake3Arena")
+    tick(s,3100)
+    buf:[128]byte
+    testing.expect(t,!packet(s,peer,net.challenge_reply(buf[:],900,8),3101))
+    testing.expect(t,!packet(s,{},net.challenge_reply(buf[:],900,7),3101))
+    testing.expect(t,packet(s,peer,net.challenge_reply(buf[:],900,7),3101))
+    tick(s,3101)
+    testing.expect(t,out.n==3 && string(out.data[4:12])=="connect ")
+    testing.expect(t,!packet(s,peer,net.connect_reply(buf[:],901),3102))
+    testing.expect(t,packet(s,peer,net.connect_reply(buf[:],900),3102))
+    s.timeout=1000
+    for i in 0..<6 do tick(s,4200+i)
+    testing.expect(t,s.state==.Offline && out.n==6)
+    testing.expect(t,reconnect(s,19,4300) && s.seq==0 && s.nonce==19 && text(&s.info)=="\\name\\test")
+}
+
+@(test)
+server_changes :: proc(t:^testing.T) {
+    s:=new(Client)
+    defer free(s)
+    fs:files.System
+    e:core.Errors
+    files.init(&fs,&e,"")
+    defer files.destroy(&fs)
+    s.fs=&fs
+    buf:[4096]byte
+    m:=p.Message{data=buf[:]}
+    p.write_bits(&m,0,32)
+    p.write_bits(&m,2,8)
+    p.write_bits(&m,0,32)
+    p.write_bits(&m,3,8)
+    p.write_bits(&m,1,16)
+    p.write_string(&m,"\\sv_serverid\\111",true)
+    p.write_bits(&m,8,8)
+    p.write_bits(&m,3,32)
+    p.write_bits(&m,456,32)
+    p.write_bits(&m,8,8)
+    testing.expect(t,parse(s,1,buf[:p.size(&m)]) && s.id==111 && s.number==3)
+    testing.expect(t,send_pure(s) && text(&s.outgoing[1])=="cp 111 @ 456 ")
+    m=p.Message{data=buf[:]}
+    p.write_bits(&m,1,32)
+    lines:=[4]string{"bcs0 10 \"hello \"","bcs1 10 \"there\"","bcs2 10 \"!\"","cs 1 \"\\sv_serverid\\222\""}
+    for l,i in lines {
+        p.write_bits(&m,5,8)
+        p.write_bits(&m,i32(i+1),32)
+        p.write_string(&m,l)
+    }
+    p.write_bits(&m,8,8)
+    testing.expect(t,parse(s,2,buf[:p.size(&m)]) && s.id==222 && s.config[10]=="hello there!" && s.ack==1)
+    testing.expect(t,parse(s,3,buf[:p.size(&m)]) && s.server_seq==4)
+    for _ in 0..<64 do testing.expect(t,queue(s,"test"))
+    testing.expect(t,!queue(s,"overflow"))
+}
+
+@(test)
+missing_frame :: proc(t:^testing.T) {
+    s:=new(Client)
+    defer free(s)
+    buf:[512]byte
+    for delta in ([2]i32{1,0}) {
+        m:=p.Message{data=buf[:]}
+        p.write_bits(&m,0,32)
+        p.write_bits(&m,7,8)
+        p.write_bits(&m,100,32)
+        p.write_bits(&m,delta,8)
+        p.write_bits(&m,0,8)
+        p.write_bits(&m,0,8)
+        ps:p.Player
+        p.write_player(&m,nil,&ps)
+        p.write_bits(&m,1023,10)
+        p.write_bits(&m,8,8)
+        testing.expect(t,parse(s,10-delta,buf[:p.size(&m)]))
+        testing.expect(t,(s.latest==nil)==(delta==1))
+    }
+}

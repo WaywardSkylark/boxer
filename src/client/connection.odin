@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
+package client
+
+import p "../protocol"
+import net "../net"
+import "../files"
+import c "../console"
+import "core:fmt"
+import "core:mem"
+import "core:strings"
+
+State :: enum { Offline, Challenging, Connecting, Connected, Primed, Active }
+Send :: #type proc(host:rawptr, to:net.Address, data:[]byte)
+Line :: struct { bytes:[1024]byte, n:int }
+text :: proc(l:^Line)->string { return string(l.bytes[:l.n]) }
+set :: proc(l:^Line,s:string) { l.n=copy(l.bytes[:],s) }
+
+// Allocate once at a stable address. All receive buffers and histories belong
+// to the connection. The sender must consume each datagram before returning.
+Client :: struct {
+    state:State,
+    host:rawptr,
+    send:Send,
+    fs:^files.System,
+    peer:net.Address,
+    info,reason:Line,
+    channel:p.Channel,
+    fragments:[p.MAX_MESSAGE]byte,
+    retry,last,timeout:int,
+    strikes:int,
+    nonce:i32,
+    seq,ack,message,server_seq:i32,
+    outgoing,incoming:[64]Line,
+    id,feed,number:i32,
+    config:[1024]string,
+    storage:[2][16000]byte,
+    bank,used:int,
+    big:[8192]byte,
+    big_index,big_len:int,
+    baseline:[1024]p.Entity,
+    snapshots:[32]Snapshot,
+    latest:^Snapshot,
+    parsed:i64,
+    cmds:[64]p.Command,
+    cmd_num:int,
+    sent:[32]int,
+    waiting,playback:bool,
+}
+
+begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:int)->bool {
+    if len(info)>930 || strings.contains_any(info,"\";\n\r\x00") do return false
+    // info may point into the previous connection during reconnect.
+    saved:Line
+    set(&saved,info)
+    send,host,fs:=cl.send,cl.host,cl.fs
+    mem.zero(cl,size_of(Client))
+    cl.send,cl.host,cl.fs=send,host,fs
+    cl.state,cl.peer,cl.info,cl.nonce=.Challenging,peer,saved,nonce
+    cl.channel=p.Channel{client=true,qport=qport,outgoing=1,storage=cl.fragments[:]}
+    cl.retry,cl.last,cl.timeout=now,now,200000
+    return true
+}
+
+reconnect :: proc(cl:^Client,nonce:i32,now:int)->bool {
+    return begin(cl,cl.peer,text(&cl.info),cl.channel.qport,nonce,now)
+}
+
+emit :: proc(cl:^Client,data:[]byte) {
+    if cl.send!=nil && len(data)>0 do cl.send(cl.host,cl.peer,data)
+}
+
+tick :: proc(cl:^Client,now:int) {
+    if cl.state==.Offline || cl.playback do return
+    if cl.state>=.Connected {
+        if now-cl.last>cl.timeout {
+            cl.strikes+=1
+            if cl.strikes>5 do disconnect(cl,"Server connection timed out.")
+        } else { cl.strikes=0 }
+        return
+    }
+    if now<cl.retry do return
+    cl.retry=now+3000
+    buf:[p.MAX_PACKET]byte
+    line:[1024]byte
+    if cl.state==.Challenging {
+        emit(cl,net.packet(buf[:],fmt.bprintf(line[:],"getchallenge %d Quake3Arena",cl.nonce)))
+        return
+    }
+    info:=fmt.bprintf(line[:],"connect \"\\challenge\\%d\\qport\\%d\\protocol\\71%s\"",cl.channel.challenge,cl.channel.qport,text(&cl.info))
+    net.packet(buf[:],"connect ")
+    tree:p.Adaptive
+    tail,ok:=p.compress(&tree,transmute([]byte)info[8:],buf[12:])
+    // Very short userinfo can exceed the original adaptive encoder's
+    // bit budget. A trailing run of spaces outside the closing quote is
+    // ignored by the server tokenizer and allows the prefix to fit.
+    if !ok {
+        n:=len(info)
+        for n<len(line) && !ok {
+            for _ in 0..<min(32,len(line)-n) { line[n]=' '; n+=1 }
+            tail,ok=p.compress(&tree,line[8:n],buf[12:])
+        }
+    }
+    if ok { emit(cl,buf[:12+len(tail)]) }
+    else { disconnect(cl,"Cannot encode userinfo") }
+}
+
+queue :: proc(cl:^Client,line:string)->bool {
+    if cl.seq-cl.ack>=64 || cl.seq==0x7fffffff || len(line)>=1024 do return false
+    cl.seq+=1
+    set(&cl.outgoing[cl.seq&63],line)
+    return true
+}
+
+// Call after the game and UI have referenced their files.
+send_pure :: proc(cl:^Client)->bool {
+    if cl.fs==nil || cl.state<.Primed || cl.playback do return false
+    sums:=files.pak_list(cl.fs,.Referenced_Pure)
+    defer delete(sums)
+    buf:[8256]byte
+    return queue(cl,fmt.bprintf(buf[:],"cp %d %s",cl.id,sums))
+}
+
+push :: proc(cl:^Client,cmd:p.Command) {
+    cl.cmd_num+=1
+    cl.cmds[cl.cmd_num&63]=cmd
+}
+
+write_packet :: proc(cl:^Client,dup:=1,no_delta:=false)->bool {
+    if cl.state<.Connected || cl.playback do return false
+    data:[p.MAX_MESSAGE]byte
+    m:=p.Message{data=data[:]}
+    p.write_bits(&m,cl.id,32)
+    p.write_bits(&m,cl.message,32)
+    p.write_bits(&m,cl.server_seq,32)
+    for i in int(cl.ack)+1..=int(cl.seq) {
+        p.write_bits(&m,4,8)
+        p.write_bits(&m,i32(i),32)
+        p.write_string(&m,text(&cl.outgoing[i&63]))
+    }
+    seq:=int(cl.channel.outgoing)
+    count:=min(32,cl.cmd_num-cl.sent[(seq-1-clamp(dup,0,5))&31])
+    if count>0 {
+        full:=no_delta || cl.latest==nil || cl.waiting || cl.message!=cl.latest.seq
+        p.write_bits(&m,full ? 3 : 2,8)
+        p.write_bits(&m,i32(count),8)
+        key:=cl.feed ~ cl.message ~ p.hash_key(text(&cl.incoming[cl.server_seq&63]),32)
+        last:p.Command
+        for i in cl.cmd_num-count+1..=cl.cmd_num {
+            cmd:=cl.cmds[i&63]
+            p.write_command(&m,key,last,cmd)
+            last=cmd
+        }
+    }
+    if !p.write_bits(&m,5,8) do return false
+    cl.sent[seq&31]=cl.cmd_num
+    buf:[p.MAX_PACKET]byte
+    for {
+        packet,status:=p.transmit(&cl.channel,data[:p.size(&m)],buf[:])
+        if status==.Rejected do return false
+        emit(cl,packet)
+        if status==.Complete do return true
+    }
+}
+
+disconnect :: proc(cl:^Client,reason:string) {
+    if cl.state>=.Connected && !cl.playback && queue(cl,"disconnect") {
+        for _ in 0..<3 do write_packet(cl)
+    }
+    cl.state=.Offline
+    set(&cl.reason,reason)
+    if cl.fs!=nil do files.set_pure(cl.fs,nil)
+}
+
+packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
+    if cl.playback || cl.state==.Offline || from!=cl.peer || len(data)<4 do return false
+    if string(data[:4])=="\xff\xff\xff\xff" {
+        argv:[8]string
+        args:=c.tokenize(string(data[4:]),argv[:])
+        if len(args)<2 do return false
+        value:=c.integer(args[1])
+        if args[0]=="challengeResponse" && cl.state==.Challenging && len(args)>=4 &&
+           c.integer(args[2])==cl.nonce && c.integer(args[3])==71 {
+            cl.channel.challenge=value
+            cl.state,cl.retry=.Connecting,now
+            return true
+        }
+        if args[0]=="connectResponse" && cl.state==.Connecting && value==cl.channel.challenge {
+            cl.state,cl.last=.Connected,now
+            return true
+        }
+        if args[0]=="print" do set(&cl.reason,string(data[4:]))
+        return false
+    }
+    if cl.state<.Connected do return false
+    payload,status:=p.receive(&cl.channel,data)
+    if status!=.Complete do return false
+    cl.last=now
+    if !parse(cl,cl.channel.incoming,payload) {
+        disconnect(cl,"Malformed server message")
+        return false
+    }
+    return true
+}
