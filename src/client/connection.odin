@@ -20,6 +20,7 @@ set :: proc(l:^Line,s:string) { l.n=copy(l.bytes[:],s) }
 // to the connection. The sender must consume each datagram before returning.
 Client :: struct {
     state:State,
+    generation:int,
     host:rawptr,
     send:Send,
     fs:^files.System,

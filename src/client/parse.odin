@@ -80,6 +80,7 @@ gamestate :: proc(cl:^Client,m:^p.Message)->bool {
     cl.feed=read(m,32)
     if m.failed do return false
     system_info(cl,true)
+    cl.generation+=1
     cl.state=.Primed
     return true
 }
