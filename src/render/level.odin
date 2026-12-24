@@ -17,6 +17,8 @@ Map_State :: struct {
 	white,fog,dlight:int,
 	indices: [FRAME_COUNT]Buffer,
 	pictures: [dynamic]int,
+	posters:[dynamic]int,
+	video:[16]Video_Cache,
 	atlas, missing: int,
 }
 
@@ -25,6 +27,7 @@ free_map :: proc(r: ^Renderer) {
 	free_pipelines(r)
 	for &b in r.level.indices do free_buffer(r.device, &b)
 	delete(r.level.pictures)
+	delete(r.level.posters)
 	r.level = {}
 }
 
@@ -97,6 +100,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}
+	append(&l.posters,..l.pictures[start:])
 	flush_uploads(r) or_return
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
 }
@@ -164,6 +168,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		if batch.picture==ms.ATLAS {id=l.atlas}
 		else if batch.picture==ms.FOG {id=l.fog}
 		else if batch.picture==ms.DLIGHT {id=l.dlight}
+		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
@@ -175,6 +180,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 game_frame :: proc(r:^Renderer,g:^ms.Game) -> (drawn:bool,kind:engine.Kind) {
 	if !g.ready || r.level.scene!=&g.scene {return false,fail(r,"Unattached game scene")}
 	sync_images(r,g.files) or_return
+	sync_video(r,g) or_return
 	if r.target.pass!=0 && len(r.level.pipelines)!=len(g.scene.modes) do create_pipeline(r) or_return
 	return frame(r,{u32(g.config.width),u32(g.config.height)},nil)
 }

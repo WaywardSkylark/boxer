@@ -119,3 +119,21 @@ view_order_and_limits :: proc(t:^testing.T) {
 	for i in 0..<cap(g.entities)+2 do _=add_entity(&g,&e)
 	testing.expect(t,g.scene.dropped==2)
 }
+
+@(test)
+scratch_images :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:=fs.System{errors=&err}
+	g:=Game{files=&files}
+	defer shutdown(&g)
+	rgba: [16]byte
+	rgba[0]=42
+	id,kind:=video_frame(&g,15,"video/test.roq",2,2,rgba[:])
+	testing.expect(t,id!=0 && kind==.None)
+	rgba[0]=1
+	testing.expect(t,g.video[15].pixels[0]==42)
+	next,_:=video_frame(&g,15,"test.roq",1,1,rgba[:4])
+	testing.expect(t,id==next && len(g.materials)==1 && g.video[15].pixels[0]==1)
+	_,bad_slot:=video_frame(&g,16,"",1,1,rgba[:4])
+	testing.expect(t,bad_slot==.Drop)
+}

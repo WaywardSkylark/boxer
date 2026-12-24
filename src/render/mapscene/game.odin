@@ -18,6 +18,7 @@ Material :: struct { name:string, lm:int, remap:api.Handle, offset:f32, group:Gr
 Polygon :: struct { shader:api.Handle, first,count:int }
 Game :: struct {
 	files:^fs.System,
+	video:[16]Video,
 	config:api.Config,
 	scene:Scene,
 	view:^Camera,
@@ -52,6 +53,7 @@ shutdown :: proc(g:^Game) {
 	for c in g.skins {md3.free_skin(&c.skin);delete(c.name);free(c)}
 	for p in g.materials {delete(p.name);free(p)}
 	delete(g.fade)
+	for &v in g.video do delete(v.pixels)
 	for names in g.missing {for name in names do delete(name);delete(names)}
 	delete(g.models);delete(g.skins);delete(g.materials)
 	delete(g.entities);delete(g.lights);delete(g.polys);delete(g.verts)
