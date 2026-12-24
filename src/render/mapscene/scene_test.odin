@@ -79,3 +79,18 @@ projection_edges :: proc(t: ^testing.T) {
 	near := c.transform * [4]f32{14,20,30,1}
 	testing.expect(t,abs(near.z)<0.0001 && near.w == 4)
 }
+
+@(test)
+empty_entity_value :: proc(t: ^testing.T) {
+	v := spawn(`{ "target" "" "classname" "info_player_intermission" "origin" "3 4 5" "angle" "90" }`)
+	testing.expect(t,v.eye == Vec{3,4,5} && v.yaw == 90)
+}
+
+@(test)
+quoted_braces :: proc(t: ^testing.T) {
+	v := spawn(`{ "}" "{" "classname" "info_player_intermission" "origin" "6 7 8" }`)
+	testing.expect(t,v.eye == Vec{6,7,8})
+	src := `"}" "{" { map art/a } }`
+	m := parse_material(&src)
+	testing.expect(t,m.picture == "art/a" && token(&src).kind == .End)
+}

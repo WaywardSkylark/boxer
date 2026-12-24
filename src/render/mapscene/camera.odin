@@ -56,7 +56,7 @@ leaf_at :: proc(w: ^world.World, eye: Vec) -> int {
 
 triple :: proc(value: string) -> (v: Vec) {
 	s := value
-	for &f in v do f,_ = strconv.parse_f32(token(&s))
+	for &f in v do f,_ = strconv.parse_f32(token(&s).text)
 	return
 }
 
@@ -68,14 +68,16 @@ spawn :: proc(entities: string) -> View {
 	for pass in 0..<2 {
 		src := entities
 		have_start := false
-		for token(&src) == "{" {
+		for token(&src).kind == .Open {
 			class, name, target: string
 			point: View
 			for {
 				key := token(&src)
-				if key == "" || key == "}" { break }
-				value := token(&src)
-				switch key {
+				if key.kind != .Word { break }
+				field := token(&src)
+				if field.kind != .Word { break }
+				value := field.text
+				switch key.text {
 				case "classname": class = value
 				case "origin": point.eye = triple(value)
 				case "angle": point.yaw,_ = strconv.parse_f32(value)

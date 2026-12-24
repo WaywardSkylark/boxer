@@ -13,7 +13,12 @@ Material :: struct {
 	two_sided, no_mip: bool,
 }
 
-token :: proc(src: ^string) -> string {
+Token :: struct {
+	kind: enum { End, Word, Open, Close },
+	text: string,
+}
+
+token :: proc(src: ^string) -> Token {
 	s := src^
 	defer src^ = s
 	for len(s) > 0 {
@@ -33,7 +38,7 @@ token :: proc(src: ^string) -> string {
 		if s[0] == '{' || s[0] == '}' {
 			part := s[:1]
 			s = s[1:]
-			return part
+			return {part == "{" ? .Open : .Close, part}
 		}
 		if s[0] == '"' {
 			s = s[1:]
@@ -41,32 +46,32 @@ token :: proc(src: ^string) -> string {
 			if i < 0 { s = ""; break }
 			part := s[:i]
 			s = s[i+1:]
-			if i == 0 { continue }
-			return part
+			return {.Word, part}
 		}
 		i := 1
 		for i < len(s) && s[i] > ' ' && s[i] != '{' && s[i] != '}' do i += 1
 		part := s[:i]
 		s = s[i:]
-		return part
+		return {.Word, part}
 	}
-	return ""
+	return {}
 }
 
 parse_material :: proc(src: ^string) -> (m: Material) {
 	depth := 1
 	for depth > 0 {
-		k := token(src)
-		if k == "" { break }
-		if k == "{" { depth += 1; continue }
-		if k == "}" { depth -= 1; continue }
+		t := token(src)
+		if t.kind == .End { break }
+		if t.kind == .Open { depth += 1; continue }
+		if t.kind == .Close { depth -= 1; continue }
+		k := t.text
 		if depth == 1 {
 			if strings.equal_fold(k,"skyparms") {
-				sky := token(src)
+				sky := token(src).text
 				if sky != "-" do m.sky = sky
 			}
 			if strings.equal_fold(k,"cull") {
-				mode := token(src)
+				mode := token(src).text
 				m.two_sided = strings.equal_fold(mode,"none") || strings.equal_fold(mode,"disable") || strings.equal_fold(mode,"twosided")
 			}
 			if strings.equal_fold(k,"nopicmip") || strings.equal_fold(k,"nomipmaps") do m.no_mip = true
@@ -75,16 +80,10 @@ parse_material :: proc(src: ^string) -> (m: Material) {
 		anim := strings.equal_fold(k,"animmap")
 		if !anim && !strings.equal_fold(k,"map") && !strings.equal_fold(k,"clampmap") { continue }
 		if anim do _ = token(src)
-		pic := token(src)
+		pic := token(src).text
 		if len(pic) > 0 && pic[0] != '$' && pic[0] != '*' do m.picture = pic
 	}
 	return
-}
-
-shader_name :: proc(s: ^world.Shader) -> string {
-	raw := string(s.name[:])
-	i := strings.index_byte(raw,0)
-	return i < 0 ? raw : raw[:i]
 }
 
 read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
@@ -99,7 +98,7 @@ read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
 		delete(wanted)
 	}
 	for &shader,i in s.w.shaders {
-		k := strings.to_lower(shader_name(&shader))
+		k := strings.to_lower(world.name(shader.name[:]))
 		if index,exists := wanted[k]; exists {
 			canonical[i] = index
 			delete(k)
@@ -121,13 +120,13 @@ read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
 		src := string(bytes[:])
 		for len(src)>0 {
 			label := token(&src)
-			if label == "" || token(&src) != "{" { break }
+			if label.kind != .Word || token(&src).kind != .Open { break }
 			mat := parse_material(&src)
-			key := strings.to_lower(label)
+			key := strings.to_lower(label.text)
 			defer delete(key)
 			i,ok := wanted[key]
 			if !ok || s.materials[i].picture != "" { continue }
-			if mat.picture == "" do mat.picture = shader_name(&s.w.shaders[i])
+			if mat.picture == "" do mat.picture = world.name(s.w.shaders[i].name[:])
 			mat.picture = strings.clone(mat.picture)
 			mat.sky = strings.clone(mat.sky)
 			s.materials[i] = mat
@@ -139,7 +138,7 @@ read_materials :: proc(s: ^Scene, files: ^fs.System) -> engine.Kind {
 			m.picture = strings.clone(m.picture)
 			m.sky = strings.clone(m.sky)
 		} else if m.picture == "" {
-			m.picture = strings.clone(shader_name(&s.w.shaders[i]))
+			m.picture = strings.clone(world.name(s.w.shaders[i].name[:]))
 		}
 	}
 	return .None

@@ -46,7 +46,7 @@ two PNGs byte for byte. Output goes to a private temporary directory,
 recorded in tools/map-viewer/build/last-output. The validation layer must
 be installed. Set HEAVY_MAP to replace ojfc-16 on other installations.
 The default second map is the largest by uncompressed BSP size in the
-test set. It requires a world loader supporting visibility over 2 MiB.
+test set.
 
 ## Comparison with renderergl1
 
