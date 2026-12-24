@@ -26,6 +26,8 @@ Token :: struct {
 
 Read :: #type proc(host: rawptr, path: string) -> (string, bool)
 Library :: struct {
+    physics: Physics,
+    physics_ready: bool,
     nav: Navigation,
     imports: Imports,
     host: rawptr,
