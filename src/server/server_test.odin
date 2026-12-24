@@ -167,3 +167,31 @@ clock_rollover :: proc(t: ^testing.T) {
     testing.expect(t,s.limits.bad_password.last == 0 && s.challenges[0].token == 0)
     testing.expect(t,string(s.console.queue[:s.console.used]) == "map \"arena\"\n")
 }
+
+@(test)
+departure_order :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2) == .None)
+    defer destroy(s)
+    for &cl,i in s.clients {
+        cl.number,cl.state = i,.Active
+        cl.history = make([]Snapshot,32)
+        cl.channel.outgoing = 1
+        queue(&cl,"pending")
+    }
+    s.event = proc(s: ^Server,event: Event,n: int) -> (result: i32,err: core.Kind) {
+        if event != .Disconnect do return 0,.None
+        drop(s,&s.clients[n],"nested") or_return
+        return 0,command(s,-1,"game callback")
+    }
+    left,peer := &s.clients[0],&s.clients[1]
+    left.name = "^2unit"
+    testing.expect(t,drop(s,left,"was kicked") == .None)
+    line := "print \"^2unit^7 was kicked\n\""
+    testing.expect(t,left.state == .Zombie && left.sequence == 3 && left.reliable[1] == line)
+    testing.expect(t,left.reliable[2] == "game callback" && left.reliable[3] == "disconnect \"was kicked\"")
+    testing.expect(t,peer.sequence == 3 && peer.reliable[1] == "pending")
+    testing.expect(t,peer.reliable[2] == line && peer.reliable[3] == "game callback")
+}

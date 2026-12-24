@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package server
 
+import "core:fmt"
 import p "../protocol"
 import "../core"
 import net "../net"
@@ -119,25 +120,29 @@ send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
     return .None
 }
 
-drop :: proc(s: ^Server,cl: ^Client,reason: string) -> core.Kind {
-    if cl.state < .Connected do return .None
-    cl.state = .Zombie
+drop :: proc(s: ^Server,cl: ^Client,reason: string,expire := false) -> core.Kind {
+    if cl.state < .Connected || cl.dropping do return .None
+    cl.dropping = true
+    defer cl.dropping = false
     cl.last_packet = s.now
     for &ch in s.challenges {
         if ch.address == cl.address && ch.token == cl.channel.challenge do ch = {}
     }
+    // Discard unacknowledged commands only on the departing channel. Keep
+    // it primed through the game callback so it sees the same ordering.
+    cl.sequence,cl.gamestate = cl.ack,-1
+    notice_buf,final_buf: [1024]byte
+    notice := fmt.bprintf(notice_buf[:],"print \"%s^7 %s\n\"",cl.name,reason)
+    // A nested VM call can overwrite the guest string holding the reason.
+    final := fmt.bprintf(final_buf[:],"disconnect \"%s\"",reason)
+    command(s,-1,notice) or_return
     _,err := invoke(s,.Disconnect,cl.number)
     if err != .None do return err
-    // Leave the channel alive during the zombie interval for retransmission.
-    cl.state = .Primed
-    if cl.sequence-cl.ack >= 64 do cl.ack = cl.sequence
-    buf: [1024]byte
-    prefix := "disconnect \""
-    n := copy(buf[:],prefix)
-    n += copy(buf[n:1020],reason)
-    buf[n] = '"'
-    queue(cl,string(buf[:n+1]))
+    queue(cl,final)
     cl.state = .Zombie
+    delete(cl.userinfo)
+    cl.userinfo,cl.name = "",""
+    if expire do return .None
     cl.next_snapshot = s.now+1000
     return send_snapshot(s,cl)
 }
@@ -179,7 +184,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
         } else if age > 1000*number(s,"sv_timeout") {
             cl.timeouts += 1
             if cl.timeouts > 5 {
-                drop(s,&cl,"timed out") or_return
+                drop(s,&cl,"timed out",true) or_return
                 release_client(&cl)
                 continue
             }
