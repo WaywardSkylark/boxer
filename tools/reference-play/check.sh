@@ -17,6 +17,7 @@ sed -n '/^void CL_FirstSnapshot(/,/^}/p' "$c/cl_cgame.c" > "$out/first.inc"
 } > "$out/client.inc"
 cc -O2 -ftrivial-auto-var-init=zero -fwrapv -fno-strict-aliasing -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -I"$out" -I"$q" -I"$c" tools/reference-play/replay.c "$q/q_shared.c" "$q/msg.c" "$q/huffman.c" -lm -o "$out/reference"
+export SDL_AUDIO_DRIVER=dummy
 build/play-test "$2" "$home" "$out/state" > "$out/odin.txt"
 "$out/reference" < "$out/state" > "$out/c.txt"
 cmp "$out/c.txt" "$out/odin.txt" || diff -u "$out/c.txt" "$out/odin.txt"

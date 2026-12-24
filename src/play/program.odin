@@ -13,6 +13,10 @@ import "../world"
 
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
+    audio:Audio,
+    movies:[16]^Movie,
+    fullscreen:int,
+    upload:proc(^Program,int,string,int,int,[]byte)->(i32,core.Kind),
     engine,local:core.Engine,
     fs,mounts:files.System,
     server:sv.Server,
@@ -101,6 +105,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",0},
         {"com_protocol","71",c.ROM},{"protocol","71",c.ROM},{"sv_running","0",c.ROM},
+        {"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
+        {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
         {"cl_running","1",c.ROM},{"com_buildScript","0",0},{"cl_paused","0",c.ROM},
     }) { c.get(con,v.name,v.val,v.bits) or_return }
     for pair in ([][2]string{{"name","UnnamedPlayer"},{"model","sarge"},{"headmodel","sarge"},
@@ -135,7 +141,14 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     p.server.host,p.server.send=p,send_server
     p.server.log=proc(host:rawptr,msg:string){ print(&(cast(^Program)host).shell,msg) }
     p.client.host,p.client.send,p.client.fs=p,send_client,&p.fs
-    sh.attach(h,s,&p.engine,&p.fs,media)
+    actual:=media
+    if actual.sound==nil {
+        open_audio(&p.audio,number(p,"s_initsound")!=0)
+        actual.sound=sound_call
+    }
+    actual.host,actual.cinematic=p,movie_call
+    sh.attach(h,s,&p.engine,&p.fs,actual)
+    for name in ([]string{"play","music","stopmusic","cinematic"}) do c.register(con,name,media_command)
     for name in ([]string{"map","devmap","map_restart","killserver","connect","disconnect",
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
     c.add(con,"execq default.cfg\nexecq q3config.cfg\nexecq autoexec.cfg\n")
@@ -148,6 +161,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
 unload :: proc(p:^Program) {
     h:=&p.modules
     sh.stop_module(h,false)
+    release_audio(&p.audio)
+    for _,i in p.movies do close_movie(p,i)
     world.destroy(&h.collision)
     h.entities=""
     core.restore(&p.engine.hunk)
@@ -184,6 +199,7 @@ leave :: proc(p:^Program)->core.Kind {
 destroy :: proc(p:^Program) {
     if p.modules.shell!=nil do leave(p)
     if p.modules.shell!=nil do sh.shutdown(&p.modules)
+    close_audio(&p.audio)
     sh.destroy(&p.shell)
     sv.destroy(&p.server)
     net.close(&p.socket)

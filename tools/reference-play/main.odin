@@ -10,7 +10,7 @@ import c "../../src/console"
 import sh "../../src/shell"
 
 stream:^os.File
-calls:int
+calls,images:int
 
 save :: proc(ptr:rawptr,n:int) {
     wrote,err:=os.write_ptr(stream,ptr,n)
@@ -38,11 +38,15 @@ resource :: proc(_:rawptr,_:string)->(i32,core.Kind){return 1,.None}
 
 run :: proc(p:^play.Program)->core.Kind {
     p.log=proc(msg:string){fmt.eprint(msg)}
+    p.upload=proc(_: ^play.Program,slot:int,_:string,w,h:int,data:[]byte)->(i32,core.Kind) {
+        assert(slot>=0 && slot<16 && w*h>0 && len(data)==4*w*h)
+        images+=1
+        return 1,.None
+    }
     p.trace=trace
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480},
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
-        observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0},
-        sound=proc(_:rawptr,b:^sh.Media_Call)->i32 {return i32(b.args[0]==(b.ui ? 31 : 34))}}
+        observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
     args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_port","0","+set","net_ip","127.0.0.1",
         "+set","g_log","","+set","com_introplayed","1","+map","q3dm1"}
     play.init(p,args,os.args[2],media) or_return
@@ -59,6 +63,7 @@ run :: proc(p:^play.Program)->core.Kind {
         play.frame(p,16) or_return
         if p.client.state!=.Active do return play.fail(p,"Lost active client")
     }
+    if p.audio.count==0 || p.audio.cursor<=0 do return play.fail(p,"No sound submitted")
     p.trace=nil
     c.add(con,"stoprecord\nset timedemo 1\ndemo loop\n")
     for _ in 0..<500 {
@@ -67,6 +72,13 @@ run :: proc(p:^play.Program)->core.Kind {
     }
     fmt.eprintln("Packets",p.packets,"media calls",calls,"demo frames",p.played,p.client.demo_status)
     if p.client.demo_status!=.End || p.played<80 || calls==0 do return play.fail(p,"Playback incomplete")
+    c.add(con,"snd_restart\ncinematic idlogo.RoQ\n")
+    for _ in 0..<500 {
+        play.frame(p,50) or_return
+        if p.fullscreen==0 do break
+    }
+    fmt.eprintln("Video uploads",images)
+    if images<2 || p.fullscreen!=0 do return play.fail(p,"Movie playback incomplete")
     c.add(con,"quit\n")
     play.frame(p,16) or_return
     assert(p.quit)

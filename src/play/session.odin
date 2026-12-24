@@ -144,6 +144,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         leave(p) or_return
         return connect(p,arg,peer)
     case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):
+        if c.same(cmd,"snd_restart") do open_audio(&p.audio,number(p,"s_initsound")!=0)
         if x.state>=.Primed {
             if !x.playback do cl.queue(x,"vdr")
             return load_game(p,true)

@@ -178,11 +178,17 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))
     set_time(p) or_return
-    sh.draw_frame(h,p.clock.time,s.realtime) or_return
+    if p.fullscreen!=0 {
+        draw_movie(p,p.fullscreen-1) or_return
+    } else {
+        sh.draw_frame(h,p.clock.time,s.realtime) or_return
+    }
     if x.state!=.Offline && x.state<.Active && h.ui.started {
         sh.invoke(&h.ui.image,9,i32(x.state==.Primed)) or_return
     }
     if p.draw!=nil do p.draw(p) or_return
+    pump(p)
+    if p.fullscreen!=0 && advance_movie(p,p.fullscreen-1)==2 do end_movie(p) or_return
     p.frames+=1
     return .None
 }
