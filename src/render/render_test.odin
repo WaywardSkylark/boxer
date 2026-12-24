@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package render
+
+import "core:image"
+import "core:image/jpeg"
+import "core:image/png"
+import "core:image/tga"
+import "core:os"
+import "core:testing"
+import engine "../core"
+import fs "../files"
+
+@(test)
+picture_order :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("", "pictures-*", context.allocator)
+	testing.expect(t, err == nil)
+	if err != nil { return }
+	defer delete(root)
+	defer os.remove_all(root)
+	errors: engine.Errors
+	files: fs.System
+	fs.init(&files, &errors, root)
+	defer fs.destroy(&files)
+	img := image.Image{width = 16, height = 16, depth = 8, channels = 3}
+	img.pixels = make([dynamic]byte, 16*16*3)
+	defer delete(img.pixels)
+	for name, i in ([3]string{"baseq3/pic.tga", "baseq3/pic.jpg", "baseq3/pic.png"}) {
+		for &b, j in img.pixels do b = j%3 == i ? 240 : 0
+		encoded: [dynamic]byte
+		defer delete(encoded)
+		switch i {
+		case 0: testing.expect(t, tga.save_to_buffer(&encoded, &img) == nil)
+		case 1: testing.expect(t, jpeg.save_to_buffer(&encoded, &img) == nil)
+		case 2: testing.expect(t, png.save_to_buffer(&encoded, &img) == nil)
+		}
+		testing.expect(t, fs.write_home(&files, name, encoded[:]) == .None)
+		if i == 1 { testing.expect(t, fs.write_home(&files, "baseq3/other.jpg", encoded[:]) == .None) }
+	}
+	testing.expect(t, fs.add_game(&files, root, "baseq3") == .None)
+	for name, i in ([3]string{"pic", "other.tga", "pic.png"}) {
+		p, ok, kind := load_picture(&files, name)
+		defer delete(p.rgba)
+		testing.expect(t, ok && kind == .None && p.width == 16 && p.height == 16 &&
+		                  len(p.rgba) == 16*16*4 && p.rgba[i] > 220 && p.rgba[3] == 255, name)
+	}
+	p, ok, kind := load_picture(&files, "absent")
+	defer delete(p.rgba)
+	testing.expect(t, !ok && kind == .None && len(p.rgba) == 64*64*4 && errors.pending == .None)
+}
+
+@(test)
+odd_mip_chain :: proc(t: ^testing.T) {
+	data: [5*3*4]byte
+	for &v, i in data do v = i%4 == 3 ? 255 : byte(i/4)
+	w, h := reduce(data[:], 5, 3)
+	testing.expect(t, w == 2 && h == 1 && data[0] == 6 && data[4] == 8)
+	w, h = reduce(data[:], w, h)
+	testing.expect(t, w == 1 && h == 1 && data[0] == 7 && data[3] == 255)
+}
+
+@(test)
+skipped_frame_and_device_loss :: proc(t: ^testing.T) {
+	e: engine.Engine
+	r := Renderer{errors = &e.errors}
+	drawn, kind := frame(&r, {}, nil)
+	testing.expect(t, !drawn && kind == .None && r.next == 0)
+	testing.expect(t, check(&r, .ERROR_DEVICE_LOST, "test") == .Drop && r.lost)
+	shutdown(&r)
+	shutdown(&r)
+	testing.expect(t, engine.finish_frame(&e, 1000) == .Drop && e.errors.pending == .None)
+}

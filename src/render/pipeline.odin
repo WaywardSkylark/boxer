@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package render
+
+import vk "vendor:vulkan"
+import engine "../core"
+
+create_bindings :: proc(r: ^Renderer) -> engine.Kind {
+	binding := vk.DescriptorSetLayoutBinding{descriptorType = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1, stageFlags = {.FRAGMENT}}
+	set := vk.DescriptorSetLayoutCreateInfo{sType = .DESCRIPTOR_SET_LAYOUT_CREATE_INFO, bindingCount = 1, pBindings = &binding}
+	check(r, vk.CreateDescriptorSetLayout(r.device, &set, nil, &r.set_layout), "CreateDescriptorSetLayout") or_return
+	push := vk.PushConstantRange{stageFlags = {.VERTEX}, size = 64}
+	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 1,
+		pSetLayouts = &r.set_layout, pushConstantRangeCount = 1, pPushConstantRanges = &push}
+	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
+	size := vk.DescriptorPoolSize{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1024}
+	pool := vk.DescriptorPoolCreateInfo{sType = .DESCRIPTOR_POOL_CREATE_INFO, maxSets = size.descriptorCount,
+		poolSizeCount = 1, pPoolSizes = &size}
+	check(r, vk.CreateDescriptorPool(r.device, &pool, nil, &r.descriptors), "CreateDescriptorPool") or_return
+	sampler := vk.SamplerCreateInfo{sType = .SAMPLER_CREATE_INFO, minFilter = .LINEAR, magFilter = .LINEAR,
+		mipmapMode = .LINEAR, maxLod = vk.LOD_CLAMP_NONE}
+	return check(r, vk.CreateSampler(r.device, &sampler, nil, &r.sampler), "CreateSampler")
+}
+
+create_pass :: proc(r: ^Renderer) -> engine.Kind {
+	t := &r.target
+	final := r.window != nil ? vk.ImageLayout.PRESENT_SRC_KHR : vk.ImageLayout.TRANSFER_SRC_OPTIMAL
+	desc := [2]vk.AttachmentDescription{
+		{format = t.format, samples = {._1}, loadOp = .CLEAR, storeOp = .STORE,
+		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = final},
+		{format = r.depth_format, samples = {._1}, loadOp = .CLEAR, storeOp = .DONT_CARE,
+		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = .DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
+	}
+	color := vk.AttachmentReference{0, .COLOR_ATTACHMENT_OPTIMAL}
+	depth := vk.AttachmentReference{1, .DEPTH_STENCIL_ATTACHMENT_OPTIMAL}
+	sub := vk.SubpassDescription{pipelineBindPoint = .GRAPHICS, colorAttachmentCount = 1,
+		pColorAttachments = &color, pDepthStencilAttachment = &depth}
+	stages := vk.PipelineStageFlags{.COLOR_ATTACHMENT_OUTPUT, .EARLY_FRAGMENT_TESTS, .LATE_FRAGMENT_TESTS}
+	deps := [2]vk.SubpassDependency{
+		{srcSubpass = vk.SUBPASS_EXTERNAL, dstSubpass = 0, srcStageMask = stages, dstStageMask = stages,
+		 dstAccessMask = {.COLOR_ATTACHMENT_WRITE, .DEPTH_STENCIL_ATTACHMENT_WRITE}},
+		{srcSubpass = 0, dstSubpass = vk.SUBPASS_EXTERNAL, srcStageMask = {.COLOR_ATTACHMENT_OUTPUT},
+		 srcAccessMask = {.COLOR_ATTACHMENT_WRITE}, dstStageMask = {.TRANSFER}, dstAccessMask = {.TRANSFER_READ}},
+	}
+	info := vk.RenderPassCreateInfo{sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 2, pAttachments = &desc[0],
+		subpassCount = 1, pSubpasses = &sub, dependencyCount = r.window == nil ? 2 : 1, pDependencies = &deps[0]}
+	return check(r, vk.CreateRenderPass(r.device, &info, nil, &t.pass), "CreateRenderPass")
+}
+
+shader :: proc(r: ^Renderer, bytes: []byte) -> (module: vk.ShaderModule, kind: engine.Kind) {
+	words := make([]u32, len(bytes)/4)
+	defer delete(words)
+	copy(transmute([]byte)words, bytes)
+	info := vk.ShaderModuleCreateInfo{sType = .SHADER_MODULE_CREATE_INFO, codeSize = len(bytes), pCode = &words[0]}
+	check(r, vk.CreateShaderModule(r.device, &info, nil, &module), "CreateShaderModule") or_return
+	return
+}
+
+create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
+	vert := shader(r, #load("shaders/scene.vert.spv")) or_return
+	defer vk.DestroyShaderModule(r.device, vert, nil)
+	frag := shader(r, #load("shaders/scene.frag.spv")) or_return
+	defer vk.DestroyShaderModule(r.device, frag, nil)
+	stages := [2]vk.PipelineShaderStageCreateInfo{
+		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.VERTEX}, module = vert, pName = "main"},
+		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
+	}
+	vertex := vk.PipelineVertexInputStateCreateInfo{sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO}
+	assembly := vk.PipelineInputAssemblyStateCreateInfo{sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST}
+	viewport := vk.PipelineViewportStateCreateInfo{sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1}
+	dyn := [2]vk.DynamicState{.VIEWPORT, .SCISSOR}
+	dynamic_info := vk.PipelineDynamicStateCreateInfo{sType = .PIPELINE_DYNAMIC_STATE_CREATE_INFO, dynamicStateCount = 2, pDynamicStates = &dyn[0]}
+	raster := vk.PipelineRasterizationStateCreateInfo{sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+		polygonMode = .FILL, lineWidth = 1}
+	ms := vk.PipelineMultisampleStateCreateInfo{sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = {._1}}
+	depth := vk.PipelineDepthStencilStateCreateInfo{sType = .PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+		depthTestEnable = true, depthWriteEnable = true, depthCompareOp = .LESS}
+	attachment := vk.PipelineColorBlendAttachmentState{colorWriteMask = {.R,.G,.B,.A}, blendEnable = true,
+		srcColorBlendFactor = .SRC_ALPHA, dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA,
+		srcAlphaBlendFactor = .ONE, dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA}
+	blend := vk.PipelineColorBlendStateCreateInfo{sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = &attachment}
+	info := vk.GraphicsPipelineCreateInfo{sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = &stages[0],
+		pVertexInputState = &vertex, pInputAssemblyState = &assembly, pViewportState = &viewport, pRasterizationState = &raster,
+		pMultisampleState = &ms, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
+		layout = r.layout, renderPass = r.target.pass, basePipelineIndex = -1}
+	return check(r, vk.CreateGraphicsPipelines(r.device, r.cache, 1, &info, nil, &r.target.pipeline), "CreateGraphicsPipelines")
+}
