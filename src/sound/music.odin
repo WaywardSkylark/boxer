@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
+package sound
+
+// A source borrows WAV data or delegates incremental decoding to a codec.
+// Read returns complete frames, zero at EOF and a negative count on failure.
+Source :: struct {
+    rate,width,channels:int,
+    bytes:[]byte,
+    pos:int,
+    handle:rawptr,
+    read:proc(handle:rawptr,out:[]byte)->int,
+    rewind:proc(handle:rawptr)->bool,
+}
+
+wav_source :: proc(data:[]byte)->(Source,bool) {
+    w,ok:=wave(data)
+    if !ok do return {},false
+    return Source{rate=w.rate,width=w.width,channels=w.channels,bytes=w.data},true
+}
+
+Track :: struct {
+    current,loop:Source,
+    playing:bool,
+    scratch:[15000]i16,
+}
+
+start_track :: proc(t:^Track,intro:Source,loop:=Source{}) {
+    t.current=intro
+    t.loop=loop.rate==0 ? intro : loop
+    t.playing=intro.rate>0
+}
+
+stop_track :: proc(m:^Mixer,t:^Track) {
+    t.playing=false
+    m.streams[0].end=0
+}
+
+next_block :: proc(s:^Source,out:[]byte)->int {
+    size:=s.width*s.channels
+    if s.read!=nil do return s.read(s.handle,out)
+    if s.pos<0 || s.pos>len(s.bytes) do return -1
+    n:=copy(out,s.bytes[s.pos:])
+    s.pos+=n
+    return n/size
+}
+
+// Fill only the unpainted part of stream zero. No allocation per refill.
+refill :: proc(m:^Mixer,t:^Track,now:int)->bool {
+    if !t.playing || m.music<=0 do return true
+    if m.rate<=0 || now<0 do return false
+    stream:=&m.streams[0]
+    stream.end=max(stream.end,now)
+    restarted:=false
+    for stream.end-now<RING {
+        s:=&t.current
+        if s.rate<=0 || s.rate>384000 || (s.width!=1 && s.width!=2) ||
+           (s.channels!=1 && s.channels!=2) { break }
+        size:=s.width*s.channels
+        count:=min((RING-(stream.end-now))*s.rate/m.rate,30000/size)
+        if count==0 do return true
+        buf:=(cast([^]byte)&t.scratch)[:count*size]
+        n:=next_block(s,buf)
+        if n<0 || n>count do break
+        if n==0 {
+            if restarted do break
+            restarted=true
+            t.current=t.loop
+            t.current.pos=0
+            if s.read!=nil && (s.rewind==nil || !s.rewind(s.handle)) do break
+            continue
+        }
+        restarted=false
+        if !raw(m,0,now,s.rate,s.width,s.channels,buf[:n*size],m.music) do break
+    }
+    if stream.end-now>=RING do return true
+    stop_track(m,t)
+    return false
+}

@@ -25,3 +25,26 @@ The WAV reader checks the RIFF envelope, chunk bounds, PCM format, complete
 frames, channel count and rate. These checks intentionally reject malformed
 inputs the old reader could misinterpret. Effects are mono. Stream sources
 can also be stereo.
+
+## Music and device output
+
+`sh tools/reference-sound/audio.sh` tests WAV streaming, SDL3 on its dummy
+driver and Vorbis decode and rewind on a short file of zero samples. It
+needs SDL3, ffmpeg, cc and ar. The optional src/sound/vorbis adapter uses
+Odin's own STB binding. The script builds its missing native archive locally
+and stages the binding under build/sound/stb. Use
+`-collection:stb=build/sound/stb` for this adapter after that step. The
+mixer and SDL output build without this collection.
+
+Use wav_source or vorbis.open, then start_track. These sources borrow the
+compressed or PCM file bytes. Decoding and queueing are incremental. Keep
+the underlying memory live through stop_track, then close each Vorbis handle
+once. An omitted loop reuses the intro. Stream zero is shared with cinematics.
+Stop the track before switching it to cinematic audio.
+
+The optional src/sound/output layer expects SDL audio initialization on
+the application side. Pass a sample cursor and focus state to pump. It
+queues stereo S16 frames, clears queued data on a focus transition and
+advances the mixer silently while unfocused. A dry queue increments
+underruns. Pass device removal events to lost. The next pump reopens the
+default device. Close the stream before shutting down SDL.

@@ -51,3 +51,27 @@ channels :: proc(t:^testing.T) {
     testing.expect(t,!raw(&m,0,16,22050,2,2,data[:3],1))
     testing.expect(t,!raw(&m,129,16,22050,1,1,data[:3],1))
 }
+
+@(test)
+intro_and_loop :: proc(t:^testing.T) {
+    intro:=fixture()
+    loop:=fixture()
+    loop[44]=255
+    a,ok:=wav_source(intro[:])
+    b,valid:=wav_source(loop[:])
+    testing.expect(t,ok && valid)
+    m:Mixer
+    init(&m)
+    defer stop_all(&m)
+    track:Track
+    start_track(&track,a,b)
+    m.master,m.music=1,0.5
+    testing.expect(t,refill(&m,&track,0))
+    out:[12]Frame
+    mix(&m,0,out[:])
+    testing.expect(t,out[0].x== -16384 && out[4].x==16256 && out[8]==out[4])
+    m.music=0
+    testing.expect(t,refill(&m,&track,12) && m.streams[0].end==RING)
+    stop_track(&m,&track)
+    testing.expect(t,m.streams[0].end==0 && !track.playing)
+}
