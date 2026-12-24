@@ -89,7 +89,7 @@ global_point :: proc(e:^api.Entity,p:Vec) -> Vec {
 
 // Each draw consumes indices already appended by its caller. Roll them
 // back if the fixed per-frame buffers cannot fit every pass.
-submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=false,fog:=-1) {
+submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=false,fog:=-1,inline_lights:=false) {
 	s:=&g.scene
 	p:=&m.group.program
 	for d in p.deforms[:p.deform_count] {
@@ -130,6 +130,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon})
 	}
+	if inline_lights do project_lights(s,&m.group,first,count,input.entity)
 	if extra {
 		f:=&s.fogs[fog]
 		base:=len(s.output)
@@ -167,8 +168,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 			clear(&s.scratch)
 			append(&s.scratch,..s.vertices[f.start:f.start+f.count])
 			tmp:=Material{group=s.groups[f.picture]}
-			submit(g,&obj,&tmp,&inputs,first,true,int(surf.fog))
-			project_lights(s,&tmp.group,first,len(s.indices)-first,e)
+			submit(g,&obj,&tmp,&inputs,first,true,int(surf.fog),true)
 		}
 		return
 	}
