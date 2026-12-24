@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package shell
+
+import "core:testing"
+import "../client"
+import "../core"
+import "../files"
+import "../vm"
+import "../render/api"
+
+fake :: proc(h:^Modules,ui:bool,mem:[]byte) -> ^vm.Module {
+    m:=ui ? &h.ui.image : &h.cg.image
+    m^=vm.Module{runtime=&h.runtime,user=h,mask=len(mem)-1,memory=mem}
+    return m
+}
+
+@(test)
+guest_ranges :: proc(t:^testing.T) {
+    e:core.Engine
+    h:=new(Modules)
+    defer free(h)
+    s:=new(Shell)
+    defer free(s)
+    fs:files.System
+    testing.expect(t,init(s,&e.errors)==.None)
+    defer destroy(s)
+    attach(h,s,&e,&fs,{})
+    defer shutdown(h)
+    buf:[4096]byte
+    buf[4095]='X'
+    m:=fake(h,false,buf[:])
+    for args in ([][5]i32{
+        {0,4095,0,0,0}, // unterminated
+        {41,3,0,0,0}, // entity alignment
+        {44,4000,0,0,0}, // refdef crosses end
+        {87,0,0x7fffffff,4,0x7fffffff},
+        {42,0,-1,4,0},
+        {28,4092,0,0,0},
+        {4,4000,0,0,0},
+        {8,0,4000,-1,0},
+        {100,4092,0,5,0},
+        {101,16,0,1,0},
+        {11,4,-1,3,0},
+        {62_000,0,0,0,0},
+    }) {
+        a:[16]i32
+        for v,i in args do a[i]=v
+        trap(m,a)
+        testing.expect(t,e.errors.pending==.Drop)
+        e.errors={}
+    }
+    ui:=fake(h,true,buf[:])
+    a:[16]i32
+    a[0],a[1],a[2]=42,4095,2
+    trap(ui,a)
+    testing.expect(t,e.errors.pending==.Drop)
+    e.errors={}
+}
+
+@(test)
+guest_state :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Shell)
+    defer free(s)
+    h:=new(Modules)
+    defer free(h)
+    cl:=new(client.Client)
+    defer free(cl)
+    s.connection=cl
+    testing.expect(t,init(s,&e.errors)==.None)
+    defer destroy(s)
+    attach(h,s,&e,nil,{})
+    defer shutdown(h)
+    data:=make([]byte,65536)
+    defer delete(data)
+    m:=fake(h,false,data)
+    cl.config[5]="example"
+    cl.latest=&cl.snapshots[7]
+    cl.latest^={seq=7,valid=true,time=50,command=4,count=1}
+    cl.latest.entities[0].number=12
+    a:[16]i32
+    a[0],a[1]=50,16
+    trap(m,a)
+    state:=typed(data[16:],Game_State)
+    testing.expect(t,state.offsets[5]==1 && state.count==9 && string(state.data[1:8])=="example")
+    a[0],a[1],a[2]=52,7,16
+    testing.expect(t,trap(m,a)==1)
+    snap:=typed(data[16:],Snapshot)
+    testing.expect(t,snap.time==50 && snap.sequence==4 && snap.entities[0].number==12)
+    cl.parsed=8192
+    testing.expect(t,trap(m,a)==0)
+    a[0],a[1],a[2]=56,3,transmute(i32)f32(0.5)
+    trap(m,a)
+    testing.expect(t,s.zoom==0.5 && s.weapon==3)
+    h.media.render.register_model=proc(_:rawptr,name:string)->(api.Handle,core.Kind) {
+        return name=="asset" ? 9 : 0,.None
+    }
+    copy(data[16:],"asset\x00")
+    a[0],a[1]=37,16
+    testing.expect(t,trap(m,a)==9)
+    ui:=fake(h,true,data)
+    copy(data[32:],"127.0.0.1\x00")
+    a[0],a[1],a[2],a[3]=73,3,16,32
+    testing.expect(t,trap(ui,a)==1 && trap(ui,a)==0)
+    a[0]=65
+    testing.expect(t,trap(ui,a)==1)
+    a[0],a[2],a[3]=68,0,0
+    trap(ui,a)
+    a[0]=84
+    testing.expect(t,trap(ui,a)==0 && e.errors.pending==.None)
+}
