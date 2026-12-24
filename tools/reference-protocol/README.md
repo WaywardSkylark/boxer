@@ -36,3 +36,13 @@ Adaptive compression and decompression take disjoint slices starting just
 after the cleartext header. Compression fails if the reference encoder would
 clip a prefix. Decompression rejects incomplete streams and oversized output
 instead of returning partial data.
+
+## Where it is stricter than C
+
+No packet that ioquake3 sends is affected:
+
+- A fragment must fill its packet exactly, the first one must have full length, and a packet from
+  1300 bytes of payload must be a fragment. C also takes others.
+- An early fragment of a later message does not throw away the one being put together.
+- A string that is too long for its buffer fails. C cuts it and goes on in the middle of it.
+- Compressed data that ends early or is too long fails. C gives back the part it could read.

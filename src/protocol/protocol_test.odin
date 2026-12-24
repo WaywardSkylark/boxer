@@ -33,6 +33,14 @@ message_bounds :: proc(t: ^testing.T) {
     m = Message{data=buf[:1]}
     testing.expect(t, write_bits(&m, 0, 7))
     testing.expect(t, !write_bits(&m, 0, 1))
+    // Reading has no such limit: the last bit can be read, the one after it can't.
+    m = Message{data=buf[:1]}
+    _, ok = read_bits(&m, 7)
+    testing.expect(t, ok)
+    _, ok = read_bits(&m, 1)
+    testing.expect(t, ok)
+    _, ok = read_bits(&m, 1)
+    testing.expect(t, !ok)
 }
 
 @(test)

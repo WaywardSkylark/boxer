@@ -88,5 +88,5 @@ destroy remaining storage and exit.
 
 With Odin dev-2026-12, run `./build.sh && ./build/iodinquake3` from the
 project root. The demo unwinds a syscall drop, loads another level and
-exits after a successful frame. `./build.sh test` runs only the core
+exits after a successful frame. `./build.sh test` runs only the package
 tests with allocator tracking. A leak or bad free fails the run.

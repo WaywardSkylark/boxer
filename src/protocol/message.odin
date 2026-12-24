@@ -30,7 +30,7 @@ put :: proc(m: ^Message, v: u32, n: int) {
 
 @(private)
 take :: proc(m: ^Message, n: int) -> u32 {
-    if m.failed || m.bit < 0 || m.bit > len(m.data)*8 - n - int(!m.oob) {
+    if m.failed || m.bit < 0 || m.bit > len(m.data)*8 - n {
         m.failed = true
         return 0
     }
