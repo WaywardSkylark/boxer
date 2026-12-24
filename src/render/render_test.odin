@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package render
 
+import "core:mem"
 import "core:image"
 import "core:image/jpeg"
 import "core:image/png"
@@ -68,4 +69,15 @@ skipped_frame_and_device_loss :: proc(t: ^testing.T) {
 	shutdown(&r)
 	shutdown(&r)
 	testing.expect(t, engine.finish_frame(&e, 1000) == .Drop && e.errors.pending == .None)
+}
+
+@(test)
+complete_shader_modules :: proc(t: ^testing.T) {
+	modules := [2][]byte{#load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv")}
+	for bytes in modules {
+		words := shader_words(bytes)
+		defer delete(words)
+		testing.expect(t, len(words)*4 == len(bytes) && words[0] == 0x07230203)
+		testing.expect(t, string(mem.slice_to_bytes(words)) == string(bytes))
+	}
 }

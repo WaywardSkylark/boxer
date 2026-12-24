@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package render
 
+import "core:mem"
 import vk "vendor:vulkan"
 import engine "../core"
 
@@ -46,10 +47,19 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 	return check(r, vk.CreateRenderPass(r.device, &info, nil, &t.pass), "CreateRenderPass")
 }
 
-shader :: proc(r: ^Renderer, bytes: []byte) -> (module: vk.ShaderModule, kind: engine.Kind) {
+// Vulkan requires an aligned word pointer and a byte count. Transmuting
+// the slice directly would preserve its element count and truncate the copy.
+shader_words :: proc(bytes: []byte) -> []u32 {
+	if len(bytes) < 20 || len(bytes)%4 != 0 { return nil }
 	words := make([]u32, len(bytes)/4)
+	copy(mem.slice_to_bytes(words), bytes)
+	return words
+}
+
+shader :: proc(r: ^Renderer, bytes: []byte) -> (module: vk.ShaderModule, kind: engine.Kind) {
+	words := shader_words(bytes)
+	if len(words) == 0 { return 0, fail(r, "Invalid SPIR-V size") }
 	defer delete(words)
-	copy(transmute([]byte)words, bytes)
 	info := vk.ShaderModuleCreateInfo{sType = .SHADER_MODULE_CREATE_INFO, codeSize = len(bytes), pCode = &words[0]}
 	check(r, vk.CreateShaderModule(r.device, &info, nil, &module), "CreateShaderModule") or_return
 	return
