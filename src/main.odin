@@ -99,9 +99,10 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
     terminal: Terminal
     start := time.tick_now()
     previous := 0
+    stdin_active := true
     for !s.quit && sync.atomic_load(&sv.interrupted) == 0 {
         now := int(time.tick_since(start)/time.Millisecond)
-        more := input(&terminal,&s.console)
+        if stdin_active do stdin_active = input(&terminal,&s.console)
         err := sv.step(s,&socket,min(5000,now-previous))
         previous = now
         if err != .None || e.errors.pending != .None {
@@ -109,7 +110,7 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
             if core.finish_frame(e,now) == .Fatal do return .Fatal
             fmt.eprintln("Server dropped:",string(e.errors.message[:e.errors.length]))
         }
-        if !more || s.quit do break
+        if s.quit do break
         time.sleep(10*time.Millisecond)
     }
     fmt.println("Shutting down")

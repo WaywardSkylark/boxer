@@ -5,24 +5,38 @@ import "core:sync"
 import w "core:sys/windows"
 import "core:fmt"
 
-interrupted: i32
+interrupted,shutdown_complete: i32
+console_eof: bool
 
 install_signal :: proc() {
     w.SetConsoleCtrlHandler(interrupt,true)
 }
 restore_signal :: proc() {
+    sync.atomic_store(&shutdown_complete,1)
     w.SetConsoleCtrlHandler(interrupt,false)
 }
 
 interrupt :: proc "system" (event: w.DWORD) -> w.BOOL {
-    if event > 1 do return false
-    sync.atomic_store(&interrupted,1)
+    switch event {
+    case w.CTRL_C_EVENT,w.CTRL_BREAK_EVENT:
+        sync.atomic_store(&interrupted,1)
+    case w.CTRL_CLOSE_EVENT,w.CTRL_LOGOFF_EVENT,w.CTRL_SHUTDOWN_EVENT:
+        // Returning from these handlers lets Windows terminate the process.
+        // Give the main thread time to notify clients and stop the VM.
+        sync.atomic_store(&interrupted,1)
+        for _ in 0..<450 {
+            if sync.atomic_load(&shutdown_complete) != 0 do break
+            w.Sleep(10)
+        }
+    case: return false
+    }
     return true
 }
 
 // Console readiness includes mouse and focus events. Read records, never
 // a cooked line, which could wait indefinitely for a carriage return.
 read_input :: proc(dst: []byte) -> int {
+    if console_eof do return -1
     h := w.GetStdHandle(w.STD_INPUT_HANDLE)
     n: w.DWORD
     if w.GetConsoleMode(h,&n) {
@@ -35,7 +49,7 @@ read_input :: proc(dst: []byte) -> int {
             if ev.EventType != .KEY_EVENT || !ev.Event.KeyEvent.bKeyDown do continue
             ch := ev.Event.KeyEvent.uChar.UnicodeChar
             if ch == 0 do continue
-            if ch == 26 || ch == 4 { sync.atomic_store(&interrupted,1); break }
+            if ch == 26 || ch == 4 { console_eof = true; break }
             if ch == 13 { fmt.println(); ch = 10 }
             else if ch == 8 { fmt.print("\b \b") }
             else if ch >= 32 && ch < 127 { fmt.printf("%c",ch) }

@@ -15,10 +15,6 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
         return subprocess.Popen(cmd + list(tail), stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    with start() as p:
-        out = p.communicate(b"echo last", timeout=15)[0]
-        assert p.returncode == 0 and b"last" in out and b"Shutting down" in out, out
-
     broken = Path(root, "baseq3", "maps", "broken.bsp")
     broken.parent.mkdir(parents=True)
     broken.write_bytes(b"bad")
@@ -43,16 +39,21 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
         assert p.returncode != 0 and b"Cannot bind" in out, out
 
     if os.name == "posix":
-        with start() as p:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            p = start()
             try:
                 assert b"Listening" in p.stdout.readline()
-                time.sleep(0.3)
-                p.send_signal(signal.SIGINT)
+                p.stdin.write(b"echo last")
+                p.stdin.close()
+                assert b"last" in p.stdout.readline()
+                p.send_signal(sig)
                 p.wait(timeout=10)
                 assert p.returncode == 0 and b"Shutting down" in p.stdout.read()
             finally:
                 if p.poll() is None:
                     p.kill()
+                p.wait()
+                p.stdout.close()
 print("program\tterminal\tok")
 
 # Optional installed-map test. Use a real socket and keep stdin partially
@@ -87,3 +88,28 @@ if len(sys.argv) == 2:
             if p.poll() is None:
                 p.kill()
     print("program\tudp\tok")
+
+    if os.name == "posix":
+        with start() as p, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+            try:
+                client.bind(("127.0.0.1", 0))
+                client.settimeout(15)
+                endpoint = ("127.0.0.1", int(p.stdout.readline().rsplit(b":", 1)[1]))
+                # The final unterminated command only executes once EOF is seen.
+                p.stdin.write(b"echo input-ended")
+                p.stdin.close()
+                for line in p.stdout:
+                    if b"input-ended" in line:
+                        break
+                else:
+                    raise AssertionError("server exited at EOF")
+                client.sendto(b"\xff" * 4 + b"getinfo after-eof", endpoint)
+                data, source = client.recvfrom(16384)
+                assert source == endpoint and b"after-eof" in data and b"q3dm17" in data
+                p.send_signal(signal.SIGINT)
+                p.wait(timeout=15)
+                assert p.returncode == 0 and b"Shutting down" in p.stdout.read()
+            finally:
+                if p.poll() is None:
+                    p.kill()
+        print("program\teof-udp\tok")

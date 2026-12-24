@@ -42,9 +42,14 @@ control :: proc(con: ^c.Console,args: []string) -> core.Kind {
     return spawn(s,args[1],c.same(args[0],"devmap"))
 }
 
+CLOCK_LIMIT :: 0x70000000
+
 next_frame :: proc(s: ^Server,msec: int) {
     s.frame_number += 1
+    // Bound the ID and VM clock independently of game ticks. Idle time
+    // and a slow timescale can otherwise carry it past signed milliseconds.
     s.clock += i32(clamp(msec,0,5000))
+    if s.game == nil && s.clock > CLOCK_LIMIT do s.clock = 0
 }
 
 next_id :: proc(s: ^Server) -> i32 {
@@ -159,8 +164,20 @@ shutdown :: proc(s: ^Server) -> core.Kind {
     clear_level(s)
     release_map(s)
     if s.program != nil { free(s.program); s.program = nil }
+    s.now,s.clock,s.serial = 0,0,0
+    s.frame_number,s.last_reset,s.flags = 0,0,0
+    s.challenges,s.limits = {},{}
     c.change(&s.console,c.find(&s.console,"sv_running"),"0",true)
     return err
+}
+
+roll_clock :: proc(s: ^Server) -> core.Kind {
+    buf: [96]byte
+    cmd := fmt.bprintf(buf[:],"map \"%s\"",value(s,"mapname"))
+    c.say(&s.console,"Restarting server due to time wrapping\n")
+    shutdown(s) or_return
+    if !c.insert(&s.console,cmd) do return bad(s,"Cannot queue map after clock reset")
+    return .None
 }
 
 step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {

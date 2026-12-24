@@ -171,21 +171,24 @@ run :: proc(e: ^core.Engine,root: string,real: bool) -> core.Kind {
             entities=`{ "classname" "worldspawn" } { "classname" "info_player_deathmatch" "origin" "0 0 64" }`}
         s.start_game(srv,g,world,1234) or_return
     }
-    cl.address,_ = net.parse("127.0.0.1:29121")
-    buf: [1400]byte
-    s.packet(srv,cl.address,net.packet(buf[:],"getchallenge 42 Quake3Arena")) or_return
-    assert(cl.challenge != 0)
-    text: [1024]byte
-    info := fmt.bprintf(text[:],`"\protocol\71\challenge\%d\qport\27\name\unit\rate\90000\snaps\20\model\default\color1\1\color2\2\handicap\100\cl_predictItems\1\cg_predictItems\1\cl_anonymous\0\sex\male\team_model\default\team_headmodel\default\headmodel\default\cl_guid\00000000000000000000000000000000"`,cl.challenge)
-    tree: p.Adaptive
-    net.packet(buf[:],"connect ")
-    tail,ok := p.compress(&tree,transmute([]byte)info,buf[12:])
-    assert(ok)
-    s.packet(srv,cl.address,buf[:12+len(tail)]) or_return
-    assert(cl.connected)
-    cl.channel = p.Channel{client=true,qport=27,outgoing=1,challenge=cl.challenge,storage=cl.assembly[:]}
-    join(srv,cl) or_return
-    if real do return exercise_map(srv,cl)
+    connect(srv,cl) or_return
+    if real {
+        ticks(srv,cl,3) or_return
+        srv.now = s.CLOCK_LIMIT-1
+        srv.clients[0].next_snapshot = srv.now+50
+        srv.clients[0].last_packet = srv.now
+        srv.limits.outbound.burst = 10
+        srv.limits.outbound.last = srv.now
+        s.step(srv,nil,50) or_return
+        assert(srv.game == nil && srv.now == 0 && srv.clock == 0 && srv.serial == 0)
+        assert(srv.clients[0].state == .Free && srv.clients[0].last_packet == 0 && srv.clients[0].next_snapshot == 0)
+        assert(srv.limits.outbound.burst == 0 && srv.challenges[0].token == 0)
+        s.step(srv,nil,10) or_return
+        assert(srv.game != nil && srv.level.id == 10 && srv.program.seed == 10)
+        cl^ = {}
+        connect(srv,cl) or_return
+        return exercise_map(srv,cl)
+    }
     start := srv.level.time
     for i in 0..<12000 {
         s.frame(srv,50) or_return
@@ -297,5 +300,23 @@ exercise_map :: proc(srv: ^s.Server,cl: ^Client) -> core.Kind {
     s.frame(srv,2100) or_return
     assert(srv.clients[0].state == .Free)
     fmt.printf("maps\t%d\t%d %d\n",cl.states,cl.restarts,cl.snapshots)
+    return .None
+}
+
+connect :: proc(srv: ^s.Server,cl: ^Client) -> core.Kind {
+    cl.address,_ = net.parse("127.0.0.1:29121")
+    buf: [1400]byte
+    s.packet(srv,cl.address,net.packet(buf[:],"getchallenge 42 Quake3Arena")) or_return
+    assert(cl.challenge != 0)
+    text: [1024]byte
+    info := fmt.bprintf(text[:],`"\protocol\71\challenge\%d\qport\27\name\unit\rate\90000\snaps\20\model\default\color1\1\color2\2\handicap\100\cl_predictItems\1\cg_predictItems\1\cl_anonymous\0\sex\male\team_model\default\team_headmodel\default\headmodel\default\cl_guid\00000000000000000000000000000000"`,cl.challenge)
+    tree: p.Adaptive
+    net.packet(buf[:],"connect ")
+    tail,ok := p.compress(&tree,transmute([]byte)info,buf[12:])
+    assert(ok)
+    s.packet(srv,cl.address,buf[:12+len(tail)]) or_return
+    assert(cl.connected)
+    cl.channel = p.Channel{client=true,qport=27,outgoing=1,challenge=cl.challenge,storage=cl.assembly[:]}
+    join(srv,cl) or_return
     return .None
 }

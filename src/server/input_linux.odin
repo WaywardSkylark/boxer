@@ -7,12 +7,14 @@ import "core:c/libc"
 
 interrupted: i32
 
-old_signal: proc "c" (libc.int)
+old_signal,old_term: proc "c" (libc.int)
 install_signal :: proc() {
+    old_term = libc.signal(libc.SIGTERM,interrupt)
     old_signal = libc.signal(libc.SIGINT,interrupt)
 }
 restore_signal :: proc() {
     libc.signal(libc.SIGINT,old_signal)
+    libc.signal(libc.SIGTERM,old_term)
 }
 
 interrupt :: proc "c" (event: libc.int) {

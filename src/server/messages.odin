@@ -150,7 +150,8 @@ frame :: proc(s: ^Server,msec: int) -> core.Kind {
 
 advance :: proc(s: ^Server,msec: int) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
-    if msec < 0 || msec > 0x70000000-s.now do return core.raise_error(&s.engine.errors,.Drop,"server clock overflow")
+    if msec < 0 do return bad(s,"negative server frame time")
+    if msec > CLOCK_LIMIT-s.now || s.clock > CLOCK_LIMIT || s.serial > CLOCK_LIMIT do return roll_clock(s)
     fps := number(s,"sv_fps")
     if fps < 1 do fps = 10
     scale := c_scale(s)
@@ -164,6 +165,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
     sync_info(s) or_return
     for s.level.residual >= tick {
         s.level.residual -= tick
+        if tick > CLOCK_LIMIT-s.now do return roll_clock(s)
         s.now += tick
         s.level.time += i32(tick)
         _,err := invoke(s,.Frame,int(s.level.time))

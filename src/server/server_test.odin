@@ -144,3 +144,26 @@ map_commands :: proc(t: ^testing.T) {
     release_client(cl)
     testing.expect(t,c.execute_line(con,"killserver") == .None && s.program == nil)
 }
+
+@(test)
+clock_rollover :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1) == .None)
+    defer destroy(s)
+    testing.expect(t,dedicated(s) == .None)
+    s.clock = CLOCK_LIMIT-1
+    testing.expect(t,step(s,nil,20) == .None && s.clock == 0 && s.console.used == 0)
+    testing.expect(t,begin_level(s,"arena",10,25) == .None)
+    s.clock,s.serial = CLOCK_LIMIT-1,CLOCK_LIMIT-1
+    s.now = 500
+    s.limits.bad_password.last = 500
+    s.challenges[0].token = 42
+    // The wall clock can reach the limit before simulation time.
+    s.clock += 50
+    testing.expect(t,advance(s,50) == .None)
+    testing.expect(t,s.now == 0 && s.serial == 0 && s.clock == 0)
+    testing.expect(t,s.limits.bad_password.last == 0 && s.challenges[0].token == 0)
+    testing.expect(t,string(s.console.queue[:s.console.used]) == "map \"arena\"\n")
+}
