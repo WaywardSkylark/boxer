@@ -216,12 +216,9 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 		w.clusters=max(w.clusters,int(l.cluster)+1)
 		w.areas=max(w.areas,int(l.area)+1)
 	}
-	seen:=make([]u8,len(w.nodes))
+	seen:=make([]bool,len(w.nodes))
 	defer delete(seen)
 	if !tree(&w,seen,0,0) { return engine.raise_error(errors,.Drop,"BSP node tree") }
-	for state,i in seen {
-		if state==0 && !tree(&w,seen,i32(i),0) { return engine.raise_error(errors,.Drop,"BSP unused node tree") }
-	}
 	// Some flares have a zero fog field even when no fog table exists.
 	// Keep the checksum bytes intact and expose only usable indices.
 	if len(w.fogs)==0 {
@@ -258,12 +255,10 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	return .None
 }
 
-tree :: proc(w: ^World, seen: []u8, n: i32, depth: int) -> bool {
+tree :: proc(w: ^World, seen: []bool, n: i32, depth: int) -> bool {
 	if n<0 { return -1-int(n)<len(w.leaves) }
-	if !valid(n,len(w.nodes)) || seen[n]==1 || depth>=256 { return false }
-	if seen[n]==2 do return true
-	seen[n]=1
-	defer seen[n]=2
+	if !valid(n,len(w.nodes)) || seen[n] || depth>=256 { return false }
+	seen[n]=true
 	node:=w.nodes[n]
 	return valid(node.plane,len(w.planes)-6) && tree(w,seen,node.children[0],depth+1) && tree(w,seen,node.children[1],depth+1)
 }

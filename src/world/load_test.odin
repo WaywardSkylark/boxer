@@ -192,5 +192,8 @@ unused_nodes :: proc(t:^testing.T) {
 	e:engine.Errors
 	testing.expect(t,load(&w,data,&e)==.None)
 	nodes[1].children[0]=1
+	testing.expect(t,load(&w,data,&e)==.None)
+	nodes[1]=nodes[0]
+	nodes[0].children={1,1}
 	testing.expect(t,load(&w,data,&e)==.Drop)
 }
