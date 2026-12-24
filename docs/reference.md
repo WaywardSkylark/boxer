@@ -75,3 +75,10 @@ cd recheck
 
 Repeat Fetch, Compile and Headless smoke check there. To fetch directly
 from upstream instead, unset `IOQ3_SOURCE` before Fetch.
+
+The clean repeat passed on Linux x86-64. It fetched the pinned commit
+from the original local checkout and built all three targets again.
+Both builds used a two-job limit and each emitted four warnings in
+`code/botlib/l_memory.c` at lines 373 and 415. Both server checks
+loaded q3dm1 and exited normally. Both source checkouts stayed clean.
+The public fetch URL, interactive client and Windows build were not tested.
