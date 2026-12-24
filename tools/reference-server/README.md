@@ -159,3 +159,104 @@ python3 tools/reference-server/timed.py "$Q3_ROOT" 90
 Connect to 127.0.0.1:27960 or select another port with `--port N`. The script
 starts q3dm17 with sv_pure enabled, sends status every three seconds from map
 startup and ends with quit.
+
+## Server play test
+
+Run on Linux from the repository root. Set Q3_ROOT to the installation
+directory and RELEASE to the reference directory containing ioq3ded and
+ioquake3. These runs use temporary homes and pure mode. Every local UDP
+socket binds to 127.0.0.1. Build both programs before starting a test.
+
+```sh
+mkdir -p build
+odin build src -thread-count:2 -o:speed -out:build/iodinquake3
+odin build tools/reference-server/players -thread-count:2 -out:build/players
+play() { python3 tools/reference-server/play.py "$Q3_ROOT" "$@"; }
+play duel
+play controls
+play tdm
+play ctf
+play stock --client "$RELEASE/ioquake3"
+play bench
+```
+
+Each invocation creates one dedicated process. Append `--ref "$RELEASE/ioq3ded"`
+to substitute the reference server, `--bad` to enable the packet relay, or
+`-v` to show received commands and connection transitions. The stock check
+starts one offscreen client with software rendering alongside one scripted
+peer. It checks chat delivery and the disconnect log. The other checks use
+src/client with a separate UDP socket, sequence space, command history and
+snapshot history for each player.
+
+* **duel** checks both players' movement, machine-gun hits, ammunition,
+  deaths, a 2–1 result, the fraglimit exit in games.log, intermission in
+  both snapshots and entry to q3dm17 without reconnecting.
+* **controls** checks the warmup countdown and automatic restart, an explicit
+  restart, two vote results, full-server refusal, a voluntary departure and
+  rejoin, a silent player's timeout and a name-based kick.
+* **tdm** checks balanced automatic assignment and a team frag.
+* **ctf** reads the two flag origins from the installed BSP. It checks the flag
+  state on both clients, the capture award and the resulting team score.
+
+These are short rules tests. The servers run devmap so setviewpos can stage
+close-range firing and flag touches. The aim calculation follows the other
+player's last decoded position. Weapon input, damage, respawn, flag touches
+and scoring go through the normal game VM. The CTF test does not navigate
+between bases. Chat flood protection and the reconnect delay are disabled
+for the scripted bursts.
+
+The relay uses seed 7143, delays packets by 12–33 ms, adds 97 ms to every
+eleventh packet, drops every nineteenth and duplicates every thirteenth.
+Connectionless packets get the base delay only. Each direction must observe
+actual drops, duplicates and out-of-order deliveries. In each impaired
+two-player scenario the script also checks six numbered chats at both ends,
+each delivered exactly once, and acknowledgment of the client commands.
+Packet counts vary with scheduling. The checks compare match outcomes,
+not identical packet timings or random spawn choices.
+
+### Comparison criteria
+
+Compare the tab-separated play lines from the same scenario on the two
+executables. The four gameplay results match both directly and through the
+relay. A 2–1 duel, warmup and voting sequence, 1–0 team frag and 1–0 flag
+capture are checked as outcomes. Two differences in the control transcript
+are expected with the current server.
+
+* The refusal in connect.odin ends with a period. SV_DirectConnect in
+  sv_client.c sends the same text without the period.
+* SV_DropClient broadcasts a print command before removing the client. The
+  Odin drop path notifies the departing player directly and omits the
+  broadcast. It immediately transmits a final snapshot, so the silent
+  player can receive the timeout reason. The C timeout path frees the slot
+  before its next scheduled snapshot. The test checks the server's
+  ClientDisconnect log for all three departures.
+
+Server IDs use different clock origins. The Odin frame clock starts after
+binding, while the C common frame clock includes startup. The script checks
+advancement across a restart. Initial IDs, slots assigned in arrival order,
+shot counts, packet counts and the order of independent player messages can
+vary with real time, spawn selection, weapon spread and delivery order.
+
+### Timing
+
+Use `play bench` followed by `play bench --ref "$RELEASE/ioq3ded"` on the
+same idle system. Both use q3dm1 at 20 Hz with eight pure connections
+sending movement commands. Allow two seconds to settle, then measure 15
+seconds. Divide scheduled main-thread CPU nanoseconds from Linux
+/proc/PID/schedstat by the frame count from the first player's snapshot
+time advance. This includes packet work and game execution, excludes sleep
+and the separate player process, and is an average over the run. The wall
+interval includes sleep. All eight clients must continue advancing and
+acknowledging commands. Use the reference defaults (vm_game 2) and an
+optimized Odin build. The comparison does not isolate interpreter cost or
+measure worst-case frame latency.
+
+One paired run with the settings above gave the following measurements.
+
+| Server | Frames | Mean CPU ms/frame | Mean wall ms/frame |
+| --- | ---: | ---: | ---: |
+| Odin | 301 | 3.5245 | 49.840 |
+| ioq3ded | 300 | 1.8365 | 50.012 |
+
+Both kept the target cadence. The CPU ratio was 1.92 in this sample.
+The offscreen client also joined, chatted and disconnected on both servers.
