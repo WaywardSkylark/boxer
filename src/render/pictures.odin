@@ -38,11 +38,15 @@ decode :: proc(bytes: []byte, ext: string) -> (Pixels, bool) {
 	case "png": loader = png.load_from_bytes
 	case: return {}, false
 	}
+	header, header_err := loader(bytes, {.do_not_decompress_image}, context.allocator)
+	if header_err != nil || header == nil { return {}, false }
+	w, h := header.width, header.height
+	image.destroy(header)
+	if w < 1 || h < 1 || w > 8192 || h > 8192 || w*h > 4096*4096 { return {}, false }
 	img, err := loader(bytes, {.alpha_add_if_missing}, context.allocator)
 	if err != nil || img == nil { return {}, false }
 	defer image.destroy(img)
-	w, h := img.width, img.height
-	if w < 1 || h < 1 || w > 8192 || h > 8192 || img.channels != 4 { return {}, false }
+	if w != img.width || h != img.height || img.channels != 4 { return {}, false }
 	n := w*h*4
 	if img.depth == 8 && len(img.pixels) == n {
 		dst := make([]byte, n)
@@ -112,7 +116,7 @@ reduce :: proc(bytes: []byte, w, h: int) -> (int, int) {
 	return nw, nh
 }
 
-add_picture :: proc(r: ^Renderer, p: Pixels) -> (id: int, kind: engine.Kind) {
+add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true) -> (id: int, kind: engine.Kind) {
 	w, h := p.width, p.height
 	if w <= 0 || h <= 0 || w > 8192 || h > 8192 || len(p.rgba) != w*h*4 ||
 	   u32(max(w,h)) > r.properties.limits.maxImageDimension2D {
@@ -122,6 +126,7 @@ add_picture :: proc(r: ^Renderer, p: Pixels) -> (id: int, kind: engine.Kind) {
 	append(&r.pictures, Texture{})
 	t := &r.pictures[id]
 	for n := max(w,h); n > 0; n /= 2 do t.levels += 1
+	if !mipmaps do t.levels = 1
 	make_image(r, &r.images, &t.image, {u32(w), u32(h)}, .R8G8B8A8_UNORM,
 	           {.SAMPLED, .TRANSFER_DST}, {.COLOR}, t.levels) or_return
 	scratch := make([]byte, len(p.rgba))
@@ -131,9 +136,11 @@ add_picture :: proc(r: ^Renderer, p: Pixels) -> (id: int, kind: engine.Kind) {
 		upload_level(r, t.image.handle, level, w, h, scratch) or_return
 		if level+1 < t.levels { w, h = reduce(scratch, w, h) }
 	}
-	info := vk.DescriptorSetAllocateInfo{sType = .DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = r.descriptors,
+	if r.sets_left == 0 { grow_pool(r) or_return }
+	info := vk.DescriptorSetAllocateInfo{sType = .DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = r.pools[len(r.pools)-1],
 		descriptorSetCount = 1, pSetLayouts = &r.set_layout}
 	check(r, vk.AllocateDescriptorSets(r.device, &info, &t.set), "AllocateDescriptorSets") or_return
+	r.sets_left -= 1
 	image_info := vk.DescriptorImageInfo{sampler = r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
 	write := vk.WriteDescriptorSet{sType = .WRITE_DESCRIPTOR_SET, dstSet = t.set, descriptorCount = 1,
 		descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &image_info}

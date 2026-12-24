@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package mapscene
+
+import "core:testing"
+import world "../../world"
+
+@(test)
+curve_and_lod :: proc(t: ^testing.T) {
+	g := new(Grid)
+	defer free(g)
+	for i in 0..<3 {
+		for j in 0..<3 {
+			g[i][j].pos = {f32(j*64),f32(i*64),j == 1 ? 64 : 0}
+		}
+	}
+	p := Patch{width=3,height=3}
+	subdivide(g,&p)
+	testing.expect(t,p.width > 3 && p.height == 2)
+	testing.expect(t,g[0][p.width/2].pos.z == 32)
+	out: [dynamic]u32
+	defer delete(out)
+	patch_indices(&p,0,{}, {1,0,0},&out)
+	testing.expect(t,len(out) == (p.width-1)*6)
+	clear(&out)
+	patch_indices(&p,0,{-100000,0,0},{1,0,0},&out)
+	// C inserts control columns without moving the error table. The
+	// central zero-error column survives even at this distance.
+	testing.expect(t,p.errors[0][p.width/2] == 0 && len(out) == 12)
+}
+
+@(test)
+camera_and_material :: proc(t: ^testing.T) {
+	v := spawn(`{ "classname" "info_player_intermission" "origin" "1 2 3" "target" "a" }
+	            { "targetname" "a" "origin" "1 4 3" }`)
+	testing.expect(t,v.eye == Vec{1,2,3} && abs(v.yaw-90)<0.001)
+	c := camera({},1.6)
+	testing.expect(t,in_view(&c,{{8,-1,-1},{9,1,1}}))
+	testing.expect(t,!in_view(&c,{{8,9,0},{8,10,1}}))
+	testing.expect(t,!in_view(&c,{{-8,0,0},{-7,1,1}}))
+	src := `/* test */ cull none { map $lightmap } { animMap 2 "art/a" art/b } }`
+	m := parse_material(&src)
+	testing.expect(t,m.picture == "art/a" && m.two_sided)
+	testing.expect(t,lighting({128,64,32}) == [4]byte{255,127,63,255})
+}
+
+@(test)
+leaf_cluster_and_area :: proc(t: ^testing.T) {
+	w: world.World
+	w.nodes = []world.Node{{children={-1,-2}}}
+	w.planes = []world.Plane{{normal={1,0,0}}}
+	w.leaves = []world.Leaf{
+		{cluster=0,area=0,bounds={{5,-1,-1},{9,1,1}},surfaces=1},
+		{cluster=1,area=1,bounds={{6,-1,-1},{10,1,1}},first_surface=1,surfaces=2},
+	}
+	w.leaf_surfaces = []i32{0,0,1}
+	w.surfaces = []world.Surface{{kind=3},{kind=3}}
+	w.visibility = []byte{1,3}
+	w.clusters,w.stride = 2,1
+	w.flood = []i32{0,1}
+	s := Scene{w=&w,cluster= -2,faces=[]Face{{},{}},heads=[]int{0}}
+	defer delete(s.visible)
+	c := camera(View{eye={1,0,0}},1)
+	mark(&s,&c)
+	testing.expect(t,s.leaf == 0 && len(s.visible) == 1)
+	c = camera({},1)
+	mark(&s,&c)
+	testing.expect(t,s.leaf == 1 && s.heads[0] == 1)
+	w.flood[1] = 0
+	mark(&s,&c)
+	testing.expect(t,s.faces[1].next == 0 && s.faces[0].next == -1)
+}
+
+@(test)
+projection_edges :: proc(t: ^testing.T) {
+	c := camera(View{eye={10,20,30}},1.6)
+	// Eight units ahead, at the right and upper edges of a 960x600 view.
+	p := c.transform * [4]f32{18,12,35,1}
+	testing.expect(t,p.w == 8 && p.x == p.w && abs(p.y+p.w)<0.0001)
+	near := c.transform * [4]f32{14,20,30,1}
+	testing.expect(t,abs(near.z)<0.0001 && near.w == 4)
+}
+
+@(test)
+empty_entity_value :: proc(t: ^testing.T) {
+	v := spawn(`{ "target" "" "classname" "info_player_intermission" "origin" "3 4 5" "angle" "90" }`)
+	testing.expect(t,v.eye == Vec{3,4,5} && v.yaw == 90)
+}
+
+@(test)
+quoted_braces :: proc(t: ^testing.T) {
+	v := spawn(`{ "}" "{" "classname" "info_player_intermission" "origin" "6 7 8" }`)
+	testing.expect(t,v.eye == Vec{6,7,8})
+	src := `"}" "{" { map art/a } }`
+	m := parse_material(&src)
+	testing.expect(t,m.picture == "art/a" && token(&src).kind == .End)
+}

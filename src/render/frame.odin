@@ -27,6 +27,7 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	vp := vk.Viewport{width = f32(t.size.width), height = f32(t.size.height), maxDepth = 1}
 	vk.CmdSetViewport(cmd, 0, 1, &vp)
 	vk.CmdSetScissor(cmd, 0, 1, &area)
+	if r.level.scene != nil { draw_map(r, cmd) }
 	for draw in draws {
 		if draw.picture < 0 || draw.picture >= len(r.pictures) { continue }
 		vk.CmdBindDescriptorSets(cmd, .GRAPHICS, r.layout, 0, 1, &r.pictures[draw.picture].set, 0, nil)
@@ -56,6 +57,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		resize(r, size) or_return
 		if r.dirty { return false, .None }
 	}
+	flush_uploads(r) or_return
 	f := &r.frames[r.next]
 	wait(r, f) or_return
 	index: u32

@@ -34,12 +34,14 @@ Renderer :: struct {
 	cache: vk.PipelineCache,
 	layout: vk.PipelineLayout,
 	set_layout: vk.DescriptorSetLayout,
-	descriptors: vk.DescriptorPool,
+	pools: [dynamic]vk.DescriptorPool,
+	sets_left: u32,
 	sampler: vk.Sampler,
 	pictures: [dynamic]Texture,
 	images: Arena,
 	upload: Ring,
 	target: Target,
+	level: Map_State,
 	vsync, dirty, lost: bool,
 }
 
@@ -49,7 +51,7 @@ fail :: proc(r: ^Renderer, message: string) -> engine.Kind {
 
 check :: proc(r: ^Renderer, result: vk.Result, operation: string) -> engine.Kind {
 	if result == .SUCCESS { return .None }
-	r.lost = result == .ERROR_DEVICE_LOST
+	r.lost = result == .ERROR_DEVICE_LOST || result == .ERROR_SURFACE_LOST_KHR
 	buf: [256]byte
 	message := fmt.bprintf(buf[:], "%s: %v", operation, result)
 	return engine.raise_error(r.errors, r.lost ? .Drop : .Fatal, message)
@@ -126,7 +128,9 @@ create_device :: proc(r: ^Renderer) -> engine.Kind {
 		if r.window != nil {
 			if !has_swapchain(p) { continue }
 			count: u32
-			if vk.GetPhysicalDeviceSurfaceFormatsKHR(p, r.surface, &count, nil) != .SUCCESS || count == 0 { continue }
+			res := vk.GetPhysicalDeviceSurfaceFormatsKHR(p, r.surface, &count, nil)
+			if res == .ERROR_SURFACE_LOST_KHR { return check(r, res, "SurfaceFormats") }
+			if res != .ERROR_OUT_OF_DATE_KHR && (res != .SUCCESS || count == 0) { continue }
 		}
 		depth := vk.Format.UNDEFINED
 		for format in ([]vk.Format{.D32_SFLOAT, .D16_UNORM}) {
@@ -147,7 +151,11 @@ create_device :: proc(r: ^Renderer) -> engine.Kind {
 		for family, i in families {
 			can_draw := .GRAPHICS in family.queueFlags
 			supported: b32 = true
-			if r.window != nil && vk.GetPhysicalDeviceSurfaceSupportKHR(p, u32(i), r.surface, &supported) != .SUCCESS { continue }
+			if r.window != nil {
+				res := vk.GetPhysicalDeviceSurfaceSupportKHR(p, u32(i), r.surface, &supported)
+				if res == .ERROR_SURFACE_LOST_KHR { return check(r, res, "SurfaceSupport") }
+				if res != .SUCCESS { continue }
+			}
 			if can_draw { g = u32(i) }
 			if supported { w = u32(i) }
 			if can_draw && supported { break }
@@ -209,8 +217,10 @@ shutdown :: proc(r: ^Renderer) {
 		for frame in r.frames do release_frame(d, frame)
 		for slot in r.upload.slots do release_frame(d, slot)
 		destroy_target(r)
+		free_map(r)
 		vk.DestroyPipelineCache(d, r.cache, nil)
-		vk.DestroyDescriptorPool(d, r.descriptors, nil)
+		for pool in r.pools do vk.DestroyDescriptorPool(d, pool, nil)
+		delete(r.pools)
 		vk.DestroyPipelineLayout(d, r.layout, nil)
 		vk.DestroyDescriptorSetLayout(d, r.set_layout, nil)
 		vk.DestroySampler(d, r.sampler, nil)
