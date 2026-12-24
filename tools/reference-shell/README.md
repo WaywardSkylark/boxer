@@ -15,3 +15,10 @@ execute the console buffer, then call create_command with the input clock,
 scaled frame duration and server time in milliseconds. The SDL3 adapter
 in src/shell/sdl is optional. The caller owns the string returned by config
 and calls destroy on shutdown.
+
+The console stores 32,768 character and colour pairs. Pass a column count
+to console_width and set realtime before printing. Draw from screen.display
+backwards with line, or request the visible row numbers with notifications.
+The row slices borrow console memory. Submit printable bytes and editing
+controls through char_event. The console and chat fields share overstrike
+mode. A connected client receives chat through its reliable queue.

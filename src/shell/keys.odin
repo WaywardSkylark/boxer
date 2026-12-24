@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:strings"
 import c "../console"
 import "../core"
+import "../client"
 
 Button :: struct {
     keys: [2]int,
@@ -29,6 +30,16 @@ actions := [?]string{
 
 Shell :: struct {
     console: c.Console,
+    connection: ^client.Client,
+    screen: Scroll,
+    input,chat: Field,
+    history: [32]Field,
+    next, recalled, target: int,
+    team, overwrite: bool,
+    realtime: i32,
+    chat_target: proc(s:^Shell,attacker:bool)->int,
+    module_key: proc(s:^Shell,key:int,down:bool),
+    module_mouse: proc(s:^Shell,dx,dy:i32),
     bindings: [KEY_COUNT]string,
     down: [KEY_COUNT]bool,
     any_down, catcher: int,
@@ -57,7 +68,8 @@ init :: proc(s:^Shell, errors:^core.Errors) -> core.Kind {
         c.register(con,prefix=="+" ? "+button0" : "-button0",handle)
         c.register(con,prefix=="+" ? "+mlook" : "-mlook",handle)
     }
-    return movement_settings(con)
+    movement_settings(con) or_return
+    return console_init(s)
 }
 
 destroy :: proc(s:^Shell) {
@@ -188,9 +200,14 @@ key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
     if !down do s.any_down=max(0,s.any_down-1)
     s.down[k]=down
     if k==KEY_COUNT-1 || (k==27 && s.down[138]) {
-        if down do set_catcher(s,s.catcher~1)
+        if down do toggle(s)
         return
     }
+    if down && k==27 {
+        if s.catcher&4!=0 { message_key(s,k) } else if s.module_key!=nil { s.module_key(s,k,true) }
+        return
+    }
+    defer route_key(s,k,down)
     if s.disconnected && s.catcher==0 do return
     text := s.bindings[k]
     text = text[:min(len(text),1023)]

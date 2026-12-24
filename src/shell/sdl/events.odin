@@ -81,6 +81,15 @@ event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
     case .KEY_DOWN,.KEY_UP:
         if e.key.repeat && h.catcher==0 do return .None
         shell.key_event(h,translate(e.key.key,e.key.scancode),e.key.down,time)
+        if e.key.down {
+            if e.key.key==sdl.K_BACKSPACE do shell.char_event(h,8)
+            if h.down[137] && e.key.key>='a' && e.key.key<='z' do shell.char_event(h,byte(e.key.key-'a'+1))
+        }
+    case .TEXT_INPUT:
+        src:=string(e.text.text)
+        for i in 0..<len(src) {
+            if src[i]!='`' && src[i]!='~' do shell.char_event(h,src[i])
+        }
     case .MOUSE_MOTION:
         shell.mouse_event(h,i32(e.motion.xrel),i32(e.motion.yrel))
     case .MOUSE_WHEEL:

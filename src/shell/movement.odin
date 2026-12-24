@@ -25,7 +25,11 @@ movement_settings :: proc(con:^c.Console) -> core.Kind {
 }
 
 mouse_event :: proc(s:^Shell,dx,dy:i32) {
-    if s.catcher & (2|8)==0 do s.mouse += [2]i32{dx,dy}
+    if s.catcher & (2|8)==0 {
+        s.mouse += [2]i32{dx,dy}
+    } else if s.module_mouse!=nil {
+        s.module_mouse(s,dx,dy)
+    }
 }
 
 joystick_event :: proc(s:^Shell,axis:int,value:i32) -> core.Kind {
