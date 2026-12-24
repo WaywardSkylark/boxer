@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package render
+
+import vk "vendor:vulkan"
+import sdl "vendor:sdl3"
+import engine "../core"
+
+// Presentation may outlive the frame fence. The semaphore belongs to the
+// acquired image and cannot be signaled again until that image is returned.
+Attachment :: struct {
+	color, depth: Image,
+	framebuffer: vk.Framebuffer,
+	finished: vk.Semaphore,
+}
+
+Target :: struct {
+	swapchain: vk.SwapchainKHR,
+	size: vk.Extent2D,
+	format: vk.Format,
+	pass: vk.RenderPass,
+	pipeline: vk.Pipeline,
+	attachments: []Attachment,
+	arena: Arena,
+	readback: Buffer,
+	mode: vk.PresentModeKHR,
+}
+
+destroy_target :: proc(r: ^Renderer) {
+	t, d := &r.target, r.device
+	for a in t.attachments {
+		vk.DestroyFramebuffer(d, a.framebuffer, nil)
+		vk.DestroySemaphore(d, a.finished, nil)
+		destroy_image(d, a.depth)
+		vk.DestroyImageView(d, a.color.view, nil)
+		if r.window == nil do vk.DestroyImage(d, a.color.handle, nil)
+	}
+	delete(t.attachments)
+	free_arena(d, &t.arena)
+	free_buffer(d, &t.readback)
+	vk.DestroyPipeline(d, t.pipeline, nil)
+	vk.DestroyRenderPass(d, t.pass, nil)
+	if t.swapchain != 0 do vk.DestroySwapchainKHR(d, t.swapchain, nil)
+	t^ = {}
+}
+
+swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
+	t := &r.target
+	caps: vk.SurfaceCapabilitiesKHR
+	check(r, vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(r.physical, r.surface, &caps), "SurfaceCapabilities") or_return
+	t.size = caps.currentExtent
+	if t.size.width == max(u32) {
+		t.size.width = clamp(requested.width, caps.minImageExtent.width, caps.maxImageExtent.width)
+		t.size.height = clamp(requested.height, caps.minImageExtent.height, caps.maxImageExtent.height)
+	}
+	if t.size.width == 0 || t.size.height == 0 { return .None }
+	n: u32
+	check(r, vk.GetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &n, nil), "SurfaceFormats") or_return
+	if n == 0 { return fail(r, "No surface formats") }
+	formats := make([]vk.SurfaceFormatKHR, n)
+	defer delete(formats)
+	check(r, vk.GetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &n, raw_data(formats)), "SurfaceFormats") or_return
+	chosen := formats[0]
+	for f in formats[:n] {
+		if f.colorSpace == .SRGB_NONLINEAR && (f.format == .B8G8R8A8_UNORM || f.format == .R8G8B8A8_UNORM) {
+			chosen = f
+			break
+		}
+	}
+	if chosen.format == .UNDEFINED do chosen.format = .B8G8R8A8_UNORM
+	t.format = chosen.format
+	t.mode = .FIFO
+	if !r.vsync {
+		check(r, vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, nil), "PresentModes") or_return
+		modes := make([]vk.PresentModeKHR, n)
+		defer delete(modes)
+		check(r, vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, raw_data(modes)), "PresentModes") or_return
+		for mode in modes[:n] {
+			if mode == .MAILBOX { t.mode = mode }
+			if mode == .IMMEDIATE { t.mode = mode; break }
+		}
+	}
+	count := caps.minImageCount+1
+	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
+	info := vk.SwapchainCreateInfoKHR{sType = .SWAPCHAIN_CREATE_INFO_KHR, surface = r.surface, minImageCount = count,
+		imageFormat = t.format, imageColorSpace = chosen.colorSpace, imageExtent = t.size, imageArrayLayers = 1,
+		imageUsage = {.COLOR_ATTACHMENT}, preTransform = caps.currentTransform, presentMode = t.mode, clipped = true}
+	for alpha in caps.supportedCompositeAlpha {
+		info.compositeAlpha = {alpha}
+		break
+	}
+	families := [2]u32{r.graphics, r.present}
+	if r.graphics != r.present {
+		info.imageSharingMode = .CONCURRENT
+		info.queueFamilyIndexCount, info.pQueueFamilyIndices = 2, &families[0]
+	}
+	result := vk.CreateSwapchainKHR(r.device, &info, nil, &t.swapchain)
+	if result == .ERROR_OUT_OF_DATE_KHR { return .None }
+	check(r, result, "CreateSwapchain") or_return
+	check(r, vk.GetSwapchainImagesKHR(r.device, t.swapchain, &n, nil), "GetSwapchainImages") or_return
+	images := make([]vk.Image, n)
+	defer delete(images)
+	check(r, vk.GetSwapchainImagesKHR(r.device, t.swapchain, &n, raw_data(images)), "GetSwapchainImages") or_return
+	t.attachments = make([]Attachment, n)
+	for &a, i in t.attachments {
+		a.color.handle = images[i]
+		view(r, &a.color, t.format, {.COLOR}, 1) or_return
+		sem := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO}
+		check(r, vk.CreateSemaphore(r.device, &sem, nil, &a.finished), "Presentation semaphore") or_return
+	}
+	return .None
+}
+
+resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
+	t := &r.target
+	if len(t.attachments) != 0 || t.swapchain != 0 {
+		check(r, vk.DeviceWaitIdle(r.device), "Resize wait") or_return
+		destroy_target(r)
+	}
+	if r.window != nil {
+		swapchain(r, size) or_return
+		if len(t.attachments) == 0 { return .None }
+	} else {
+		t.size, t.format = size, .R8G8B8A8_UNORM
+		t.attachments = make([]Attachment, 1)
+		make_image(r, &t.arena, &t.attachments[0].color, size, t.format,
+		           {.COLOR_ATTACHMENT, .TRANSFER_SRC}, {.COLOR}) or_return
+		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
+	}
+	create_pass(r) or_return
+	create_pipeline(r) or_return
+	for &a in t.attachments {
+		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, {.DEPTH}) or_return
+		views := [2]vk.ImageView{a.color.view, a.depth.view}
+		info := vk.FramebufferCreateInfo{sType = .FRAMEBUFFER_CREATE_INFO, renderPass = t.pass,
+			attachmentCount = 2, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
+		check(r, vk.CreateFramebuffer(r.device, &info, nil, &a.framebuffer), "CreateFramebuffer") or_return
+	}
+	r.dirty = false
+	return .None
+}
+
+set_vsync :: proc(r: ^Renderer, enabled: bool) {
+	if enabled != r.vsync { r.vsync, r.dirty = enabled, true }
+}
+
+set_fullscreen :: proc(r: ^Renderer, enabled: bool) -> engine.Kind {
+	if r.window == nil || !sdl.SetWindowFullscreen(r.window, enabled) { return fail(r, "Fullscreen switch failed") }
+	r.dirty = true
+	return .None
+}

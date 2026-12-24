@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package render
+
+import "core:strings"
+import "core:image"
+import "core:image/png"
+import "core:image/tga"
+import "core:image/jpeg"
+import vk "vendor:vulkan"
+import fs "../files"
+import engine "../core"
+
+Pixels :: struct {
+	width, height: int,
+	rgba: []byte,
+}
+Texture :: struct { image: Image, set: vk.DescriptorSet, levels: u32 }
+
+grid :: proc() -> Pixels {
+	p := Pixels{64, 64, make([]byte, 64*64*4)}
+	for y in 0..<64 {
+		for x in 0..<64 {
+			cell := (x/8 + y/8)%2
+			color := [4]byte{47, 24, 60, 255}
+			if cell == 0 { color = {228, 63, 143, 255} }
+			if x%16 == 0 || y%16 == 0 { color = {255, 193, 97, 255} }
+			copy(p.rgba[4*(64*y+x):], color[:])
+		}
+	}
+	return p
+}
+
+decode :: proc(bytes: []byte, ext: string) -> (Pixels, bool) {
+	loader: image.Loader_Proc
+	switch ext {
+	case "tga": loader = tga.load_from_bytes
+	case "jpg", "jpeg": loader = jpeg.load_from_bytes
+	case "png": loader = png.load_from_bytes
+	case: return {}, false
+	}
+	img, err := loader(bytes, {.alpha_add_if_missing}, context.allocator)
+	if err != nil || img == nil { return {}, false }
+	defer image.destroy(img)
+	w, h := img.width, img.height
+	if w < 1 || h < 1 || w > 8192 || h > 8192 || img.channels != 4 { return {}, false }
+	n := w*h*4
+	if img.depth == 8 && len(img.pixels) == n {
+		dst := make([]byte, n)
+		copy(dst, img.pixels[:])
+		return {w, h, dst}, true
+	}
+	if img.depth == 16 && len(img.pixels) == 2*n {
+		dst := make([]byte, n)
+		for &b, i in dst do b = img.pixels[2*i+1]
+		return {w, h, dst}, true
+	}
+	return {}, false
+}
+
+try_picture :: proc(files: ^fs.System, path, ext: string) -> (p: Pixels, ok: bool, kind: engine.Kind) {
+	f, found := fs.open(files, path)
+	if !found { return {}, false, .None }
+	defer fs.close(&f)
+	bytes := fs.read(files, &f) or_return
+	defer delete(bytes)
+	p, ok = decode(bytes[:], ext)
+	return
+}
+
+// renderergl1/tr_image.c R_LoadImage. An unknown extension stays in the
+// stem. Only a recognized extension is stripped after the exact try fails.
+load_picture :: proc(files: ^fs.System, name: string) -> (p: Pixels, found: bool, kind: engine.Kind) {
+	exts := [4]string{"tga", "jpg", "jpeg", "png"}
+	path := name[:min(63, len(name))]
+	dot := strings.last_index_byte(path, '.')
+	skip := -1
+	if dot > strings.last_index_byte(path, '/') {
+		for ext, i in exts {
+			if !strings.equal_fold(path[dot+1:], ext) { continue }
+			p, found = try_picture(files, path, ext) or_return
+			if found { return }
+			path, skip = path[:dot], i
+			break
+		}
+	}
+	for ext, i in exts {
+		if i == skip { continue }
+		test := strings.concatenate({path, ".", ext})
+		defer delete(test)
+		p, found = try_picture(files, test, ext) or_return
+		if found { return }
+	}
+	return grid(), false, .None
+}
+
+// Box-filter in place, including the final row/column on odd-sized levels.
+reduce :: proc(bytes: []byte, w, h: int) -> (int, int) {
+	nw, nh := max(1, w/2), max(1, h/2)
+	for y in 0..<nh {
+		for x in 0..<nw {
+			sums: [4]int
+			n := 0
+			for j := y*h/nh; j < (y+1)*h/nh; j += 1 {
+				for i := x*w/nw; i < (x+1)*w/nw; i += 1 {
+					for k in 0..<4 do sums[k] += int(bytes[(j*w+i)*4+k])
+					n += 1
+				}
+			}
+			for k in 0..<4 do bytes[(y*nw+x)*4+k] = byte((sums[k]+n/2)/n)
+		}
+	}
+	return nw, nh
+}
+
+add_picture :: proc(r: ^Renderer, p: Pixels) -> (id: int, kind: engine.Kind) {
+	w, h := p.width, p.height
+	if w <= 0 || h <= 0 || w > 8192 || h > 8192 || len(p.rgba) != w*h*4 ||
+	   u32(max(w,h)) > r.properties.limits.maxImageDimension2D {
+		return 0, fail(r, "Invalid picture dimensions")
+	}
+	id = len(r.pictures)
+	append(&r.pictures, Texture{})
+	t := &r.pictures[id]
+	for n := max(w,h); n > 0; n /= 2 do t.levels += 1
+	make_image(r, &r.images, &t.image, {u32(w), u32(h)}, .R8G8B8A8_UNORM,
+	           {.SAMPLED, .TRANSFER_DST}, {.COLOR}, t.levels) or_return
+	scratch := make([]byte, len(p.rgba))
+	defer delete(scratch)
+	copy(scratch, p.rgba)
+	for level in 0..<t.levels {
+		upload_level(r, t.image.handle, level, w, h, scratch) or_return
+		if level+1 < t.levels { w, h = reduce(scratch, w, h) }
+	}
+	info := vk.DescriptorSetAllocateInfo{sType = .DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = r.descriptors,
+		descriptorSetCount = 1, pSetLayouts = &r.set_layout}
+	check(r, vk.AllocateDescriptorSets(r.device, &info, &t.set), "AllocateDescriptorSets") or_return
+	image_info := vk.DescriptorImageInfo{sampler = r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
+	write := vk.WriteDescriptorSet{sType = .WRITE_DESCRIPTOR_SET, dstSet = t.set, descriptorCount = 1,
+		descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &image_info}
+	vk.UpdateDescriptorSets(r.device, 1, &write, 0, nil)
+	return
+}
