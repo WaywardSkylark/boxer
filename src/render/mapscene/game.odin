@@ -27,7 +27,9 @@ Game :: struct {
 	flares:bool,
 	shadows:int,
 	portals:bool,
-	reverse:[]int,
+	reverse:[512]int,
+	reversed:int,
+	missing:[4][dynamic]string,
 	shadow_mode:[3]int,
 	has_volume:bool,
 	flare_shader:api.Handle,
@@ -49,7 +51,7 @@ shutdown :: proc(g:^Game) {
 	for c in g.skins {md3.free_skin(&c.skin);delete(c.name);free(c)}
 	for p in g.materials {delete(p.name);free(p)}
 	delete(g.fade)
-	delete(g.reverse)
+	for names in g.missing {for name in names do delete(name);delete(names)}
 	delete(g.models);delete(g.skins);delete(g.materials)
 	delete(g.entities);delete(g.lights);delete(g.polys);delete(g.verts)
 	destroy(&g.scene)
@@ -92,6 +94,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	reserve(&g.entities,1023);reserve(&g.lights,32)
 	reserve(&g.polys,600);reserve(&g.verts,3000)
 	prepare_portals(g)
+	if len(s.modes)>512 || len(s.sources)>16384 {return bad(g,"Level resource limit")}
 	s.max_vertices+=262144
 	s.max_indices+=524288
 	reserve(&s.output,s.max_vertices);reserve(&s.indices,s.max_indices)
@@ -102,12 +105,40 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	return .None
 }
 
+Asset :: enum { Model, Skin, Shader, Font }
+missed :: proc(g:^Game,kind:Asset,name:string) -> bool {
+	for key in g.missing[kind] do if strings.equal_fold(key,name) {return true}
+	return false
+}
+
+remember :: proc(g:^Game,kind:Asset,name:string) {
+	if len(g.missing[kind])<16384 do append(&g.missing[kind],strings.clone(name))
+}
+
+picture_exists :: proc(files:^fs.System,name:string) -> bool {
+	if name=="$whiteimage" {return true}
+	stem:=name
+	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') {
+		for ext in ([4]string{"tga","jpg","jpeg","png"}) {
+			if strings.equal_fold(name[dot+1:],ext) {stem=name[:dot];break}
+		}
+	}
+	buf:[72]byte
+	for ext in ([4]string{"tga","jpg","jpeg","png"}) {
+		if f,ok:=fs.open(files,fmt.bprintf(buf[:],"%s.%s",stem,ext));ok {
+			fs.close(&f)
+			return true
+		}
+	}
+	return false
+}
+
 register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle,kind:engine.Kind) {
 	if path=="" || len(path)>=64 {return 0,.None}
 	for m,i in g.materials {
 		if m.lm==lm && strings.equal_fold(m.name,path) {return api.Handle(i+1),.None}
 	}
-	if g.ready {return 0,.None}
+	if missed(g,.Shader,path) {return 0,.None}
 	if len(g.materials)>=16384 {return 0,bad(g,"Shader limit")}
 	m:=new(Material)
 	m.name=strings.clone(path)
@@ -118,11 +149,17 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 	if body,ok:=sh.lookup(&g.scene.library,name);ok && sh.parse(body,p) {
 		sh.finish(p)
 	} else {
+		if !picture_exists(g.files,path) {
+			remember(g,.Shader,path)
+			delete(m.name);free(m)
+			return 0,.None
+		}
 		p^=sh.implicit(m.name,lm,mip)
 	}
 	register(&g.scene,p,&m.group,false)
 	append(&g.materials,m)
-	if len(g.scene.modes)>256 {return 0,bad(g,"Pipeline limit")}
+	if g.portals do update_mirrors(g)
+	if len(g.scene.modes)>512 || len(g.scene.sources)>16384 {return 0,bad(g,"Pipeline limit")}
 	return api.Handle(len(g.materials)),.None
 }
 register_shader :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {return register_material(game(data),name,-4,true)}
@@ -131,7 +168,8 @@ register_no_mip :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {re
 register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Kind) {
 	g:=game(data)
 	for m,i in g.models do if strings.equal_fold(m.name,name) {return api.Handle(i+1),.None}
-	if g.ready || name=="" || len(name)>=64 {return 0,.None}
+	if name=="" || len(name)>=64 {return 0,.None}
+	if missed(g,.Model,name) {return 0,.None}
 	if len(g.models)>=1024 {return 0,bad(g,"Model limit")}
 	m:=new(Mesh)
 	defer if id==0 {md3.release(&m.levels);free(m)}
@@ -141,7 +179,7 @@ register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Ki
 		m.inline_id=n
 	} else {
 		found:=md3.register(&m.levels,g.files,name) or_return
-		if !found {return 0,.None}
+		if !found {remember(g,.Model,name);return 0,.None}
 		for &level in m.levels.models[:m.levels.count] {
 			for &surface in level.surfaces {
 				for &shader in surface.shaders {
@@ -158,17 +196,18 @@ register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Ki
 register_skin :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Kind) {
 	g:=game(data)
 	for c,i in g.skins do if strings.equal_fold(c.name,name) {return api.Handle(i+1),.None}
-	if g.ready || name=="" || len(name)>=64 {return 0,.None}
+	if name=="" || len(name)>=64 {return 0,.None}
+	if missed(g,.Skin,name) {return 0,.None}
 	if len(g.skins)>=1024 {return 0,bad(g,"Skin limit")}
 	c:=new(Costume)
 	defer if id==0 {md3.free_skin(&c.skin);free(c)}
 	if len(name)>=5 && strings.equal_fold(name[len(name)-5:],".skin") {
 		f,ok:=fs.open(g.files,name)
-		if !ok {return 0,.None}
+		if !ok {remember(g,.Skin,name);return 0,.None}
 		defer fs.close(&f)
 		bytes:=fs.read(g.files,&f) or_return
 		defer delete(bytes)
-		if !md3.skin(&c.skin,string(bytes[:])) {return 0,.None}
+		if !md3.skin(&c.skin,string(bytes[:])) {remember(g,.Skin,name);return 0,.None}
 	} else {
 		append(&c.skin.entries,md3.Binding{shader=strings.clone(name)})
 	}
@@ -183,8 +222,9 @@ register_font :: proc(data:rawptr,name:string,size:i32,font:^api.Font) -> engine
 	font^={}
 	buf:[64]byte
 	path:=fmt.bprintf(buf[:],"fonts/fontImage_%d.dat",size<=0 ? 12 : size)
+	if missed(g,.Font,path) {return .None}
 	f,ok:=fs.open(g.files,path)
-	if !ok {return .None}
+	if !ok {remember(g,.Font,path);return .None}
 	defer fs.close(&f)
 	bytes:=fs.read(g.files,&f) or_return
 	defer delete(bytes)

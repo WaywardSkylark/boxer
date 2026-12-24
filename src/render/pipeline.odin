@@ -80,7 +80,7 @@ shader :: proc(r: ^Renderer, bytes: []byte) -> (module: vk.ShaderModule, kind: e
 
 create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	l:=&r.level
-	if l.scene!=nil && l.pipelines!=nil && l.format==r.target.format {return .None}
+	if l.scene!=nil && len(l.pipelines)==len(l.scene.modes) && l.format==r.target.format {return .None}
 	vs, fs := #load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv")
 	if r.level.scene != nil {
 		vs, fs = #load("shaders/map.vert.spv"), #load("shaders/map.frag.spv")
@@ -90,10 +90,13 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	frag := shader(r, fs) or_return
 	defer vk.DestroyShaderModule(r.device, frag, nil)
 	if l.scene==nil {return graphics(r,vert,frag,{},&r.target.pipeline)}
-	free_pipelines(r)
+	if l.format!=r.target.format do free_pipelines(r)
 	l.format=r.target.format
-	l.pipelines=make([]vk.Pipeline,len(l.scene.modes))
-	for m,i in l.scene.modes do graphics(r,vert,frag,m,&l.pipelines[i]) or_return
+	for i in len(l.pipelines)..<len(l.scene.modes) {
+		p:vk.Pipeline
+		graphics(r,vert,frag,l.scene.modes[i],&p) or_return
+		append(&l.pipelines,p)
+	}
 	return .None
 }
 

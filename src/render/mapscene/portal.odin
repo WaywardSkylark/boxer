@@ -22,8 +22,15 @@ prepare_portals :: proc(g:^Game) {
 	if !g.portals {return}
 	s.max_vertices*=2
 	s.max_indices*=2
-	g.reverse=make([]int,len(s.modes))
-	for m,i in s.modes[:len(g.reverse)] {
+	update_mirrors(g)
+}
+
+update_mirrors :: proc(g:^Game) {
+	s:=&g.scene
+	for g.reversed<len(s.modes) && g.reversed<len(g.reverse) {
+		i:=g.reversed
+		g.reversed+=1
+		m:=s.modes[i]
 		flipped:=m
 		if m.cull==.Front {flipped.cull=.Back} else if m.cull==.Back {flipped.cull=.Front}
 		g.reverse[i]=mode(s,flipped)

@@ -70,3 +70,26 @@ reflections_and_shadow_plane :: proc(t:^testing.T) {
 	v:=projected({0,0,3},&input)
 	testing.expect(t,global_point(&e,v).z==2)
 }
+
+@(test)
+late_registration :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files}
+	defer shutdown(&g)
+	cfg:api.Config
+	_=begin_level(&g,&cfg)
+	_=end_level(&g)
+	old:=len(g.scene.modes)
+	id,k:=register_material(&g,"$whiteimage",-1,true)
+	testing.expect(t,id!=0 && k==.None && len(g.scene.modes)>old)
+	for i in 0..<2 {
+		h,_:=register_model(&g,"missing.md3")
+		b,_:=register_skin(&g,"none.skin")
+		p,_:=register_shader(&g,"absent")
+		testing.expect(t,h==0 && b==0 && p==0)
+	}
+	for names in g.missing[:3] do testing.expect(t,len(names)==1)
+}

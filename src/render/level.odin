@@ -12,11 +12,11 @@ Map_State :: struct {
 	scene: ^ms.Scene,
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
-	pipelines:[]vk.Pipeline,
+	pipelines:[dynamic]vk.Pipeline,
 	format:vk.Format,
 	white,fog,dlight:int,
 	indices: [FRAME_COUNT]Buffer,
-	pictures: []int,
+	pictures: [dynamic]int,
 	atlas, missing: int,
 }
 
@@ -60,9 +60,19 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		defer delete(pixels)
 		l.fog=add_picture(r,Pixels{256,32,pixels},false,true) or_return
 	}
-	l.pictures = make([]int,len(level.sources))
+	return sync_images(r,files)
+}
+
+// Registration is append-only for a level. Existing descriptor sets and
+// pipelines remain valid for earlier frames still in flight.
+sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
+	l:=&r.level
+	level:=l.scene
+	start:=len(l.pictures)
+	if start==len(level.sources) {return .None}
 	grid_id, sky_id := -1,-1
-	for source,i in level.sources {
+	for i in start..<len(level.sources) {
+		source:=level.sources[i]
 		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)
 		if !found {
@@ -70,10 +80,10 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 				if sky_id < 0 {
 					sky_id = add_picture(r,Pixels{1,1,[]byte{45,64,92,255}},false) or_return
 				}
-				l.pictures[i] = sky_id
+				append(&l.pictures,sky_id)
 			} else {
 				if grid_id < 0 { grid_id = add_picture(r,p) or_return }
-				l.pictures[i] = grid_id
+				append(&l.pictures,grid_id)
 				l.missing += 1
 			}
 			continue
@@ -84,7 +94,8 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 			base.width,base.height = reduce(base.rgba,p.width,p.height,true)
 			base.rgba = base.rgba[:4*base.width*base.height]
 		}
-		l.pictures[i] = add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
+		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
+		append(&l.pictures,id)
 	}
 	flush_uploads(r) or_return
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
@@ -153,7 +164,9 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 
 // The client fills the game through api.Calls between begin_frame and
 // game_frame. Attach the scene after end_level and before creating targets.
-game_frame :: proc(r:^Renderer,g:^ms.Game) -> (bool,engine.Kind) {
+game_frame :: proc(r:^Renderer,g:^ms.Game) -> (drawn:bool,kind:engine.Kind) {
 	if !g.ready || r.level.scene!=&g.scene {return false,fail(r,"Unattached game scene")}
+	sync_images(r,g.files) or_return
+	if r.target.pass!=0 && len(r.level.pipelines)!=len(g.scene.modes) do create_pipeline(r) or_return
 	return frame(r,{u32(g.config.width),u32(g.config.height)},nil)
 }
