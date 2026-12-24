@@ -4,6 +4,7 @@
 package mapscene
 
 import "core:math"
+import "../md3"
 import sh "../script"
 import world "../../world"
 
@@ -20,7 +21,7 @@ cross :: proc(a,b:Vec) -> Vec {
 }
 
 sine :: proc(index:int) -> f32 {
-	return math.sin(f32(index&1023)*(2*math.PI/1023))
+	return f32(math.sin(f64(f32(index&1023)*360/1023)*math.PI/180))
 }
 
 // Interpolated four-dimensional value noise. Use the same lattice size
@@ -125,7 +126,7 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> 
 	case .Texture,.Bad: uv=v.uv
 	case .Vector: uv={world.dot(v.pos,p.vectors[0]),world.dot(v.pos,p.vectors[1])}
 	case .Environment:
-		eye:=unit(c.eye-v.pos)
+		eye:=md3.fast_unit(c.eye-v.pos)
 		r:=v.normal*(2*world.dot(v.normal,eye))-eye
 		uv={0.5+r.y*0.5,0.5-r.z*0.5}
 	case .Identity,.Fog:
@@ -143,8 +144,8 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> 
 		case .Scale: uv*=m.scale
 		case .Scroll:
 			for &x,i in uv {
-				offset:=m.scroll[i]*t
-				x+=offset-math.floor(offset)
+				offset:=f64(m.scroll[i])*f64(t)
+				x=f32(f64(x)+(offset-math.floor(offset)))
 			}
 		case .Rotate:
 			i:=int(-m.rotate*t*(1024.0/360))
@@ -155,9 +156,9 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> 
 			a:=m.transform
 			uv={uv.x*a[0]+uv.y*a[2]+a[4],uv.x*a[1]+uv.y*a[3]+a[5]}
 		case .Turb:
-			now:=(m.wave.phase+t*m.wave.freq)*1024
-			uv.x+=sine(int(v.pos.x+v.pos.z+now))*m.wave.amp
-			uv.y+=sine(int(v.pos.y+now))*m.wave.amp
+			now:=(f64(m.wave.phase)+f64(t)*f64(m.wave.freq))*1024
+			uv.x+=sine(int(f64(v.pos.x+v.pos.z)+now))*m.wave.amp
+			uv.y+=sine(int(f64(v.pos.y)+now))*m.wave.amp
 		case .Stretch:
 			z:=sample_wave(m.wave,t)
 			center:=UV{0.5,0.5}
