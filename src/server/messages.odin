@@ -143,6 +143,11 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string) -> core.Kind {
 }
 
 frame :: proc(s: ^Server,msec: int) -> core.Kind {
+    c.execute(&s.console) or_return
+    return advance(s,msec)
+}
+
+advance :: proc(s: ^Server,msec: int) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
     if msec < 0 || msec > 0x70000000-s.now do return core.raise_error(&s.engine.errors,.Drop,"server clock overflow")
     fps := number(s,"sv_fps")
@@ -150,7 +155,6 @@ frame :: proc(s: ^Server,msec: int) -> core.Kind {
     scale := c_scale(s)
     tick := max(1,int(f32(1000/fps)*scale))
     s.level.residual += msec
-    c.execute(&s.console) or_return
     sync_info(s) or_return
     for s.level.residual >= tick {
         s.level.residual -= tick

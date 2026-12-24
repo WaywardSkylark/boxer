@@ -50,6 +50,9 @@ Event :: enum i32 {
     Init, Shutdown, Connect, Begin, Userinfo, Disconnect, Command, Think, Frame, Console, Bot_Frame,
 }
 Server :: struct {
+    quit: bool,
+    program: ^Game,
+    serial: i32,
     engine: ^core.Engine,
     fs: ^files.System,
     console: c.Console,

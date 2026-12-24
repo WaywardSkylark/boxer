@@ -3,22 +3,123 @@ package main
 
 import "core:fmt"
 import "core:os"
-import engine "core"
+import "core:strings"
+import "core:time"
+import "core:sync"
+import core "core"
+import c "console"
+import "files"
+import net "net"
+import sv "server"
 
-demo :: proc() -> bool {
-	e: engine.Engine
-	defer engine.destroy(&e)
-	if engine.start(&e, 1024) != .None || engine.load_map(&e) != .None do return false
-	p := engine.Probe{at = .Syscall, kind = .Drop}
-	if engine.run_frame(&e, &p) != .Drop || p.active != 0 do return false
-	if engine.finish_frame(&e, 1000) != .Drop || e.level != nil do return false
-	fmt.println("Dropped level after syscall. Starting another map.")
-	if engine.load_map(&e) != .None do return false
-	p = {}
-	return engine.run_frame(&e, &p) == .None && p.completed == 3
+Terminal :: struct {
+    line: [1024]byte,
+    used: int,
+    overflow: bool,
+}
+
+input :: proc(t: ^Terminal,con: ^c.Console) -> bool {
+    buf: [4096]byte
+    n := sv.read_input(buf[:])
+    eof := n < 0
+    if n < 0 { n = 1; buf[0] = '\n' } else if n == 0 { return true }
+    for b in buf[:n] {
+        if b == '\n' || b == '\r' {
+            if t.overflow { fmt.println("Command too long") }
+            else if t.used != 0 {
+                t.line[t.used] = '\n'
+                c.add(con,string(t.line[:t.used+1]))
+            }
+            t.used,t.overflow = 0,false
+        } else if b == 8 { t.used = max(0,t.used-1) }
+        else if t.used == len(t.line)-1 || b == 0 { t.overflow = true }
+        else { t.line[t.used] = b; t.used += 1 }
+    }
+    return !eof
+}
+
+send :: proc(host: rawptr,to: net.Address,data: []byte) {
+    net.send(cast(^net.Socket)host,to,data)
+}
+log :: proc(host: rawptr,text: string) { fmt.print(text) }
+
+startup :: proc(s: ^sv.Server,args: []string) -> core.Kind {
+    con := &s.console
+    for i := 0; i<len(args); {
+        cmd := args[i]
+        i += 1
+        first := i
+        for i<len(args) && !strings.has_prefix(args[i],"+") do i += 1
+        if c.same(cmd,"+set") && i-first >= 2 {
+            v := strings.join(args[first+1:i]," ")
+            defer delete(v)
+            if var := c.find(con,args[first]); var != nil && var.flags&c.ROM != 0 do continue
+            _,err := c.set(con,args[first],v,.Engine)
+            if err != .None do return err
+        } else if strings.has_prefix(cmd,"+") {
+            text := strings.join(args[first-1:i]," ")
+            defer delete(text)
+            c.add(con,text[1:])
+            c.add(con,"\n")
+        }
+    }
+    return .None
+}
+
+run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
+    e.dedicated = true
+    core.start(e,64<<20) or_return
+    s := new(sv.Server)
+    defer free(s)
+    fs: files.System
+    defer files.destroy(&fs)
+    sv.init(s,e,&fs,8) or_return
+    defer sv.destroy(s)
+    s.log = log
+    sv.dedicated(s) or_return
+    startup(s,args) or_return
+    base,home := sv.value(s,"fs_basepath"),sv.value(s,"fs_homepath")
+    files.init(&fs,&e.errors,home)
+    fs.dedicated = true
+    mod := sv.value(s,"fs_game")
+    for game in ([2]string{"baseq3",mod}) {
+        if game == "" do continue
+        files.add_game(&fs,base,game) or_return
+        if home != "" do files.add_game(&fs,home,game) or_return
+    }
+    socket: net.Socket
+    addr,ok := net.parse(sv.value(s,"net_ip"),sv.number(s,"net_port"))
+    if !ok || !net.open(&socket,addr) do return core.raise_error(&e.errors,.Fatal,"Cannot bind UDP socket")
+    defer net.close(&socket)
+    s.host,s.send = &socket,send
+    text: [96]byte
+    sv.install_signal()
+    defer sv.restore_signal()
+    fmt.println("Listening on",net.format(socket.local,text[:]))
+    terminal: Terminal
+    start := time.tick_now()
+    previous := 0
+    for !s.quit && sync.atomic_load(&sv.interrupted) == 0 {
+        now := int(time.tick_since(start)/time.Millisecond)
+        more := input(&terminal,&s.console)
+        err := sv.step(s,&socket,min(5000,now-previous))
+        previous = now
+        if err != .None || e.errors.pending != .None {
+            sv.shutdown(s)
+            if core.finish_frame(e,now) == .Fatal do return .Fatal
+            fmt.eprintln("Server dropped:",string(e.errors.message[:e.errors.length]))
+        }
+        if !more || s.quit do break
+        time.sleep(10*time.Millisecond)
+    }
+    fmt.println("Shutting down")
+    return sv.shutdown(s)
 }
 
 main :: proc() {
-	if !demo() do os.exit(1)
-	fmt.println("Next frame completed. Engine storage released.")
+    e: core.Engine
+    err := run(&e,os.args[1:])
+    if err != .None do fmt.eprintln(string(e.errors.message[:e.errors.length]))
+    core.destroy(&e)
+    if err != .None do os.exit(1)
 }
