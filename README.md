@@ -1,8 +1,9 @@
 # iOdinquake3
 
 An Odin engine project for running unmodified Quake III Arena game modules.
-The first milestone establishes a reproducible C reference build. There is
-no Odin implementation yet.
+So far it has the protocol, console, file system, game bytecode runner, network
+and server. Each is compared with the C engine. There is no renderer or
+client yet, so it cannot be played.
 
 See [the reference build](docs/reference.md) for the pinned upstream source,
 build options and headless check. Game data is required separately and is
@@ -16,4 +17,4 @@ checkout remains separate and retains its own notices.
 Run `odin-graph-refresh .` from the root after adding or changing source files.
 Use `graphify query "symbol"` to trace a definition. The index covers the
 implementation in this repository. The reference tree, generated builds
-and runtime data are excluded. There is no Odin source to index in stage 1.1.
+and runtime data are excluded.

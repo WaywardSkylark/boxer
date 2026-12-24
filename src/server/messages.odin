@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package server
+
+import p "../protocol"
+import "../core"
+import net "../net"
+import c "../console"
+
+send :: proc(s: ^Server, to: net.Address, data: []byte) {
+    if s.send != nil && len(data) != 0 do s.send(s.host,to,data)
+}
+
+header :: proc(m: ^p.Message, cl: ^Client) {
+    p.write_bits(m,cl.received,32)
+    for seq := cl.ack+1; seq <= cl.sequence; seq += 1 {
+        p.write_bits(m,5,8)
+        p.write_bits(m,seq,32)
+        p.write_string(m,cl.reliable[seq&63])
+    }
+}
+
+gamestate :: proc(s: ^Server,cl: ^Client,m: ^p.Message) -> bool {
+    header(m,cl)
+    p.write_bits(m,2,8)
+    p.write_bits(m,cl.sequence,32)
+    for text,i in s.level.config {
+        if text == "" do continue
+        p.write_bits(m,3,8)
+        p.write_bits(m,i32(i),16)
+        p.write_string(m,text,true)
+    }
+    for &base in s.level.baseline {
+        if base.number == 0 do continue
+        p.write_bits(m,4,8)
+        p.write_entity(m,nil,&base,true)
+    }
+    p.write_bits(m,8,8)
+    p.write_bits(m,i32(cl.number),32)
+    p.write_bits(m,s.level.feed,32)
+    return p.write_bits(m,8,8)
+}
+
+snapshot :: proc(s: ^Server,cl: ^Client,m: ^p.Message,now,old: ^Snapshot) -> bool {
+    header(m,cl)
+    p.write_bits(m,7,8)
+    p.write_bits(m,s.level.time,32)
+    p.write_bits(m,old != nil ? now.sequence-old.sequence : 0,8)
+    flags := s.flags
+    if cl.delayed do flags |= 1
+    if cl.state != .Active do flags |= 2
+    p.write_bits(m,flags,8)
+    if now.area_count < 0 || now.area_count > len(now.areas) ||
+       now.count < 0 || now.count > len(now.entities) { return false }
+    p.write_bits(m,i32(now.area_count),8)
+    p.write_data(m,now.areas[:now.area_count])
+    p.write_player(m,old != nil ? &old.ps : nil,&now.ps)
+    // A sorted merge emits updates, additions against baselines and removals.
+    n := old == nil ? 0 : old.count
+    i,j := 0,0
+    for i < n || j < now.count {
+        a := i < n ? old.entities[i].number : 1024
+        b := j < now.count ? now.entities[j].number : 1024
+        if j < now.count && (b < 0 || b >= 1023 || (j > 0 && now.entities[j-1].number >= b)) {
+            return false
+        }
+        if a == b {
+            p.write_entity(m,&old.entities[i],&now.entities[j])
+            i += 1
+            j += 1
+        } else if b < a {
+            p.write_entity(m,&s.level.baseline[b],&now.entities[j],true)
+            j += 1
+        } else {
+            p.write_entity(m,&old.entities[i],nil)
+            i += 1
+        }
+    }
+    p.write_bits(m,1023,10)
+    return p.write_bits(m,8,8)
+}
+
+transmit :: proc(s: ^Server,cl: ^Client,m: ^p.Message) {
+    buf: [p.MAX_PACKET]byte
+    for {
+        data,status := p.transmit(&cl.channel,m.data[:p.size(m)],buf[:])
+        if status == .Rejected do return
+        send(s,cl.address,data)
+        if status == .Complete do return
+    }
+}
+
+prime :: proc(s: ^Server,cl: ^Client) -> core.Kind {
+    data: [p.MAX_MESSAGE]byte
+    m := p.Message{data=data[:]}
+    if !gamestate(s,cl,&m) do return drop(s,cl,"Gamestate overflow")
+    cl.gamestate,cl.state,cl.pure = cl.channel.outgoing,.Primed,false
+    cl.pending = {}
+    transmit(s,cl,&m)
+    return .None
+}
+
+send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
+    seq := cl.channel.outgoing
+    snap := &cl.history[seq&31]
+    snap^ = Snapshot{sequence=seq,sent=s.now,ping= -1}
+    if s.view != nil && cl.state == .Active do s.view(s,cl.number,snap) or_return
+    old: ^Snapshot
+    if cl.state == .Active && cl.delta > 0 && cl.delta < seq && seq-cl.delta < 29 {
+        f := &cl.history[cl.delta&31]
+        if f.sequence == cl.delta do old = f
+    }
+    buf: [p.MAX_MESSAGE]byte
+    m := p.Message{data=buf[:]}
+    if !snapshot(s,cl,&m,snap,old) do return drop(s,cl,"Snapshot overflow")
+    transmit(s,cl,&m)
+    delay := (p.size(&m)+48)*1000/max(1000,cl.rate)
+    cl.delayed = delay > cl.interval
+    cl.next_snapshot = s.now+max(delay,cl.interval)
+    return .None
+}
+
+drop :: proc(s: ^Server,cl: ^Client,reason: string) -> core.Kind {
+    if cl.state < .Connected do return .None
+    cl.state = .Zombie
+    cl.last_packet = s.now
+    for &ch in s.challenges {
+        if ch.address == cl.address && ch.token == cl.channel.challenge do ch = {}
+    }
+    _,err := invoke(s,.Disconnect,cl.number)
+    if err != .None do return err
+    // Leave the channel alive during the zombie interval for retransmission.
+    cl.state = .Primed
+    if cl.sequence-cl.ack >= 64 do cl.ack = cl.sequence
+    buf: [1024]byte
+    prefix := "disconnect \""
+    n := copy(buf[:],prefix)
+    n += copy(buf[n:1020],reason)
+    buf[n] = '"'
+    queue(cl,string(buf[:n+1]))
+    cl.state = .Zombie
+    cl.next_snapshot = s.now+1000
+    return send_snapshot(s,cl)
+}
+
+frame :: proc(s: ^Server,msec: int) -> core.Kind {
+    if s.engine.errors.pending != .None do return s.engine.errors.pending
+    if msec < 0 || msec > 0x70000000-s.now do return core.raise_error(&s.engine.errors,.Drop,"server clock overflow")
+    fps := number(s,"sv_fps")
+    if fps < 1 do fps = 10
+    scale := c_scale(s)
+    tick := max(1,int(f32(1000/fps)*scale))
+    s.level.residual += msec
+    c.execute(&s.console) or_return
+    sync_info(s) or_return
+    for s.level.residual >= tick {
+        s.level.residual -= tick
+        s.now += tick
+        s.level.time += i32(tick)
+        _,err := invoke(s,.Frame,int(s.level.time))
+        if err != .None do return err
+    }
+    for &cl in s.clients {
+        if cl.state == .Free do continue
+        age := s.now-cl.last_packet
+        if cl.state == .Zombie {
+            if age > 1000*number(s,"sv_zombietime") { release_client(&cl); continue }
+        } else if age > 1000*number(s,"sv_timeout") {
+            cl.timeouts += 1
+            if cl.timeouts > 5 {
+                drop(s,&cl,"timed out") or_return
+                release_client(&cl)
+                continue
+            }
+        } else { cl.timeouts = 0 }
+        if cl.state != .Connected && s.now >= cl.next_snapshot do send_snapshot(s,&cl) or_return
+    }
+    return .None
+}

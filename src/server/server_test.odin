@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package server
+
+import "core:testing"
+import "core:fmt"
+import "../core"
+import net "../net"
+import p "../protocol"
+import c "../console"
+
+@(private)
+Capture :: struct {
+    data: [p.MAX_MESSAGE]byte,
+    n,count: int,
+}
+@(private)
+capture :: proc(host: rawptr, to: net.Address, data: []byte) {
+    cap := cast(^Capture)host
+    cap.n = copy(cap.data[:],data)
+    cap.count += 1
+}
+
+@(test)
+lifecycle :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2) == .None)
+    defer destroy(s)
+    cap: Capture
+    s.send,s.host = capture,&cap
+    _,err := c.set(&s.console,"sv_pure","0",.Engine)
+    testing.expect(t,err == .None && begin_level(s,"arena",123,25) == .None)
+    s.level.loading = false
+    from,_ := net.parse("127.0.0.1:29000")
+    buf: [1400]byte
+    testing.expect(t,packet(s,from,net.packet(buf[:],"getchallenge 5 Quake3Arena")) == .None)
+    token := s.challenges[0].token
+    testing.expect(t,token != 0 && string(net.challenge_reply(buf[:],token,5)) == string(cap.data[:cap.n]))
+    text: [512]byte
+    info := fmt.bprintf(text[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",token)
+    testing.expect(t,connect(s,from,info) == .None)
+    cl := &s.clients[0]
+    testing.expect(t,cl.state == .Connected && cl.name == "unit" && cap.count == 2)
+    testing.expect(t,connect(s,from,info) == .None && cap.count == 2)
+    testing.expect(t,prime(s,cl) == .None && cl.state == .Primed)
+    testing.expect(t,set_config(s,9,"changed") == .None && cl.pending[9])
+    remote := p.Channel{client=true,outgoing=1,challenge=token,qport=7}
+    data: [1400]byte
+    m := p.Message{data=data[:]}
+    p.write_bits(&m,123,32)
+    p.write_bits(&m,1,32)
+    p.write_bits(&m,0,32)
+    p.write_bits(&m,4,8)
+    p.write_bits(&m,1,32)
+    p.write_string(&m,"userinfo \"\\name\\new\"")
+    p.write_bits(&m,3,8)
+    p.write_bits(&m,1,8)
+    p.write_command(&m,25~1,{},p.Command{serverTime=50})
+    p.write_bits(&m,5,8)
+    d,status := p.transmit(&remote,data[:p.size(&m)],buf[:])
+    testing.expect(t,status == .Complete)
+    for i in 0..<len(d) {
+        testing.expect(t,packet(s,from,d[:i]) == .None && cl.received == 0 && cl.channel.incoming == 0)
+    }
+    d[6] ~= 1
+    testing.expect(t,packet(s,from,d) == .None && cl.state == .Primed)
+    d[6] ~= 1
+    testing.expect(t,packet(s,from,d) == .None && cl.state == .Active)
+    testing.expect(t,cl.name == "new" && cl.received == 1 && cl.sequence == 1 && cl.last.serverTime == 50)
+    testing.expect(t,packet(s,from,d) == .None && cl.sequence == 1)
+    // Skip sequence 2, then deliver it after 3. Neither its address nor
+    // its commands can replace those of the last accepted packet.
+    late_buf: [1400]byte
+    late,_ := p.transmit(&remote,data[:p.size(&m)],late_buf[:])
+    current,_ := p.transmit(&remote,data[:p.size(&m)],buf[:])
+    testing.expect(t,packet(s,from,current) == .None && cl.channel.incoming == 3)
+    stale := from
+    stale.port += 1
+    testing.expect(t,packet(s,stale,late) == .None && cl.address == from && cl.channel.incoming == 3)
+    testing.expect(t,frame(s,99) == .None && s.now == 50 && s.level.residual == 49)
+    testing.expect(t,frame(s,1) == .None && s.now == 100)
+    _,err = c.set(&s.console,"sv_timeout","1",.Engine)
+    testing.expect(t,err == .None)
+    for _ in 0..<27 do testing.expect(t,frame(s,50) == .None)
+    testing.expect(t,cl.state == .Free)
+    testing.expect(t,connect(s,from,info) == .None && cl.state == .Free)
+    fresh := issue(s,from)
+    info = fmt.bprintf(text[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\again",fresh)
+    testing.expect(t,connect(s,from,info) == .None && cl.state == .Connected && cl.name == "again")
+}
+
+@(test)
+remote_console :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1) == .None)
+    defer destroy(s)
+    cap: Capture
+    s.send,s.host = capture,&cap
+    _,err := c.set(&s.console,"rconPassword","fixture",.Engine)
+    testing.expect(t,err == .None)
+    from,_ := net.parse("127.0.0.1:29000")
+    buf: [512]byte
+    testing.expect(t,packet(s,from,net.packet(buf[:],"rcon wrong set sv_hostname bad")) == .None)
+    testing.expect(t,value(s,"sv_hostname") != "bad" && string(cap.data[4:cap.n]) == "print\nBad rconpassword.\n")
+    testing.expect(t,packet(s,from,net.packet(buf[:],"rcon fixture set sv_hostname good")) == .None)
+    testing.expect(t,value(s,"sv_hostname") == "good")
+}
