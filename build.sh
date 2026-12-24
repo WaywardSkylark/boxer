@@ -6,7 +6,7 @@ mkdir -p build
 case "${1:-build}" in
   build) odin build src -out:build/iodinquake3 -thread-count:2 ;;
   test)
-    for p in core protocol console files vm net server render; do
+    for p in core protocol console files vm net server render world; do
       odin test src/$p -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true -define:ODIN_TEST_THREADS=2 -thread-count:2 -out:build/$p-tests
     done ;;
   *) echo "usage: ./build.sh [build|test]" >&2; exit 2 ;;
