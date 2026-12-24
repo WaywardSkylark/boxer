@@ -12,11 +12,13 @@ Map_State :: struct {
 	scene: ^ms.Scene,
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
-	pipelines:[]vk.Pipeline,
+	pipelines:[dynamic]vk.Pipeline,
 	format:vk.Format,
-	white,fog:int,
+	white,fog,dlight:int,
 	indices: [FRAME_COUNT]Buffer,
-	pictures: []int,
+	pictures: [dynamic]int,
+	posters:[dynamic]int,
+	video:[16]Video_Cache,
 	atlas, missing: int,
 }
 
@@ -25,6 +27,7 @@ free_map :: proc(r: ^Renderer) {
 	free_pipelines(r)
 	for &b in r.level.indices do free_buffer(r.device, &b)
 	delete(r.level.pictures)
+	delete(r.level.posters)
 	r.level = {}
 }
 
@@ -38,7 +41,7 @@ free_pipelines :: proc(r:^Renderer) {
 // and can reattach it to a fresh device after a restart.
 attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.Kind {
 	l := &r.level
-	if l.scene != nil || len(level.vertices) == 0 || level.max_indices == 0 {
+	if l.scene != nil || level.max_indices == 0 {
 		return fail(r,"Invalid map attachment")
 	}
 	l.scene = level
@@ -46,6 +49,8 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		mapped_buffer(r,&b,vk.DeviceSize(size_of(ms.Draw_Vertex)*level.max_vertices),{.VERTEX_BUFFER}) or_return
 	}
 	l.white=add_picture(r,Pixels{1,1,[]byte{255,255,255,255}},false) or_return
+	blob:=ms.light_image()
+	l.dlight=add_picture(r,Pixels{16,16,blob[:]},false,true) or_return
 	for &b in l.indices {
 		mapped_buffer(r,&b,vk.DeviceSize(4*level.max_indices),{.INDEX_BUFFER}) or_return
 	}
@@ -58,9 +63,19 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		defer delete(pixels)
 		l.fog=add_picture(r,Pixels{256,32,pixels},false,true) or_return
 	}
-	l.pictures = make([]int,len(level.sources))
+	return sync_images(r,files)
+}
+
+// Registration is append-only for a level. Existing descriptor sets and
+// pipelines remain valid for earlier frames still in flight.
+sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
+	l:=&r.level
+	level:=l.scene
+	start:=len(l.pictures)
+	if start==len(level.sources) {return .None}
 	grid_id, sky_id := -1,-1
-	for source,i in level.sources {
+	for i in start..<len(level.sources) {
+		source:=level.sources[i]
 		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)
 		if !found {
@@ -68,10 +83,10 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 				if sky_id < 0 {
 					sky_id = add_picture(r,Pixels{1,1,[]byte{45,64,92,255}},false) or_return
 				}
-				l.pictures[i] = sky_id
+				append(&l.pictures,sky_id)
 			} else {
 				if grid_id < 0 { grid_id = add_picture(r,p) or_return }
-				l.pictures[i] = grid_id
+				append(&l.pictures,grid_id)
 				l.missing += 1
 			}
 			continue
@@ -82,8 +97,10 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 			base.width,base.height = reduce(base.rgba,p.width,p.height,true)
 			base.rgba = base.rgba[:4*base.width*base.height]
 		}
-		l.pictures[i] = add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
+		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
+		append(&l.pictures,id)
 	}
+	append(&l.posters,..l.pictures[start:])
 	flush_uploads(r) or_return
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
 }
@@ -111,12 +128,38 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	vk.CmdBindVertexBuffers(cmd,0,1,&vb.handle,&offset)
 	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)
 	last:=-1
-	for batch in s.batches {
+	camera:=&l.camera
+	span:=0
+	weapon:=false
+	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
+	for batch,i in s.batches {
+		for span<len(s.spans) && s.spans[span].first==i {
+			view:=&s.spans[span]
+			span+=1
+			camera=&view.camera
+			weapon=false
+			vp=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
+			vk.CmdSetViewport(cmd,0,1,&vp)
+			rect:=vk.Rect2D{offset={view.x,view.y},extent={u32(view.width),u32(view.height)}}
+			vk.CmdSetScissor(cmd,0,1,&rect)
+			if view.clear_depth {
+				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
+				if has_stencil(r) do clear.aspectMask+={.STENCIL}
+				clear.clearValue.depthStencil={1,0}
+				area:=vk.ClearRect{rect=rect,layerCount=1}
+				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
+			}
+		}
+		if weapon!=batch.weapon {
+			weapon=batch.weapon
+			vp.maxDepth=weapon ? 0.3 : 1
+			vk.CmdSetViewport(cmd,0,1,&vp)
+		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
 			last=batch.mode
 		}
-		mvp:=batch.sky ? l.camera.sky : l.camera.transform
+		mvp:=batch.sky ? camera.sky : camera.transform
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
 		options:=s.modes[batch.mode].state>>28
 		if batch.sky do options|=8
@@ -124,8 +167,20 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		id:=l.white
 		if batch.picture==ms.ATLAS {id=l.atlas}
 		else if batch.picture==ms.FOG {id=l.fog}
+		else if batch.picture==ms.DLIGHT {id=l.dlight}
+		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
+}
+
+// The client fills the game through api.Calls between begin_frame and
+// game_frame. Attach the scene after end_level and before creating targets.
+game_frame :: proc(r:^Renderer,g:^ms.Game) -> (drawn:bool,kind:engine.Kind) {
+	if !g.ready || r.level.scene!=&g.scene {return false,fail(r,"Unattached game scene")}
+	sync_images(r,g.files) or_return
+	sync_video(r,g) or_return
+	if r.target.pass!=0 && len(r.level.pipelines)!=len(g.scene.modes) do create_pipeline(r) or_return
+	return frame(r,{u32(g.config.width),u32(g.config.height)},nil)
 }

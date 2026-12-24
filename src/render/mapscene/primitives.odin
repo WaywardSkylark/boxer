@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena tr_surface.c and tr_backend.c.
+// Copyright (C) 1999-2005 Id Software, Inc.
+package mapscene
+
+import "core:math"
+import "core:slice"
+import engine "../../core"
+import world "../../world"
+import "../api"
+
+quad :: proc(s:^Scene,points:[4]Vec,normal:Vec,uv:[4]UV,color:[4]byte) {
+	if len(s.indices)+6>cap(s.indices) || len(s.scratch)+4>cap(s.scratch) {overflow(s);return}
+	k:=u32(len(s.scratch))
+	for pos,i in points do append(&s.scratch,Vertex{pos=pos,normal=normal,uv=uv[i],color=color})
+	append(&s.indices,k,k+1,k+2,k,k+2,k+3)
+}
+
+draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> engine.Kind {
+	g:=game(data)
+	s:=&g.scene
+	m:=material(g,id)
+	if !g.ready || m==nil || g.config.width<=0 || g.config.height<=0 {return .None}
+	if len(s.spans)==0 || s.spans[len(s.spans)-1].clear_depth {
+		if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
+		c:Camera
+		c.transform={2/f32(g.config.width),0,0,-1,0,2/f32(g.config.height),0,-1,0,0,1,0,0,0,0,1}
+		append(&s.spans,Span{len(s.batches),c,0,0,g.config.width,g.config.height,false})
+	}
+	clear(&s.scratch)
+	first:=len(s.indices)
+	quad(s,{{x,y,0},{x+w,y,0},{x+w,y+h,0},{x,y+h,0}},{0,0,1},
+	     {{s1,t1},{s2,t1},{s2,t2},{s1,t2}},g.color)
+	submit(g,&s.spans[len(s.spans)-1].camera,m,nil,first)
+	return .None
+}
+
+polygons :: proc(g:^Game,c:^Camera) {
+	s:=&g.scene
+	for p in g.polys {
+		m:=material(g,p.shader)
+		first:=len(s.indices)
+		if m==nil {continue}
+		if (p.count-2)*3>cap(s.indices)-first {overflow(s);continue}
+		clear(&s.scratch)
+		for v in g.verts[p.first:p.first+p.count] do append(&s.scratch,Vertex{pos=v.xyz,uv=v.st,color=v.modulate})
+		for i in 2..<p.count do append(&s.indices,0,u32(i-1),u32(i))
+		box:=api.Bounds{s.scratch[0].pos,s.scratch[0].pos}
+		for &v in s.scratch {
+			for x,i in v.pos {
+				box[0][i]=min(box[0][i],x)
+				box[1][i]=max(box[1][i],x)
+			}
+		}
+		submit(g,c,m,nil,first,false,fog_at(s,box))
+	}
+}
+
+perpendicular :: proc(v:Vec) -> Vec {
+	k:=0
+	for x,i in v do if abs(x)<abs(v[k]) {k=i}
+	a:Vec
+	a[k]=1
+	return unit(a-v*world.dot(a,v))
+}
+
+stamp :: proc(s:^Scene,o,right,up,n:Vec,color:[4]byte) {
+	quad(s,{o-right+up,o+right+up,o+right-up,o-right-up},n,{{0,0},{1,0},{1,1},{0,1}},color)
+}
+
+effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
+	m:=material(g,e.custom_shader)
+	if e.kind==.Beam && m==nil do m=material(g,g.beam)
+	if m==nil {return}
+	s:=&g.scene
+	clear(&s.scratch)
+	first:=len(s.indices)
+	start,end:=e.old_origin,e.origin
+	if e.kind==.Lightning {start,end=end,start}
+	dir:=unit(end-start)
+	length:=math.sqrt(world.dot(end-start,end-start))
+	color:=e.shader_rgba
+	switch e.kind {
+	case .Sprite:
+		a:=e.rotation*(math.PI/180)
+		r,u:=math.cos(a)*e.radius,math.sin(a)*e.radius
+		stamp(s,e.origin,c.right*r+c.up*u,c.up*r-c.right*u,-c.forward,color)
+	case .Rail_Core,.Lightning:
+		side:=unit(cross(unit(start-c.eye),unit(end-c.eye)))
+		reps:=e.kind==.Lightning ? 4 : 1
+		width:=e.kind==.Lightning ? f32(8) : f32(6)
+		for i in 0..<reps {
+			d:=side*width
+			k:=len(s.scratch)
+			quad(s,{start+d,start-d,end-d,end+d},-c.forward,
+			     {{0,0},{0,1},{length/256,1},{length/256,0}},color)
+			if k<len(s.scratch) do for j in 0..<3 {s.scratch[k].color[j]/=4}
+			side=(side+cross(dir,side))*0.70710678
+		}
+	case .Rail_Rings:
+		right:=perpendicular(dir)
+		up:=cross(dir,right)
+		count:=clamp(int(length/32)-1,1,2048)
+		for i in 0..<count {
+			o:=start+dir*(32*f32(i+int(count>1)))
+			stamp(s,o,right*2.828427,up*2.828427,-dir,color)
+		}
+	case .Beam:
+		right:=perpendicular(dir)*4
+		up:=cross(dir,right)
+		for i in 0..<6 {
+			x,y:=f32(i)*(math.PI/3),f32(i+1)*(math.PI/3)
+			a,b:=right*math.cos(x)+up*math.sin(x),right*math.cos(y)+up*math.sin(y)
+			quad(s,{start+a,end+a,end+b,start+b},unit(a+b),{{0,0},{1,0},{1,1},{0,1}},{255,0,0,255})
+		}
+	case .Model,.Poly,.Portal_Surface:return
+	}
+	input:=Inputs{entity=e}
+	submit(g,c,m,&input,first,false,fog_at(s,{e.origin-e.radius,e.origin+e.radius},true))
+}
+
+render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
+	g:=game(data)
+	s:=&g.scene
+	if !g.ready {return bad(g,"Level registration incomplete")}
+	if r.x<0 || r.y<0 || r.x>g.config.width-r.width || r.y>g.config.height-r.height {return bad(g,"View outside target")}
+	if r.width<=0 || r.height<=0 || !(r.fov_x>0 && r.fov_x<180 && r.fov_y>0 && r.fov_y<180) {
+		return bad(g,"Invalid refdef")
+	}
+	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
+	c:=view_camera(r)
+	if r.flags&api.RDF_NOWORLDMODEL==0 {
+		if s.w==nil {return bad(g,"Missing world")}
+		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
+		if g.portals {
+			if sub,ok:=find_portal(g,&c,r);ok {
+				if len(s.spans)+2>cap(s.spans) {return bad(g,"View limit")}
+				first:=len(s.batches)
+				s.pvs_origin=&sub.pvs
+				draw_view(g,r,sub.camera,true)
+				s.pvs_origin=nil
+				if sub.mirror {
+					for &b in s.batches[first:] do b.mode=g.reverse[b.mode]
+				}
+				if len(s.output)>(s.max_vertices-262144)/2+262144 || len(s.indices)>(s.max_indices-524288)/2+524288 ||
+				   len(s.batches)>cap(s.batches)-(len(s.groups)*41+16) {return bad(g,"Portal view budget")}
+			}
+		}
+	}
+	draw_view(g,r,c,false)
+	return clear_scene(g)
+}
+
+draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
+	s:=&g.scene
+	c:=camera_value
+	g.view=&c
+	defer g.view=nil
+	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true})
+	s.time=f32(r.time)*0.001
+	g.has_volume=false
+	s.text=r.text
+	no_world:=r.flags&api.RDF_NOWORLDMODEL!=0
+	if !no_world {
+		s.area_mask=r.area_mask
+		s.lights=g.lights[:]
+		draw_world(s,&c)
+	}
+	for &e in g.entities {
+		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}
+		hidden:=!sub && e.renderfx&api.RF_THIRD_PERSON!=0
+		if hidden && g.shadows!=3 {continue}
+		if e.kind==.Model do draw_mesh(g,&c,&e,no_world,hidden)
+	}
+	finish_shadow(g,&c)
+	polygons(g,&c)
+	for &e in g.entities {
+		if e.kind!=.Model && e.renderfx&(sub ? api.RF_FIRST_PERSON : api.RF_THIRD_PERSON)==0 do effect(g,&c,&e)
+	}
+	first:=s.spans[len(s.spans)-1].first
+	// Keep a shader's passes together and preserve submission order on
+	// ties. Sort just this view, leaving HUD and portal spans intact.
+	slice.stable_sort_by(s.batches[first:],proc(a,b:Batch) -> bool {return a.sort<b.sort})
+	if g.flares && !no_world do draw_flares(g,&c,r,first)
+}
+
+// Expand an entity or world text deformation against the 16 by 16 font.
+text_quads :: proc(s:^Scene,c:^Camera,first:int,index:int) {
+	if len(s.scratch)<4 {return}
+	center:Vec
+	lo,hi:=s.scratch[0].pos.z,s.scratch[0].pos.z
+	for v in s.scratch[:4] {
+		center+=v.pos*0.25
+		lo=min(lo,v.pos.z);hi=max(hi,v.pos.z)
+	}
+	up:=Vec{0,0,(hi-lo)*0.5}
+	left:=cross(s.scratch[0].normal,Vec{0,0,-1})*(-0.75*up.z)
+	text:=s.text[index][:]
+	for ch,i in text {
+		if ch==0 {text=text[:i];break}
+	}
+	clear(&s.scratch)
+	resize(&s.indices,first)
+	for ch,i in text {
+		if ch==' ' {continue}
+		o:=center+left*f32(len(text)-1-2*i)
+		x,y:=f32(ch&15)/16,f32(ch>>4)/16
+		d::1.0/16
+		quad(s,{o+left+up,o-left+up,o-left-up,o+left-up},-c.forward,
+		     {{x,y},{x+d,y},{x+d,y+d},{x,y+d}},255)
+	}
+}

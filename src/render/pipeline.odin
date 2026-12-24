@@ -41,7 +41,7 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 		{format = t.format, samples = {._1}, loadOp = .CLEAR, storeOp = .STORE,
 		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = final},
 		{format = r.depth_format, samples = {._1}, loadOp = .CLEAR, storeOp = .DONT_CARE,
-		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = .DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
+		 stencilLoadOp = .CLEAR, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = .DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
 	}
 	color := vk.AttachmentReference{0, .COLOR_ATTACHMENT_OPTIMAL}
 	depth := vk.AttachmentReference{1, .DEPTH_STENCIL_ATTACHMENT_OPTIMAL}
@@ -80,7 +80,7 @@ shader :: proc(r: ^Renderer, bytes: []byte) -> (module: vk.ShaderModule, kind: e
 
 create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	l:=&r.level
-	if l.scene!=nil && l.pipelines!=nil && l.format==r.target.format {return .None}
+	if l.scene!=nil && len(l.pipelines)==len(l.scene.modes) && l.format==r.target.format {return .None}
 	vs, fs := #load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv")
 	if r.level.scene != nil {
 		vs, fs = #load("shaders/map.vert.spv"), #load("shaders/map.frag.spv")
@@ -90,10 +90,13 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	frag := shader(r, fs) or_return
 	defer vk.DestroyShaderModule(r.device, frag, nil)
 	if l.scene==nil {return graphics(r,vert,frag,{},&r.target.pipeline)}
-	free_pipelines(r)
+	if l.format!=r.target.format do free_pipelines(r)
 	l.format=r.target.format
-	l.pipelines=make([]vk.Pipeline,len(l.scene.modes))
-	for m,i in l.scene.modes do graphics(r,vert,frag,m,&l.pipelines[i]) or_return
+	for i in len(l.pipelines)..<len(l.scene.modes) {
+		p:vk.Pipeline
+		graphics(r,vert,frag,l.scene.modes[i],&p) or_return
+		append(&l.pipelines,p)
+	}
 	return .None
 }
 
@@ -123,7 +126,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 	dynamic_info := vk.PipelineDynamicStateCreateInfo{sType = .PIPELINE_DYNAMIC_STATE_CREATE_INFO, dynamicStateCount = 2, pDynamicStates = &dyn[0]}
 	raster := vk.PipelineRasterizationStateCreateInfo{sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
 		polygonMode = .FILL, lineWidth = 1}
-	ms := vk.PipelineMultisampleStateCreateInfo{sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = {._1}}
+	multisample := vk.PipelineMultisampleStateCreateInfo{sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = {._1}}
 	depth := vk.PipelineDepthStencilStateCreateInfo{sType = .PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
 		depthTestEnable = true, depthWriteEnable = true, depthCompareOp = .LESS}
 	attachment := vk.PipelineColorBlendAttachmentState{colorWriteMask = {.R,.G,.B,.A}, blendEnable = true,
@@ -152,10 +155,27 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		attachment.dstColorBlendFactor=blend_factor((m.state>>4)&15,false)
 		attachment.srcAlphaBlendFactor=attachment.srcColorBlendFactor
 		attachment.dstAlphaBlendFactor=attachment.dstColorBlendFactor
+		if m.state&(ms.STENCIL_ADD|ms.STENCIL_SUB|ms.STENCIL_SHADE)!=0 {
+			if !has_stencil(r) {attachment.colorWriteMask={}}
+			else {
+				depth.stencilTestEnable=true
+				st:=vk.StencilOpState{compareOp=.ALWAYS,compareMask=255,writeMask=255}
+				if m.state&ms.STENCIL_SHADE!=0 {st.compareOp=.NOT_EQUAL}
+				else {
+					attachment.colorWriteMask={}
+					st.passOp=m.state&ms.STENCIL_ADD!=0 ? .INCREMENT_AND_CLAMP : .DECREMENT_AND_CLAMP
+				}
+				depth.front,depth.back=st,st
+			}
+		}
 	}
 	info := vk.GraphicsPipelineCreateInfo{sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = &stages[0],
 		pVertexInputState = &vertex, pInputAssemblyState = &assembly, pViewportState = &viewport, pRasterizationState = &raster,
-		pMultisampleState = &ms, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
+		pMultisampleState = &multisample, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
 		layout = r.layout, renderPass = r.target.pass, basePipelineIndex = -1}
 	return check(r, vk.CreateGraphicsPipelines(r.device, r.cache, 1, &info, nil, dst), "CreateGraphicsPipelines")
+}
+
+has_stencil :: proc(r:^Renderer) -> bool {
+	return r.depth_format==.D32_SFLOAT_S8_UINT || r.depth_format==.D24_UNORM_S8_UINT
 }

@@ -146,7 +146,9 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	create_pass(r) or_return
 	create_pipeline(r) or_return
 	for &a in t.attachments {
-		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, {.DEPTH}) or_return
+		aspects:vk.ImageAspectFlags={.DEPTH}
+		if has_stencil(r) do aspects+={.STENCIL}
+		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, aspects) or_return
 		views := [2]vk.ImageView{a.color.view, a.depth.view}
 		info := vk.FramebufferCreateInfo{sType = .FRAMEBUFFER_CREATE_INFO, renderPass = t.pass,
 			attachmentCount = 2, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}

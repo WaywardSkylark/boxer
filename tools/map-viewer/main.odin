@@ -17,7 +17,7 @@ import render "../../src/render"
 import scene "../../src/render/mapscene"
 
 Options :: struct {
-	root, name, png: string,
+	root, name, png, job: string,
 	view: scene.View,
 	fixed, benchmark, validation, inspect, frozen: bool,
 	ms:int,
@@ -31,6 +31,10 @@ options :: proc(args: []string) -> (o: Options, ok: bool) {
 			if args[i] == "--root" { o.root = args[i+1] }
 			else { o.png = args[i+1] }
 			i += 1
+		case "--job":
+			i+=1
+			if i>=len(args) {return}
+			o.job=args[i]
 		case "--time":
 			i+=1
 			if i>=len(args) {return}
@@ -73,6 +77,7 @@ App :: struct {
 read_map :: proc(a: ^App) -> engine.Kind {
 	fs.init(&a.files,&a.e.errors,"")
 	fs.add_game(&a.files,a.o.root,"baseq3") or_return
+	if a.o.job!="" {return .None}
 	path := strings.concatenate({"maps/",a.o.name,".bsp"})
 	defer delete(path)
 	f,ok := fs.open(&a.files,path)
@@ -196,6 +201,7 @@ fly :: proc(a: ^App) -> engine.Kind {
 run :: proc(a: ^App) -> engine.Kind {
 	start := time.tick_now()
 	read_map(a) or_return
+	if a.o.job!="" {return job(a)}
 	scene.build(&a.level,&a.w,&a.files) or_return
 	a.level.time=f32(a.o.ms)*0.001
 	a.view = a.o.fixed ? a.o.view : scene.spawn(a.w.entities)

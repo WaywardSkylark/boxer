@@ -8,6 +8,7 @@ import sh "../script"
 Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
 Pass :: struct { mode:int, pictures:[8]int }
 Group :: struct {
+	light_modes:[2]int,
 	shader,fog,fog_mode:int,
 	program: sh.Shader,
 	passes:[8]Pass,
@@ -51,6 +52,9 @@ group :: proc(s:^Scene,shader,lm,fog:int) -> int {
 		g.program=sh.implicit(name,lm)
 	}
 	register(s,&g.program,&g,lm>=0)
+	if g.program.sort<=3 {
+		for &id,k in g.light_modes do id=mode(s,{sh.EQUAL|u32(0x23-k),g.program.cull,g.program.offset})
+	}
 	if fog>=0 && (g.program.sort<=3 || g.program.contents&64!=0) {
 		state:u32=0x65
 		if g.program.sort<=3 do state|=sh.EQUAL
@@ -93,6 +97,9 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 		}
 		for &d in program.deforms[:program.deform_count] do deform(s.scratch[start:],&d,c,t)
 	}
+	for d in program.deforms[:program.deform_count] {
+		if d.kind>=.Text0 do text_quads(s,c,first,int(d.kind)-int(sh.Deform_Type.Text0))
+	}
 	count:=len(s.indices)-first
 	if count==0 {return}
 	for &p,i in program.stages[:program.count] {
@@ -113,12 +120,13 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 			}
 			append(&s.output,Draw_Vertex{v.pos,uv,color})
 		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base)})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false})
 	}
+	project_lights(s,g,first,count)
 	if g.fog_mode>=0 {
 		fog:=&s.fogs[g.fog]
 		base:=len(s.output)
 		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base)})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false})
 	}
 }

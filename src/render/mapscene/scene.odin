@@ -2,6 +2,8 @@
 package mapscene
 
 import "core:math"
+import "core:fmt"
+import "../md3"
 import sh "../script"
 import "core:strings"
 import world "../../world"
@@ -17,8 +19,17 @@ Face :: struct {
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32 }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
 Scene :: struct {
+	dropped:u64,
+	grid: Light_Grid,
+	spans: [dynamic]Span,
+	area_mask:[32]byte,
+	pvs_origin:^Vec,
+	text:[8][32]byte,
+	sines: md3.Sines,
+	lights: []Light,
+	light_left: int,
 	w: ^world.World,
 	library:sh.Library,
 	fogs:[]Fog,
@@ -50,6 +61,7 @@ Scene :: struct {
 destroy :: proc(s: ^Scene) {
 	sh.destroy(&s.library)
 	delete(s.clouds)
+	delete(s.spans)
 	delete(s.models)
 	delete(s.fogs)
 	delete(s.groups)
@@ -83,6 +95,7 @@ lighting :: proc(rgb: [3]byte) -> [4]byte {
 atlas :: proc(s: ^Scene) -> []byte {
 	size := s.tile_count*128
 	pixels := make([]byte, size*size*4)
+	if s.w==nil {return pixels}
 	for &tile,i in s.w.lightmaps {
 		x,y := (i%s.tile_count)*128,(i/s.tile_count)*128
 		for k in 0..<128*128 {
@@ -115,13 +128,15 @@ lightmap_index :: proc(surf:^world.Surface) -> int {
 	return surf.kind==3 ? -3 : int(surf.lightmap)
 }
 
-build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
+build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
+	s.grid=grid_for_world(w)
+	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
-	sh.load(&s.library,files) or_return
+	if !game_owned do sh.load(&s.library,files) or_return
 	_ = mode(s,{sh.DEPTH_WRITE,.Both,false})
 	read_fogs(s)
-	s.models=instances(w)
+	if !game_owned do s.models=instances(w)
 	s.faces = make([]Face,len(w.surfaces))
 	for &face in s.faces do face.picture = -1
 	model := w.models[0]
@@ -151,7 +166,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 	}
 	for i in 0..<len(w.surfaces) {
 		m:=owners[i]
-		if (i<start || i>=end) && m==nil {continue}
+		if (i<start || i>=end) && m==nil && !game_owned {continue}
 		surf := &w.surfaces[i]
 		if w.shaders[surf.shader].flags & NODRAW != 0 || sky_flags[surf.shader] || surf.kind == 4 || surf.vertices == 0 { continue }
 		face := &s.faces[i]
@@ -194,11 +209,19 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 		}
 		group_info:=&s.groups[face.picture]
 		s.max_vertices+=int(face.count)*(group_info.program.count+int(group_info.fog_mode>=0))
+		for d in group_info.program.deforms[:group_info.program.deform_count] {
+			if d.kind>=.Text0 {s.max_vertices+=128*(group_info.program.count+1);s.max_indices+=192;break}
+		}
 		if s.max_vertices>4_000_000 || len(s.vertices)>2_000_000 || s.max_indices>12_000_000 {
 			return engine.raise_error(files.errors,.Drop,"Map geometry budget exceeded")
 		}
 	}
 	s.heads = make([]int,len(s.groups))
+	s.max_vertices+=LIGHT_VERTICES
+	s.max_indices+=LIGHT_VERTICES
+	reserve(&s.visible,len(w.leaves))
+	reserve(&s.scratch,max(128,len(s.vertices)))
+	reserve(&s.batches,len(s.groups)*41+16)
 	reserve(&s.output,s.max_vertices)
 	reserve(&s.indices,s.max_indices)
 	return .None
@@ -206,7 +229,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System) -> engine.Kind {
 
 mark :: proc(s: ^Scene, c: ^Camera) {
 	w := s.w
-	s.leaf = leaf_at(w,c.eye)
+	s.leaf = leaf_at(w,s.pvs_origin!=nil ? s.pvs_origin^ : c.eye)
 	here := w.leaves[s.leaf]
 	if s.cluster != int(here.cluster) {
 		s.cluster = int(here.cluster)
@@ -223,6 +246,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	mark_inline(s,c)
 	for i in s.visible {
 		l := &w.leaves[i]
+		if l.area>=0 && l.area<256 && s.area_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
 		if s.cluster >= 0 && !w.no_areas && l.area >= 0 && here.area >= 0 &&
 		   w.flood[l.area] != w.flood[here.area] { continue }
 		bounds: world.Bounds
@@ -242,20 +266,35 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 }
 
 collect :: proc(s:^Scene,c:^Camera) {
-	mark(s,c)
 	clear(&s.indices)
 	clear(&s.output)
 	clear(&s.batches)
+	s.light_left=LIGHT_VERTICES
+	draw_world(s,c)
+}
+
+draw_world :: proc(s:^Scene,c:^Camera) {
+	mark(s,c)
+	for id in s.order {
+		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
+	}
 	if s.has_sky {
+		base:=i32(len(s.output))
+		first:=u32(len(s.indices))
 		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
 		for pic,i in s.sky {
 			k:=u32(4*i)
 			append(&s.indices,k,k+1,k+2,k+2,k+3,k)
-			append(&s.batches,Batch{pic,u32(6*i),6,true,0,0})
+			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false})
 		}
 	}
 	draw_clouds(s,c)
 	for id in s.order {
-		if s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
+		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
+}
+
+overflow :: proc(s:^Scene) {
+	s.dropped+=1
+	if s.dropped==1 do fmt.eprintln("Renderer submission buffer full. Further drops counted for this level.")
 }

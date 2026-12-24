@@ -52,13 +52,19 @@ flush_uploads :: proc(r: ^Renderer) -> engine.Kind {
 
 // A fence protects each reusable mapped range. A mip can span many ranges.
 // Copies and subsequent rendering are ordered on the same graphics queue.
-upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data: []byte) -> engine.Kind {
+upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data: []byte, update:=false) -> engine.Kind {
 	ring := &r.upload
 	stride := w*4
 	barrier := vk.ImageMemoryBarrier{sType = .IMAGE_MEMORY_BARRIER, image = image,
 		subresourceRange = {aspectMask = {.COLOR}, baseMipLevel = level, levelCount = 1, layerCount = 1},
 		srcQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
 		oldLayout = .UNDEFINED, newLayout = .TRANSFER_DST_OPTIMAL, dstAccessMask = {.TRANSFER_WRITE}}
+	src:=vk.PipelineStageFlags{.TOP_OF_PIPE}
+	if update {
+		barrier.oldLayout=.SHADER_READ_ONLY_OPTIMAL
+		barrier.srcAccessMask={.SHADER_READ}
+		src={.FRAGMENT_SHADER}
+	}
 	for y := 0; y < h; {
 		if ring.used+stride > SLOT_BYTES { flush_uploads(r) or_return }
 		f := &ring.slots[ring.next]
@@ -72,7 +78,7 @@ upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data:
 		dst := cast([^]byte)ring.buffer.mapped
 		copy(dst[offset:offset+stride*lines], data[y*stride:(y+lines)*stride])
 		if y == 0 {
-			vk.CmdPipelineBarrier(f.cmd, {.TOP_OF_PIPE}, {.TRANSFER}, {}, 0, nil, 0, nil, 1, &barrier)
+			vk.CmdPipelineBarrier(f.cmd, src, {.TRANSFER}, {}, 0, nil, 0, nil, 1, &barrier)
 		}
 		region := vk.BufferImageCopy{bufferOffset = vk.DeviceSize(offset),
 			imageSubresource = {aspectMask = {.COLOR}, mipLevel = level, layerCount = 1},
