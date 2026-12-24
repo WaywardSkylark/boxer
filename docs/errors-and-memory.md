@@ -83,3 +83,10 @@ destroy remaining storage and exit.
   The example covers ordinary aligned map allocations and nested LIFO
   scratch. File stacks, zone tags and allocator corruption checks are
   contracts for their eventual owners.
+
+## Run the example
+
+With Odin dev-2026-12, run `./build.sh && ./build/iodinquake3` from the
+project root. The demo unwinds a syscall drop, loads another level and
+exits after a successful frame. `./build.sh test` runs only the core
+tests with allocator tracking. A leak or bad free fails the run.
