@@ -31,6 +31,9 @@ home_boundary :: proc(t: ^testing.T) {
 	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg.writing", transmute([]byte)string("cut off")) == .None)
 	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg", transmute([]byte)string("new")) == .None)
 	target := strings.concatenate({root, "/baseq3/cfg/a.cfg"})
+	sibling:=strings.concatenate({target,".writing"})
+	defer delete(sibling)
+	testing.expect(t,os.exists(sibling))
 	defer delete(target)
 	when ODIN_OS == .Linux {
 		outside, other_err := os.make_directory_temp("","outside-*", context.allocator)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package files
 
+import "core:crypto"
+import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -299,4 +301,11 @@ checksum :: proc(fs: ^System, f: ^File) -> (value: u32, kind: engine.Kind) {
 		checksum_update(&c, part)
 	}
 	return checksum_end(&c), .None
+}
+
+// Only the writer that exclusively created this sibling may remove it.
+save_sibling :: proc()->string {
+    nonce:u64
+    crypto.rand_bytes((cast(^[8]byte)&nonce)[:])
+    return fmt.aprintf(".save-%016x.writing",nonce)
 }
