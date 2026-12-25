@@ -62,18 +62,72 @@ scan_pads :: proc(p:^Program)->core.Kind {
     return .None
 }
 
+PAD_AXES := [?][4]string{
+    {"+forward","+back","j_forward","j_forward_axis"},
+    {"+moveright","+moveleft","j_side","j_side_axis"},
+    {"+lookdown","+lookup","j_pitch","j_pitch_axis"},
+    {"+left","+right","j_yaw","j_yaw_axis"},
+    {"+moveup","+movedown","j_up","j_up_axis"},
+}
+
+pad_setup :: proc(con:^c.Console,_:[]string)->core.Kind {
+    s:=&owner(con.host).shell
+    joystick:=c.find(con,"in_joystick")
+    if joystick.integer==0 || joystick.latched {
+        c.set(con,"in_joystick","1",.Engine) or_return
+        restart_input(con,nil) or_return
+        c.say(con,"set in_joystick 1\n")
+    }
+    if !sh.enabled(s,"in_joystickUseAnalog") {
+        c.set(con,"in_joystickUseAnalog","1",.Engine) or_return
+        c.say(con,"set in_joystickUseAnalog 1\n")
+    }
+    for pair in ([][2]string{{"j_forward","-0.003876"},{"j_side","0.003876"}}) {
+        v:=c.find(con,pair[0])
+        initial,_:=c.number(v.initial)
+        if v.number==initial {
+            c.set(con,v.name,pair[1],.Engine) or_return
+            c.say(con,"set %s %s\n",v.name,v.value)
+        } else {
+            c.say(con,"kept %s %s\n",v.name,v.value)
+        }
+    }
+    for pair in ([][2]string{
+        {"PAD0_RIGHTTRIGGER","+attack"},{"PAD0_LEFTTRIGGER","+zoom"},
+        {"PAD0_A","+moveup"},{"PAD0_B","+movedown"},{"PAD0_X","+button2"},
+        {"PAD0_LEFTSHOULDER","weapprev"},{"PAD0_RIGHTSHOULDER","weapnext"},
+        {"PAD0_BACK","+scores"},{"PAD0_START","togglemenu"},
+        {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
+        {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
+        {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
+        {"PAD0_RIGHTSTICK_LEFT","+left"},{"PAD0_RIGHTSTICK_RIGHT","+right"},
+    }) {
+        key:=sh.key_number(pair[0])
+        old:=s.bindings[key]
+        if old=="" {
+            sh.bind_key(s,key,pair[1])
+            c.say(con,"bind %s %s\n",pair[0],pair[1])
+        } else {
+            c.say(con,"kept %s %s\n",pair[0],old)
+        }
+        if key>=sh.key_number("PAD0_LEFTSTICK_LEFT") {
+            cmd:=s.bindings[key]
+            for row in PAD_AXES {
+                if (c.same(cmd,row[0]) || c.same(cmd,row[1])) && sh.value(s,row[2])==0 {
+                    c.say(con,"%s inactive while %s is zero\n",pair[0],row[2])
+                }
+            }
+        }
+    }
+    return .None
+}
+
 // Analog directions are determined by their key bindings. A trigger bound
 // to +attack still acts like a button with analog movement enabled.
 axis_binding :: proc(s:^sh.Shell,key:int)->(axis:int,sign:i32) {
     cmd:=s.bindings[key]
     if len(cmd)==0 || cmd[0]!='+' do return 0,0
-    for row in ([][4]string{
-        {"+forward","+back","j_forward","j_forward_axis"},
-        {"+moveright","+moveleft","j_side","j_side_axis"},
-        {"+lookdown","+lookup","j_pitch","j_pitch_axis"},
-        {"+left","+right","j_yaw","j_yaw_axis"},
-        {"+moveup","+movedown","j_up","j_up_axis"},
-    }) {
+    for row in PAD_AXES {
         if c.same(cmd,row[0]) { sign=1 }
         else if c.same(cmd,row[1]) { sign= -1 }
         else { continue }

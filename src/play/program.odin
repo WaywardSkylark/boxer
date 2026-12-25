@@ -116,6 +116,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     c.register(con,"modelist",mode_list)
     pad_settings(con) or_return
     c.register(con,"in_restart",restart_input)
+    c.register(con,"padsetup",pad_setup)
     for v in ([]struct{name,val:string,bits:u32}{
         {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath",home,c.INIT|c.PROTECTED},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
