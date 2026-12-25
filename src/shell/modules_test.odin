@@ -4,6 +4,7 @@ package shell
 import "core:testing"
 import "core:time"
 import "../client"
+import p "../protocol"
 import "../core"
 import "../files"
 import "../vm"
@@ -127,5 +128,33 @@ module_clock :: proc(t:^testing.T) {
         h.replay_clock=true
         stamp,kind:=dispatch(h,m,{0=2})
         testing.expect(t,kind==.None && stamp==17)
+    }
+}
+
+@(test)
+ordered_config_updates :: proc(t:^testing.T) {
+    cl:=new(client.Client)
+    defer free(cl)
+    h:=new(Modules)
+    defer free(h)
+    s:=new(Shell)
+    defer free(s)
+    s.connection,h.shell=cl,s
+    cl.defer_config=true
+    buf:[512]byte
+    m:=p.Message{data=buf[:]}
+    p.write_bits(&m,0,32)
+    for line,i in ([]string{`cs 6 "1"`,`bcs0 6 "a"`,`bcs1 6 "b"`,`bcs2 6 "c"`,`cs 6 "2"`}) {
+        p.write_bits(&m,5,8)
+        p.write_bits(&m,i32(i+1),32)
+        p.write_string(&m,line)
+    }
+    p.write_bits(&m,8,8)
+    testing.expect(t,client.parse(cl,1,buf[:p.size(&m)]) && cl.config[6]=="")
+    for value,i in ([]string{"1","1","1","abc","2"}) {
+        ok,err:=server_command(h,i32(i+1))
+        testing.expect(t,err==.None && cl.config[6]==value)
+        testing.expect(t,ok==i32(i!=1 && i!=2))
+        if ok!=0 do testing.expect(t,arg(h,2)==value)
     }
 }

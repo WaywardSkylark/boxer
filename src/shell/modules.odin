@@ -101,6 +101,7 @@ start_cgame :: proc(h:^Modules) -> core.Kind {
     cl:=h.shell.connection
     if cl==nil do return fault(h,"No gamestate")
     load_module(h,false) or_return
+    cl.defer_config=true
     invoke(&h.cg.image,0,cl.message,h.last_command,cl.number) or_return
     h.cg.started=true
     return .None

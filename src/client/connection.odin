@@ -35,6 +35,7 @@ Client :: struct {
     seq,ack,message,server_seq:i32,
     outgoing,incoming:[64]Line,
     id,feed,number:i32,
+    defer_config:bool, // cgame consumes config changes in reliable command order
     config:[1024]string,
     storage:[2][16000]byte,
     bank,used:int,
