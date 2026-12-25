@@ -18,7 +18,7 @@ Display :: struct {
     paste:string,
     watched:int,
     resize_at:int,
-    relative:bool,
+    relative,alt_enter:bool,
 }
 
 // CPU scene submission also runs in the headless integration check.
@@ -88,21 +88,74 @@ sync_dimensions :: proc(p:^Program) {
         if d.window!=nil do sdl.PumpEvents()
         size(d)
         cfg:=&d.scene.config
+        m.fullscreen=cfg.fullscreen
         m.width,m.height,m.window_aspect=cfg.width,cfg.height,cfg.window_aspect
         d.resize_at=0
     }
     sh.console_width(&p.shell,max(1,int(m.width)/8-2))
 }
 
+fullscreen_key :: proc(p:^Program,key:^sdl.KeyboardEvent)->bool {
+    if key.key!=sdl.K_RETURN do return false
+    d:=p.display
+    if !key.down {
+        handled:=d.alt_enter
+        d.alt_enter=false
+        return handled
+    }
+    if key.mod&sdl.KMOD_ALT=={} do return d.alt_enter
+    if !key.repeat && !d.alt_enter {
+        d.alt_enter=true
+        c.set_number(&p.shell.console,"r_fullscreen",number(p,"r_fullscreen")==0 ? 1 : 0)
+    }
+    return true
+}
+
+want_fullscreen :: proc(p:^Program)->bool {
+    if number(p,"r_fullscreen")==0 do return false
+    if number(p,"in_nograb")==0 do return true
+    c.say(&p.shell.console,"Fullscreen not allowed with in_nograb 1\n")
+    c.set_number(&p.shell.console,"r_fullscreen",0)
+    return false
+}
+
+apply_mode :: proc(p:^Program)->core.Kind {
+    d:=p.display
+    if d==nil || d.window==nil do return .None
+    mode:=c.find(&p.shell.console,"r_fullscreen")
+    wanted:=want_fullscreen(p)
+    mode.modified=false
+    actual:=.FULLSCREEN in sdl.GetWindowFlags(d.window)
+    if actual!=wanted {
+        // Initial registration precedes device creation. Later switches
+        // invalidate the live swapchain before the next presentation.
+        if d.gpu.window!=nil {
+            render.set_fullscreen(&d.gpu,wanted) or_return
+        } else if !sdl.SetWindowFullscreen(d.window,wanted) {
+            c.say(&p.shell.console,"Fullscreen switch failed: %s\n",string(sdl.GetError()))
+        }
+        _=sdl.SyncWindow(d.window)
+        sdl.PumpEvents()
+        actual=.FULLSCREEN in sdl.GetWindowFlags(d.window)
+        if actual!=wanted {
+            c.set_number(&p.shell.console,"r_fullscreen",actual ? 1 : 0) or_return
+            mode.modified=false
+        }
+    }
+    d.scene.config.fullscreen=i32(actual)
+    return .None
+}
+
 window_events :: proc(p:^Program)->core.Kind {
     d:=p.display
     ev:sdl.Event
     for sdl.PollEvent(&ev) {
+        if (ev.type==.KEY_DOWN || ev.type==.KEY_UP) && fullscreen_key(p,&ev.key) do continue
         #partial switch ev.type {
         case .QUIT,.WINDOW_CLOSE_REQUESTED:
             p.quit=true
             return save_config(p)
-        case .WINDOW_FOCUS_LOST: p.audio.focused=false
+        case .WINDOW_FOCUS_LOST: p.audio.focused=false; d.alt_enter=false
         case .WINDOW_FOCUS_GAINED: p.audio.focused=true
         case .AUDIO_DEVICE_REMOVED: output.lost(&p.audio.device,ev.adevice.which)
         case .KEY_DOWN,.MOUSE_BUTTON_DOWN:
@@ -123,7 +176,7 @@ window_events :: proc(p:^Program)->core.Kind {
         d.resize_at=0
         c.add(&p.shell.console,"vid_restart\n")
     }
-    relative:=p.audio.focused && p.shell.catcher&1==0
+    relative:=p.audio.focused && p.shell.catcher&1==0 && number(p,"in_nograb")==0
     if relative!=d.relative && sdl.SetWindowRelativeMouseMode(d.window,relative) do d.relative=relative
     return .None
 }
@@ -136,6 +189,7 @@ begin_level :: proc(p:^Program)->core.Kind {
     d,m:=p.display,&p.modules.media
     if d!=nil {
         render.shutdown(&d.gpu)
+        apply_mode(p) or_return
         d.watched=0
         m.render=ms.calls(&d.scene)
     }
@@ -177,6 +231,11 @@ present :: proc(p:^Program)->core.Kind {
     if d!=nil && d.window!=nil {
         drawn:=render.game_frame(&d.gpu,&d.scene) or_return
         if !drawn do sdl.Delay(8)
+        if c.find(&p.shell.console,"r_fullscreen").modified {
+            apply_mode(p) or_return
+            size(d)
+            if d.scene.config.fullscreen!=p.modules.media.config.fullscreen do d.resize_at=p.wall+200
+        }
     }
     return .None
 }
