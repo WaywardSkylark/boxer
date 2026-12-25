@@ -94,7 +94,9 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 			patch_indices(f.grid,start,c.eye,c.forward,&s.indices)
 		} else {
 			surf:=&s.w.surfaces[i]
-			for n in s.w.indices[surf.first_index:surf.first_index+surf.indices] do append(&s.indices,start+u32(n))
+			offset:=len(s.indices)
+			non_zero_resize(&s.indices,offset+int(surf.indices))
+			for n,j in s.w.indices[surf.first_index:surf.first_index+surf.indices] do s.indices[offset+j]=start+u32(n)
 		}
 		for &d in program.deforms[:program.deform_count] do deform(s.scratch[start:],&d,c,t)
 	}
@@ -107,7 +109,8 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 		pass:=&g.passes[i]
 		image:=pass.pictures[animation(&p,t)]
 		base:=len(s.output)
-		for &v in s.scratch {
+		non_zero_resize(&s.output,base+len(s.scratch))
+		for &v,j in s.scratch {
 			uv:=coordinates(&p,&v,c,t)
 			if image==ATLAS {
 				for &u,k in uv {
@@ -119,7 +122,7 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 			if g.fog>=0 && p.adjust!=.None {
 				adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
 			}
-			append(&s.output,Draw_Vertex{v.pos,uv,color})
+			s.output[base+j]={v.pos,uv,color}
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false})
 	}

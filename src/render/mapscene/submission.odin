@@ -113,7 +113,8 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 		pass:=&m.group.passes[i]
 		image:=pass.pictures[animation(&stage,t)]
 		base:=len(s.output)
-		for &v in s.scratch {
+		non_zero_resize(&s.output,base+len(s.scratch))
+		for &v,j in s.scratch {
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
 			color:=shade(p,&stage,&v,c,t,input)
 			if fog>=0 && stage.adjust!=.None {
@@ -126,7 +127,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
 				}
 			}
-			append(&s.output,Draw_Vertex{pos,uv,color})
+			s.output[base+j]={pos,uv,color}
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon})
 	}
@@ -134,23 +135,45 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	if extra {
 		f:=&s.fogs[fog]
 		base:=len(s.output)
-		for &v in s.scratch {
+		non_zero_resize(&s.output,base+len(s.scratch))
+		for &v,j in s.scratch {
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
-			append(&s.output,Draw_Vertex{pos,fog_uv(f,g.view,pos),f.color})
+			s.output[base+j]={pos,fog_uv(f,g.view,pos),f.color}
 		}
 		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon})
 	}
+}
+
+// Test the union of both animation frames against the four side planes.
+// The most positive corner in local space suffices for each plane, even
+// for scaled axes. Leave near clipping to the GPU, as in R_CullLocalBox.
+mesh_visible :: proc(c:^Camera,e:^api.Entity,a,b:^md3.Frame) -> bool {
+	bounds:api.Bounds
+	for i in 0..<3 {
+		bounds[0][i]=min(a.bounds[0][i],b.bounds[0][i])
+		bounds[1][i]=max(a.bounds[1][i],b.bounds[1][i])
+	}
+	for n in c.planes[:4] {
+		d:=world.dot(n,e.origin-c.eye)
+		for axis,i in e.axis {
+			k:=world.dot(n,axis)
+			d+=k*bounds[k>0 ? 1 : 0][i]
+		}
+		if d<0 {return false}
+	}
+	return true
 }
 
 draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	if e.model<=0 || int(e.model)>len(g.models) {return}
 	mesh:=g.models[e.model-1]
 	s:=&g.scene
-	inputs:=entity_inputs(s,e,g.lights[:],no_world)
+	inputs:Inputs
 	obj:=Camera{eye=local(e.axis,c.eye-e.origin),forward=local(e.axis,c.forward),
 	            right=local(e.axis,c.right),up=local(e.axis,c.up)}
 	if mesh.inline_id!=0 {
 		if hidden {return}
+		inputs=entity_inputs(s,e,g.lights[:],no_world)
 		model:=g.bsp.models[mesh.inline_id]
 		for i in model.first_surface..<model.first_surface+model.surfaces {
 			f:=&s.faces[i]
@@ -179,6 +202,8 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	level:=md3.lod(base.frames[frame].bounds,l.count,dist,math.sqrt(world.dot(c.planes[2]-c.forward,c.planes[2]-c.forward)),5,0)
 	model:=&l.models[level]
 	a,b,t:=md3.frames(model,e)
+	if !mesh_visible(c,e,&model.frames[a],&model.frames[b]) {return}
+	inputs=entity_inputs(s,e,g.lights[:],no_world)
 	fog:=-1
 	if !no_world {
 		f:=model.frames[a]
@@ -192,12 +217,13 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 		first:=len(s.indices)
 		if m==nil {continue}
 		if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
-		resize(&s.scratch,len(surface.uv))
+		non_zero_resize(&s.scratch,len(surface.uv))
 		for &v,j in s.scratch {
 			v=Vertex{uv=surface.uv[j],color=255}
 			v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
 		}
-		for index in surface.indices do append(&s.indices,u32(index))
+		non_zero_resize(&s.indices,first+len(surface.indices))
+		for index,j in surface.indices do s.indices[first+j]=u32(index)
 		if !hidden do submit(g,&obj,m,&inputs,first,true,fog)
 		if !no_world && fog<0 && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
 	}

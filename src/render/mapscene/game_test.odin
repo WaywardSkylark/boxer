@@ -5,6 +5,7 @@ import "core:testing"
 import engine "../../core"
 import fs "../../files"
 import "../api"
+import "../md3"
 import sh "../script"
 
 @(test)
@@ -163,4 +164,18 @@ hud_white :: proc(t:^testing.T) {
 	v:=Vertex{color={0,255,0,255}}
 	c:Camera
 	testing.expect(t,shade(p,&p.stages[0],&v,&c,0)==v.color)
+}
+
+@(test)
+model_frustum :: proc(t:^testing.T) {
+	c:=camera({},1)
+	e:=api.Entity{origin={10,13,0},axis={{1,0,0},{0,1,0},{0,0,1}}}
+	a:=md3.Frame{bounds={{-1,-1,-1},{1,1,1}}}
+	b:=md3.Frame{bounds={{-1,-4,-1},{1,1,1}}}
+	testing.expect(t,!mesh_visible(&c,&e,&a,&a))
+	testing.expect(t,mesh_visible(&c,&e,&a,&b))
+	e.axis[1].y=4
+	testing.expect(t,mesh_visible(&c,&e,&a,&a))
+	e.origin={1,0,0}
+	testing.expect(t,mesh_visible(&c,&e,&a,&a))
 }
