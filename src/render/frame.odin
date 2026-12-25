@@ -58,29 +58,16 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 // Only one acquisition may be outstanding on a given swapchain.
 wait_frame :: proc(r: ^Renderer) -> engine.Kind {
 	if r.window == nil || r.device == nil || r.target.pending != .Idle { return .None }
-	if .MINIMIZED in sdl.GetWindowFlags(r.window) {
+	prepare_target(r) or_return
+	if r.dirty || .MINIMIZED in sdl.GetWindowFlags(r.window) {
 		r.target.pending = .Skip
 		return .None
 	}
-	size := r.target.size
-	if r.dirty {
-		w, h: i32
-		if !sdl.GetWindowSizeInPixels(r.window, &w, &h) { return fail(r, string(sdl.GetError())) }
-		if w <= 0 || h <= 0 {
-			r.target.pending = .Skip
-			return .None
-		}
-		size = {u32(w), u32(h)}
-	}
-	return prepare_window(r, size)
+	return acquire_image(r)
 }
 
-prepare_window :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
+acquire_image :: proc(r: ^Renderer) -> engine.Kind {
 	t := &r.target
-	if r.dirty {
-		resize(r, size) or_return
-		if r.dirty { t.pending = .Skip; return .None }
-	}
 	wait(r, &r.frames[r.next]) or_return
 	// Acquire can return an index before the display releases the image.
 	// Wait for that release on the host so the input sample follows it.
@@ -112,7 +99,11 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		return false, .None
 	}
 	if r.window != nil {
-		if t.pending == .Idle do prepare_window(r, size) or_return
+		if t.pending == .Idle {
+			if r.dirty do resize(r, size) or_return
+			if r.dirty { return false, .None }
+			acquire_image(r) or_return
+		}
 		ready := t.pending == .Ready
 		t.pending = .Idle
 		if !ready || r.dirty { return false, .None }

@@ -63,7 +63,12 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		defer delete(pixels)
 		l.fog=add_picture(r,Pixels{256,32,pixels},false,true) or_return
 	}
-	return sync_images(r,files)
+	sync_images(r,files) or_return
+	// A level can have no external sources and still have atlas and
+	// built-in uploads. Build the window pipelines while those complete.
+	flush_uploads(r) or_return
+	if r.window!=nil do prepare_target(r) or_return
+	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
 }
 
 // Registration is append-only for a level. Existing descriptor sets and
@@ -97,8 +102,9 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 		append(&l.pictures,id)
 	}
 	append(&l.posters,..l.pictures[start:])
-	flush_uploads(r) or_return
-	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
+	// New images are appended, never substituted under a pending draw.
+	// Transfer barriers and the following draw share the graphics queue.
+	return flush_uploads(r)
 }
 
 map_frame :: proc(r: ^Renderer, size: vk.Extent2D, view: ms.View) -> (bool,engine.Kind) {
