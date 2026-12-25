@@ -1,13 +1,19 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Relink the existing reference server with a fixed clock and a fixed GAME_INIT seed."""
 from pathlib import Path
+import argparse
 import os
 import shlex
 import subprocess
 import sys
 import tempfile
 
-root = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("root", type=Path)
+parser.add_argument("map", choices=["q3dm1", "q3dm17"], nargs="?", default="q3dm1")
+parser.add_argument("--interpreted", action="store_true")
+options = parser.parse_args()
+root = options.root.resolve()
 server = Path(os.environ.get("REF", "reference")).resolve() / "code/server"
 build = Path("build").resolve()
 obj = Path("CMakeFiles/ioq3ded.dir")
@@ -38,11 +44,9 @@ with tempfile.TemporaryDirectory() as home:
     args = [binary, "+set", "fs_basepath", root, "+set", "fs_homepath", home,
             "+set", "net_enabled", "0", "+set", "dedicated", "1", "+set", "sv_maxclients", "8",
             "+set", "g_log", "", "+set", "fraglimit", "0", "+set", "timelimit", "0",
-            "+set", "g_doWarmup", "0", "+set", "g_warmup", "0", "+map", "q3dm1"]
-    if sys.argv[2:] == ["--interpreted"]:
+            "+set", "g_doWarmup", "0", "+set", "g_warmup", "0", "+map", options.map]
+    if options.interpreted:
         args[1:1] = ["+set", "vm_game", "1"]
-    elif sys.argv[2:]:
-        raise SystemExit("expected game directory and optional --interpreted")
     result = subprocess.run(args, cwd=home, stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
     sys.stderr.buffer.write(result.stderr)
     sys.stdout.buffer.write(result.stdout)

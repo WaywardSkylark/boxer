@@ -34,7 +34,8 @@ run :: proc(e: ^core.Engine,root: string,seconds: int) -> core.Kind {
         _,err := c.set(&srv.console,key,key=="g_log" ? "" : "0",.Engine)
         if err!=.None do return err
     }
-    c.execute_line(&srv.console,"map q3dm1") or_return
+    second := len(os.args)==5 && os.args[4]=="q3dm17"
+    c.execute_line(&srv.console,second ? "map q3dm17" : "map q3dm1") or_return
     if srv.bots==nil || len(srv.bots.lib.nav.areas)==0 do return s.bad(srv,"no AAS")
     for cmd in ([]string{"addbot sarge 4","addbot visor 4","addbot major 4","addbot grunt 4"}) {
         c.execute_line(&srv.console,cmd) or_return
@@ -75,7 +76,7 @@ run :: proc(e: ^core.Engine,root: string,seconds: int) -> core.Kind {
         if moved[i]<2 || received[i]==0 do return s.bad(srv,"inactive bot")
     }
     if seconds>=300 && fired[0]+fired[1]+fired[2]+fired[3]==0 do return s.bad(srv,"no combat")
-    if seconds>=10 {
+    if seconds>=10 && !second {
         for cmd in ([]string{"map_restart 0","map q3dm17"}) {
             c.execute_line(&srv.console,cmd) or_return
             frames := cmd=="map q3dm17" && seconds>=300 ? 6000 : 20
@@ -109,10 +110,11 @@ run :: proc(e: ^core.Engine,root: string,seconds: int) -> core.Kind {
 }
 
 main :: proc() {
-    if len(os.args)!=3 && len(os.args)!=4 do os.exit(2)
+    if len(os.args)<3 || len(os.args)>5 do os.exit(2)
+    if len(os.args)==5 && os.args[4]!="q3dm1" && os.args[4]!="q3dm17" do os.exit(2)
     seconds,ok := strconv.parse_int(os.args[2])
     if !ok || seconds<1 do os.exit(2)
-    if len(os.args)==4 && os.args[3]=="timed" {
+    if len(os.args)>=4 && os.args[3]=="timed" {
         e: core.Engine
         err := run(&e,os.args[1],seconds)
         if err!=.None do fmt.eprintln(string(e.errors.message[:e.errors.length]))

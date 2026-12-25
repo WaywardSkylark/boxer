@@ -162,12 +162,13 @@ repository root with the installed game directory in Q3_ROOT, run
 ```sh
 mkdir -p build/bots
 odin build tools/reference-bots/match -thread-count:2 -o:speed -out:build/bots/match
-python3 tools/reference-bots/match.py "$Q3_ROOT"
+python3 tools/reference-bots/match.py "$Q3_ROOT" q3dm1
+python3 tools/reference-bots/match.py "$Q3_ROOT" q3dm17
 python3 tools/reference-bots/program.py "$Q3_ROOT" build/iodinquake3
 ```
 
 The match driver uses the dedicated server's normal command buffer, game
-VM, map and simulation. Each run loads q3dm1 and adds Sarge, Visor, Major
+VM, map and simulation. Each run loads the selected map (default q3dm1) and adds Sarge, Visor, Major
 and Grunt in order at skill 4. Both engines get game seed 1234 and bot
 library seed 1. Each advances 6,000 frames of 50 ms. The reference driver
 recompiles two server translation units in memory to set GAME_INIT's seed
@@ -176,23 +177,35 @@ executable in build/bots, leaves the reference checkout and ioq3ded intact
 and uses a temporary home directory with networking disabled.
 
 The driver compares 24,000 commands and samples scores, positions,
-movement and attacks at one-minute intervals. It reports the first
-differing command. Both engines must keep all four bots active for the
+movement and attacks at one-minute intervals. It fails on the first
+differing command or sample. Both engines must keep all four bots active for the
 whole match and report movement and attacks from each bot.
 
-The Odin driver then checks fast restart, five more minutes of combat
-on q3dm17 and reuse of a freed bot slot. The timed loop covers only the
-q3dm1 match. A second run tracks allocations through shutdown and checks
-that the q3dm1 samples and commands agree with the timed run.
+After q3dm1 the Odin driver also checks fast restart, five more minutes
+of combat on q3dm17 and reuse of a freed bot slot. The separate q3dm17
+comparison starts fresh with the same seeds. A second run on each map
+tracks allocations through shutdown and checks that the samples and
+commands agree with the timed run.
+
+### First differences found during comparison
 
 At frame 647, Sarge was falling at 120 units/s with the game ground flag
 clear. The AAS ten-unit ground probe hit a walkable plane. Skipping that
 probe made the port take the airborne path without predicting the jump.
 The reference predicted ground contact after eight steps and issued
 (89, -89, 127). Checking the probe before air control restores that input.
-The four command streams now agree through frame 2606. The next difference
-at frame 2607 remains open. Scores in spawn order were 25/7/12/16 in Odin
-and 24/12/10/17 in ioq3ded.
+At q3dm1 frame 2607, repeated punctuation matched an empty reply key.
+Skipping that reply changed Sarge's decision to stop and chat.
+
+At q3dm17 frame 528, scaling vertical velocity by a single-precision
+0.1 rounded the landing height to exactly 24.25. The reference used
+double precision for the multiplication and landed at 24.2500038.
+The tiny nonzero direction made the game include pitch in the command.
+At frame 5971, Sarge had no airborne route. The reference reset the
+status fields and left the game's incoming direction (15, 15, -8)
+intact for fallback aiming. Four frames later, the same fallback read
+a vertical component left over from another use of the guest stack.
+Matching the reference's config-string padding restored the expected zero.
 
 Developer visualization, diagnostic dumps and training file output are
 outside the stock match path and remain inactive.
