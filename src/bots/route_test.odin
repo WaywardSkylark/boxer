@@ -61,3 +61,19 @@ movement :: proc(t: ^testing.T) {
     speed,can_jump := jump_speed(&lib,270,{},{100,0,500})
     testing.expect(t,!can_jump && speed==320)
 }
+
+@(test)
+walk_checks_ground_before_air_control :: proc(t: ^testing.T) {
+    lib: Library
+    defer shutdown(&lib)
+    m := test_map(4)
+    // Standing presence can use the top half. Only crouching fits below it.
+    m.planes = {{{0,0,1},0,2},{{0,0,-1},0,2}}
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    for height in ([]f32{12,5}) {
+        ms: Move_State
+        ms.origin.z,ms.velocity.z,ms.presence,ms.think = height,-120,NORMAL,0.1
+        _ = move_direction(&lib,&ms,{1,0,0},400,4)
+        testing.expect(t,(ms.flags&2!=0)==(height==5))
+    }
+}
