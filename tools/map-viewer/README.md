@@ -342,8 +342,12 @@ same renderer calls from one playback.
   the same four samples and truncation.
 * On q3dm17 the base-level check left 3,500 of the original 3,520 trim
   errors. At pixel (110,167), two faces with the same material and
-  depth have different UVs. Prepending faces to a batch reversed the
-  winner. The renderer now restores the order of the BSP traversal.
+  depth have different UVs. Restoring BSP order alone left 3,542
+  errors. The triangles in faces 296 and 693 coincide exactly, with
+  distinct lightmaps 4 and 3. Grouping all atlas tiles into one batch
+  applied both lightmaps followed by both texture multiplications. At
+  (110,167) that gave RGB (4,3,3) against (14,13,11). Each lightmap
+  now retains its own batch, so each texture multiplies its own lightmap.
 * The GL logs and Vulkan loader both counted zero midpoint insertions
   on these three maps. None of those differences was a curve crack.
 
@@ -379,3 +383,52 @@ capture for a fully CPU-only run. This exercises the same working slice
 through resampling and reduction, including the change of row stride.
 The regression run covered 307 pictures and 2,171 levels on q3dm1,
 278 and 1,917 on q3dm17, and 172 and 1,103 on ojfc-16.
+
+### Final whole-frame comparison
+
+Both renderers used the same graphics device. Each replay contained 42
+world frames, with 34 paired timings and four full-frame captures.
+Validation reported no errors, dropped draws or missing registrations.
+The table gives median milliseconds with GL first and Vulkan second.
+
+| Map | CPU | GPU | Elapsed | Mean elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| q3dm1 | 1.455 / 1.527 | 2.042 / 2.427 | 3.171 / 2.980 | 3.204 / 3.001 |
+| q3dm17 | 1.371 / 1.439 | 0.765 / 0.850 | 2.590 / 2.063 | 2.690 / 2.251 |
+| ojfc-16 | 1.705 / 2.191 | 1.374 / 1.594 | 3.248 / 3.221 | 3.687 / 3.652 |
+
+Elapsed time fell on both stock maps. Treat the 0.027 ms median margin
+on ojfc-16 as a tie at this sample size. The separate CPU and GPU
+intervals were higher for Vulkan on all three maps. The timing scopes
+overlap and the two backends have different submission and swap costs.
+This comparison measures serialized rendering, with no claim about
+interactive throughput or the cost of running the game code.
+
+The four counts below are pixels with any absolute channel difference
+above eight in frames 5, 15, 25 and 35. MAE is the range of frame mean
+absolute RGB errors in 8-bit levels.
+
+| Map | 5 | 15 | 25 | 35 | MAE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| q3dm1 | 11 | 11 | 24 | 207 | 0.175–0.338 |
+| q3dm17 | 7 | 3 | 4 | 108 | 0.032–0.097 |
+| ojfc-16 | 18 | 13 | 19 | 28 | 0.005–0.045 |
+
+Across all 12 frames, 453 of 6,912,000 pixels exceeded eight. The
+following checks use half-open bounds in frame 35.
+
+* The q3dm1 column at x 410–470, y 180–315 now has a maximum error of
+  three. The q3dm17 trim at x 0–455, y 150–252 dropped from 3,542
+  pixels above eight to 40. The sample at (110,167) now matches exactly.
+* The lagometer green matches exactly in the sampled bars. The blue
+  background sample differs by at most two. The head rectangle at
+  x 425–520, y 525–600 has two pixels above eight on q3dm1, none on
+  q3dm17 and one on ojfc-16. The red beam region on ojfc-16 at x
+  268–455, y 227–288 has four pixels above eight.
+* The largest single difference is 180 at (179,582) on the rotating
+  ammunition icon in frame 25 of all three demos. GL shows yellow there
+  and Vulkan shows the surrounding metal. The two pixels to either side
+  agree within one level. Other remnants include the helmet silhouette,
+  distant beams and textured edges. Their distribution is consistent
+  with triangle coverage, depth and texture sampling differences.
+  The exact cause of every isolated pixel has not been established.
