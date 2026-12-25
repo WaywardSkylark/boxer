@@ -42,7 +42,9 @@ register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
 }
 
 group :: proc(s:^Scene,shader,lm,fog:int) -> int {
-	key:=[3]int{shader,min(lm,0),fog}
+	// Even with an atlas, keep the GL1 shader and lightmap pair intact.
+	// Otherwise coincident faces multiply both textures into the last lightmap.
+	key:=[3]int{shader,lm,fog}
 	if index,found:=s.lookup[key];found {return index}
 	g:=Group{shader=shader,fog=fog,fog_mode= -1}
 	name:=world.name(s.w.shaders[shader].name[:])

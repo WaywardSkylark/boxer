@@ -342,8 +342,12 @@ same renderer calls from one playback.
   the same four samples and truncation.
 * On q3dm17 the base-level check left 3,500 of the original 3,520 trim
   errors. At pixel (110,167), two faces with the same material and
-  depth have different UVs. Prepending faces to a batch reversed the
-  winner. The renderer now restores the order of the BSP traversal.
+  depth have different UVs. Restoring BSP order alone left 3,542
+  errors. The triangles in faces 296 and 693 coincide exactly, with
+  distinct lightmaps 4 and 3. Grouping all atlas tiles into one batch
+  applied both lightmaps followed by both texture multiplications. At
+  (110,167) that gave RGB (4,3,3) against (14,13,11). Each lightmap
+  now retains its own batch, so each texture multiplies its own lightmap.
 * The GL logs and Vulkan loader both counted zero midpoint insertions
   on these three maps. None of those differences was a curve crack.
 

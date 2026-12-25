@@ -213,3 +213,16 @@ cross_axis_lod :: proc(t:^testing.T) {
 	testing.expect(t,share_errors(&one,&two) && b.errors[1][1]==0.125)
 	testing.expect(t,!stitch_pair(&one,&two))
 }
+
+@(test)
+lightmap_batch_identity :: proc(t:^testing.T) {
+	w:=world.World{shaders=[]world.Shader{{}}}
+	copy(w.shaders[0].name[:],"wall")
+	s:=Scene{w=&w}
+	defer destroy(&s)
+	a:=group(&s,0,4,-1)
+	b:=group(&s,0,3,-1)
+	testing.expect(t,a!=b && group(&s,0,4,-1)==a)
+	testing.expect(t,len(s.order)==2 && s.order[0]==a && s.order[1]==b)
+	testing.expect(t,len(s.sources)==1)
+}
