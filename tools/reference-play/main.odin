@@ -4,6 +4,7 @@ package main
 import "core:fmt"
 import "core:mem"
 import "core:os"
+import "core:strings"
 import "../../src/play"
 import "../../src/core"
 import c "../../src/console"
@@ -37,6 +38,13 @@ trace :: proc(p:^play.Program,data:[]byte) {
 resource :: proc(_:rawptr,_:string)->(i32,core.Kind){return 1,.None}
 
 run :: proc(p:^play.Program)->core.Kind {
+    // Shadow any installed key with an empty fixture in the isolated home.
+    dir:=strings.concatenate({os.args[2],"/baseq3"})
+    defer delete(dir)
+    if !play.prepare_home(dir) do return play.fail(p,"Missing test home")
+    fixture:=strings.concatenate({dir,"/q3key"})
+    defer delete(fixture)
+    if f,e:=os.open(fixture,{.Write,.Create,.Excl}); e==nil { os.close(f) } else if e!=os.General_Error.Exist { return play.fail(p,"Missing key fixture") }
     p.log=proc(msg:string){fmt.eprint(msg)}
     if len(os.args)>4 && os.args[4]=="scene" do play.display(p,false) or_return
     p.upload=proc(p: ^play.Program,slot:int,name:string,w,h:int,data:[]byte)->(i32,core.Kind) {
@@ -49,6 +57,7 @@ run :: proc(p:^play.Program)->core.Kind {
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480},
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
+    if len(os.args)>4 && os.args[4]=="bots" { p.trace=nil; return bots(p,media) }
     if len(os.args)>5 && os.args[4]=="startup" do return startup(p,media)
     if len(os.args)>5 && os.args[4]=="remote" {
         p.trace=nil

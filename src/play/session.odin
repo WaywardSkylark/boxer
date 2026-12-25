@@ -12,6 +12,17 @@ import net "../net"
 import sv "../server"
 import sh "../shell"
 
+// Cmd_ExecuteString gives the listen server a chance between cgame and UI.
+game_command :: proc(h:^sh.Modules,args:[]string)->bool {
+    s:=&owner(h.shell).server
+    if s.game==nil do return false
+    previous:=s.args
+    s.args=args
+    defer s.args=previous
+    handled,err:=sv.invoke(s,.Console)
+    return err!=.None || handled!=0
+}
+
 sync_server :: proc(p:^Program)->core.Kind {
     con:=&p.server.console
     for v:=p.shell.console.first;v!=nil;v=v.next {
@@ -132,11 +143,20 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     case c.same(cmd,"disconnect"),c.same(cmd,"killserver"):
         leave(p) or_return
         return menu(p)
-    case c.same(cmd,"map"),c.same(cmd,"devmap"):
+    case c.same(cmd,"map"),c.same(cmd,"devmap"),c.same(cmd,"spmap"),c.same(cmd,"spdevmap"):
         if arg=="" do return .None
         leave(p) or_return
+        single:=c.same(cmd,"spmap") || c.same(cmd,"spdevmap")
+        if single {
+            c.set(con,"g_gametype","2",.Engine) or_return
+            c.set(con,"g_doWarmup","0",.Engine) or_return
+            c.set(con,"sv_maxclients","8",.Engine) or_return
+        } else if number(p,"g_gametype")==2 {
+            c.set(con,"g_gametype","0",.Engine) or_return
+        }
+        c.get(con,"bot_enable","1",c.LATCH) or_return
         sync_server(p) or_return
-        sv.spawn(srv,arg,c.same(cmd,"devmap")) or_return
+        sv.spawn(srv,arg,c.same(cmd,"devmap") || c.same(cmd,"spdevmap"),single) or_return
         if srv.game==nil do return menu(p)
         c.set(con,"sv_running","1",.Engine) or_return
         return connect(p,"localhost",{})

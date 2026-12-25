@@ -216,12 +216,14 @@ open :: proc(fs: ^System, qpath: string) -> (File, bool) {
 	name := qpath
 	if len(name) > 0 && (name[0] == '/' || name[0] == '\\') do name = name[1:]
 	if len(name) == 0 || len(name) >= 256 || strings.contains(name, "..") ||
-	   strings.contains(name, "q3key") || strings.contains_any(name, ":\x00") { return {}, false }
+	   strings.contains_any(name, ":\x00") { return {}, false }
 	key, disk: [256]byte
 	for i in 0..<len(name) {
 		disk[i] = name[i] == '\\' ? '/' : name[i]
 		key[i] = lower(disk[i])
 	}
+	// Any letter case, since a disk on Windows ignores it.
+	if strings.contains(string(key[:len(name)]), "q3key") do return {}, false
 	path := string(disk[:len(name)])
 	config := fs.dedicated ? "q3config_server.cfg" : "q3config.cfg"
 	local_config := qpath == "autoexec.cfg" || qpath == config

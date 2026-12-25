@@ -173,6 +173,12 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     sv.step(&p.server,nil,ms) or_return
     events(p) or_return
     if p.quit do return .None
+    // Run queued commands first. Between chained movies fullscreen is
+    // zero until the next cinematic command has claimed its decoder.
+    if d:=p.display; d!=nil && d.resize_at!=0 && p.wall>=d.resize_at && p.fullscreen==0 {
+        d.resize_at=0
+        c.execute_line(&s.console,"vid_restart") or_return
+    }
     p.real+=ms
     s.realtime=i32(p.real)
     x.timeout=clamp(number(p,"cl_timeout"),1,86400)*1000

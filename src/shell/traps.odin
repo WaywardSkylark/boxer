@@ -176,7 +176,7 @@ ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Ki
         game:=""
         if h.ui.started {
             unique:=invoke(&h.ui.image,10) or_return
-            if unique!=0 do game=c.find(con,"fs_game").value
+            if unique==1 do game=c.find(con,"fs_game").value
         }
         if op==53 {
             key:=h.product_key!=nil ? h.product_key(h,game) : ""
@@ -187,7 +187,10 @@ ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Ki
     case 81:
         key:=string_at(m,x) or_return
         checksum:string
-        if y!=0 do checksum=string_at(m,y) or_return
+        if y!=0 {
+            checksum=string_at(m,y) or_return
+            if len(checksum)!=2 do return 0,.None
+        }
         return i32(h.check_product_key!=nil && h.check_product_key(h,key,checksum)),.None
     case 87:
     case: return 0,fault(h,"Bad UI system trap")
