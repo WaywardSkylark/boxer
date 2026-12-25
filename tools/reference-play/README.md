@@ -101,6 +101,10 @@ Run `sh tools/reference-play/campaign.sh "$GAME"` with the same binary. The scri
 
 Every match uses a one-minute timelimit and no fraglimit after the game loads its arena defaults. The test sets sv_fps to 5, pauses bot AI, disables forced respawns and sends the normal kill command once per bot after its delayed spawn. The game calculates the results and the UI updates the progress variables. This tests progression and persistence. It does not measure bot difficulty or verify rendered pixels.
 
+## Client commands
+
+Use `clientinfo`, `configstrings`, `showip`, `fs_openedList` and `fs_referencedList` to inspect the client. The userinfo display omits passwords, keys and the GUID. `model` sets both body and head. Tab completes player names after `sayto` and commands and variables after `rcon`. The rcon test uses a synthetic credential on loopback and checks that a quoted argument reaches the server parser intact. The original rcon protocol sends its password in cleartext.
+
 ## Remaining startup and frame differences
 
 Suggested order for the client program, based on the reference Com_Init, CL_Init and CL_Frame. Optional features depend on the C build.
@@ -109,6 +113,5 @@ Suggested order for the client program, based on the reference Com_Init, CL_Init
 | --- | --- | --- |
 | 4 | CL_Init, CL_Frame | Complete download settings and optional HTTP setup, service transfers, and continue drawing and mixing while disconnected for downloads. |
 | 5 | CL_Init, CL_Frame | Add automatic demo recording, demo name completion, timedemo logging and AVI commands with fixed-rate capture. |
-| 6 | CL_Init | Add clientinfo, configstrings, model, showip, pak listings, sayto, rcon and applicable command completion. |
 | 7 | Com_Init, CL_Frame | Add event journaling, PID and abnormal-exit handling, logging, diagnostics, timing graphs and optional command pipe input. |
 | 8 | CL_Init, CL_Frame | Add optional voice capture and Mumble integration. |

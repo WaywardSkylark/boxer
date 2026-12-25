@@ -151,6 +151,7 @@ events :: proc(p:^Program)->core.Kind {
     for _ in 0..<64 {
         from,data,ok:=net.receive(&p.socket,buf[:])
         if !ok do break
+        if rcon_reply(p,from,data) do continue
         if browser_reply(p,from,data) do continue
         if p.server.game!=nil { sv.packet(&p.server,from,data) or_return }
         else { receive(p,from,data) or_return }
@@ -158,6 +159,7 @@ events :: proc(p:^Program)->core.Kind {
     for {
         data,ok:=net.dequeue(&p.to_client,buf[:])
         if !ok do break
+        if rcon_reply(p,{},data) do continue
         receive(p,{},data) or_return
     }
     for {

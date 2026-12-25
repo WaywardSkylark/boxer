@@ -27,6 +27,8 @@ Program :: struct {
     modules:sh.Modules,
     client:cl.Client,
     socket:net.Socket,
+    rcon_peer:net.Address,
+    rcon_pending:bool,
     to_client,to_server:net.Loopback,
     clock:Clock,
     real,wall,last_send:int,
@@ -107,6 +109,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     sh.init(s,&p.engine.errors) or_return
     s.owner,s.connection,s.disconnected=p,&p.client,true
     con.print,con.read=print,script
+    client_commands(con) or_return
     mode_settings(con) or_return
     c.get(con,"r_availableModes","",c.ROM) or_return
     c.register(con,"modelist",mode_list)
