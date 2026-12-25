@@ -48,7 +48,7 @@ picture_order :: proc(t: ^testing.T) {
 	}
 	p, ok, kind := load_picture(&files, "absent")
 	defer delete(p.rgba)
-	testing.expect(t, !ok && kind == .None && len(p.rgba) == 64*64*4 && errors.pending == .None)
+	testing.expect(t, !ok && kind == .None && len(p.rgba) == 16*16*4 && errors.pending == .None)
 }
 
 @(test)

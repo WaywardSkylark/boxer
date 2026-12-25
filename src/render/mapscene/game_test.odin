@@ -439,3 +439,18 @@ registration_limits :: proc(t:^testing.T) {
 	testing.expect(t,h==0 && kind==.None && err.pending==.None)
 	testing.expect(t,len(g.models)==1024 && len(g.skins)==1024 && len(g.materials)==16384)
 }
+
+@(test)
+model_surface_without_material :: proc(t:^testing.T) {
+	g:Game
+	defer shutdown(&g)
+	prepare_model_default(&g)
+	s:=md3.Surface{name="body"}
+	e:api.Entity
+	skin:md3.Skin
+	for custom in ([2]^md3.Skin{nil,&skin}) {
+		m:=model_material(&g,&s,&e,custom)
+		testing.expect(t,m.group.program.count==1 && m.group.program.sort==3)
+		testing.expect(t,g.scene.sources[m.group.passes[0].pictures[0]].name=="*default")
+	}
+}

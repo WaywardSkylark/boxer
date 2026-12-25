@@ -169,6 +169,11 @@ mesh_visible :: proc(c:^Camera,e:^api.Entity,a,b:^md3.Frame) -> bool {
 	return true
 }
 
+model_material :: proc(g:^Game,surface:^md3.Surface,e:^api.Entity,skin:^md3.Skin) -> ^Material {
+	if m:=material(g,md3.select_shader(surface,e,skin));m!=nil {return m}
+	return &g.default_model_material
+}
+
 draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	if e.model<=0 || int(e.model)>len(g.models) {return}
 	mesh:=g.models[e.model-1]
@@ -219,8 +224,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	custom:^md3.Skin
 	if e.custom_skin>0 && int(e.custom_skin)<=len(g.skins) do custom=&g.skins[e.custom_skin-1].skin
 	for &surface in model.surfaces {
-		m:=material(g,md3.select_shader(&surface,e,custom))
-		if m==nil {continue}
+		m:=model_material(g,&surface,e,custom)
 		caster:=!no_world && fog<0 && m.group.program.sort==3
 		projection:^Material
 		if caster && g.shadows==3 && e.renderfx&api.RF_SHADOW_PLANE!=0 {
