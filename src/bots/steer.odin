@@ -510,7 +510,7 @@ travel :: proc(lib: ^Library,ms: ^Move_State,r: Reach,bi: ^Input,res: ^Move_Resu
     move_input(bi,dir,speed)
 }
 
-move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int) -> (res: Move_Result) {
+move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int,prior: ^Move_Result=nil) -> (res: Move_Result) {
     w,bi := &lib.nav,input(lib,ms.client)
     if bi==nil || g.area<=0 || g.area>=len(w.settings) {
         res.failure = 1
@@ -615,6 +615,14 @@ move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int) -> (res: Mov
         }
     }
     if ms.reach!=0 do travel(lib,ms,w.reaches[ms.reach],bi,&res,air)
+    // BotMoveToGoal resets only the six status fields when there is no
+    // airborne travel routine. The game can use its incoming direction to aim.
+    if air && prior!=nil {
+        kind := res.travel & TRAVEL_MASK
+        if ms.reach==0 || kind==3 || kind==10 {
+            res.weapon,res.dir,res.view = prior.weapon,prior.dir,prior.view
+        }
+    }
     if res.blocked!=0 do ms.deadline -= 10*ms.think
     ms.last = ms.origin
     return

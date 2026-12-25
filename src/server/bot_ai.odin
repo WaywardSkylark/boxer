@@ -119,7 +119,7 @@ steering_service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32,lib: ^b.Library) ->
         if ms==nil || z==0 do dst^ = {failure=1}
         else {
             g := read_goal(m,z) or_return
-            dst^ = b.move_goal(lib,ms,g,int(a[4]))
+            dst^ = b.move_goal(lib,ms,g,int(a[4]),dst)
         }
     case 550:
         dir := pointer(m,y,Vec) or_return

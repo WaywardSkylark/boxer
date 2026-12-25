@@ -144,3 +144,16 @@ empty_reply_key :: proc(t: ^testing.T) {
     testing.expect(t,!reply_keys(&cs,keys[:],"first next",&vars))
     testing.expect(t,word("first .... next","")==-1)
 }
+
+@(test)
+airborne_without_reach_keeps_guest_aim :: proc(t: ^testing.T) {
+    lib: Library
+    defer shutdown(&lib)
+    m := test_map(4)
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    ms: Move_State
+    init_move(&ms,{origin={10,0,0},presence=NORMAL,think=0.1})
+    out := Move_Result{failure=1,blocked=1,flags=7,weapon=5,dir={15,15,-8},view={3,4,5}}
+    out = move_goal(&lib,&ms,Goal{area=2},TFL_DEFAULT,&out)
+    testing.expect(t,out==Move_Result{weapon=5,dir={15,15,-8},view={3,4,5}})
+}
