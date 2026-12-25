@@ -418,3 +418,23 @@ lan_ping_limits :: proc(t:^testing.T) {
         else { testing.expect(t,s.clients[i-2].state==.Connected) }
     }
 }
+
+@(test)
+only_host_can_reclaim_bot_arena :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    a,b:=&s.clients[0],&s.clients[1]
+    addr,_:=net.parse("127.0.0.1")
+    a.state,a.address=.Active,addr
+    b.state,b.bot,b.number=.Active,true,1
+    host:="\\protocol\\71\\qport\\8\\name\\host"
+    testing.expect(t,connect(s,{},host)==.None && b.bot && a.state==.Active)
+    a.bot=true
+    buf:[128]byte
+    info:=fmt.bprintf(buf[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",issue(s,addr))
+    testing.expect(t,connect(s,addr,info)==.None && a.bot && b.bot)
+    testing.expect(t,connect(s,{},host)==.None && a.bot && !b.bot && b.state==.Connected)
+}
