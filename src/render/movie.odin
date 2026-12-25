@@ -27,6 +27,7 @@ first_frame :: proc(data:[]byte) -> (Pixels,bool) {
 }
 
 load_source :: proc(files:^fs.System,src:ms.Source) -> (p:Pixels,found:bool,kind:engine.Kind) {
+	if src.name=="*default" {return grid(),true,.None}
 	if !src.video {return load_picture(files,src.name)}
 	path:=src.name
 	if !strings.contains_any(path,"/\\") {

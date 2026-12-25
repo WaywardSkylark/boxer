@@ -13,7 +13,7 @@ Block :: struct {
 }
 Arena :: [dynamic]Block
 Image :: struct { handle: vk.Image, view: vk.ImageView }
-Buffer :: struct { handle: vk.Buffer, memory: vk.DeviceMemory, mapped: rawptr }
+Buffer :: struct { handle: vk.Buffer, memory: vk.DeviceMemory, mapped: rawptr, mapped_size:vk.DeviceSize }
 
 memory_type :: proc(r: ^Renderer, req: vk.MemoryRequirements, flags: vk.MemoryPropertyFlags) -> (u32, bool) {
 	for i: u32 = 0; i < r.memory.memoryTypeCount; i += 1 {
@@ -80,7 +80,9 @@ mapped_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.B
 	alloc := vk.MemoryAllocateInfo{sType = .MEMORY_ALLOCATE_INFO, allocationSize = req.size, memoryTypeIndex = kind}
 	check(r, vk.AllocateMemory(r.device, &alloc, nil, &b.memory), "Allocate transfer buffer") or_return
 	check(r, vk.BindBufferMemory(r.device, b.handle, b.memory, 0), "BindBufferMemory") or_return
-	return check(r, vk.MapMemory(r.device, b.memory, 0, size, {}, &b.mapped), "MapMemory")
+	check(r, vk.MapMemory(r.device, b.memory, 0, size, {}, &b.mapped), "MapMemory") or_return
+	b.mapped_size=size
+	return .None
 }
 
 free_buffer :: proc(d: vk.Device, b: ^Buffer) {

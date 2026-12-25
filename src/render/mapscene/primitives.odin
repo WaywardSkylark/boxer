@@ -22,6 +22,8 @@ draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> e
 	m:=material(g,id)
 	if (!g.ready && !g.loading) || m==nil || g.config.width<=0 || g.config.height<=0 {return .None}
 	if len(s.spans)==0 || s.spans[len(s.spans)-1].clear_depth {
+		// 2D effects use the frame clock even when the last refdef is paused.
+		s.time=g.frame_time
 		if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 		c:Camera
 		c.transform={2/f32(g.config.width),0,0,-1,0,2/f32(g.config.height),0,-1,0,0,1,0,0,0,0,1}
@@ -84,7 +86,10 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Sprite:
 		a:=e.rotation*(math.PI/180)
 		r,u:=math.cos(a)*e.radius,math.sin(a)*e.radius
-		stamp(s,e.origin,c.right*r+c.up*u,c.up*r-c.right*u,-c.forward,color)
+		// Reflect the horizontal axis after applying the sprite rotation.
+		right:=c.right*r+c.up*u
+		if c.mirror do right= -right
+		stamp(s,e.origin,right,c.up*r-c.right*u,-c.forward,color)
 	case .Rail_Core,.Lightning:
 		side:=unit(cross(unit(start-c.eye),unit(end-c.eye)))
 		reps:=e.kind==.Lightning ? 4 : 1
@@ -92,9 +97,11 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 		for i in 0..<reps {
 			d:=side*width
 			k:=len(s.scratch)
-			quad(s,{start+d,start-d,end-d,end+d},-c.forward,
-			     {{0,0},{0,1},{length/256,1},{length/256,0}},color)
-			if k<len(s.scratch) do for j in 0..<3 {s.scratch[k].color[j]/=4}
+			// Rotate the quad so its diagonal joins the two bright corners
+			// shared by the triangles in DoRailCore.
+			quad(s,{start-d,end-d,end+d,start+d},-c.forward,
+			     {{0,1},{length/256,1},{length/256,0},{0,0}},color)
+			if k<len(s.scratch) do for j in 0..<3 {s.scratch[k+3].color[j]/=4}
 			side=(side+cross(dir,side))*0.70710678
 		}
 	case .Rail_Rings:
@@ -138,6 +145,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,1+int(r.time&255)})
 		return clear_scene(g)
 	}
+	marked:=false
 	if r.flags&api.RDF_NOWORLDMODEL==0 && !s.settings.no_world {
 		if s.w==nil {return bad(g,"Missing world")}
 		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
@@ -146,21 +154,24 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 				if len(s.spans)+2>cap(s.spans) {return bad(g,"View limit")}
 				first:=len(s.batches)
 				s.pvs_origin=&sub.pvs
-				draw_view(g,r,sub.camera,true)
+				draw_view(g,r,sub.camera,true,false)
 				s.pvs_origin=nil
-				if sub.mirror {
+				if sub.camera.mirror {
 					for &b in s.batches[first:] do b.mode=g.reverse[b.mode]
 				}
 				if len(s.output)>(s.max_vertices-262144)/2+262144 || len(s.indices)>(s.max_indices-524288)/2+524288 ||
 				   len(s.batches)>cap(s.batches)-(len(s.groups)*41+16) {return bad(g,"Portal view budget")}
+			} else {
+				// Only a subview overwrites the main view's marks.
+				marked=true
 			}
 		}
 	}
-	draw_view(g,r,c,false)
+	draw_view(g,r,c,false,marked)
 	return clear_scene(g)
 }
 
-draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
+draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	s:=&g.scene
 	c:=camera_value
 	g.view=&c
@@ -173,7 +184,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
 	if !no_world {
 		s.area_mask=r.area_mask
 		s.lights=g.lights[:]
-		if !s.settings.no_world do draw_world(s,&c)
+		if !s.settings.no_world do draw_world(s,&c,marked)
 	}
 	for &e in g.entities {
 		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}

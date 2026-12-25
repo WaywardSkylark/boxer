@@ -29,7 +29,8 @@ begin_frame :: proc(g:^Game,time_ms:i32) {
 	s:=&g.scene
 	clear(&s.spans);clear(&s.output);clear(&s.indices);clear(&s.batches)
 	s.light_left=LIGHT_VERTICES
-	s.time=f32(time_ms)*0.001
+	g.frame_time=f32(time_ms)*0.001
+	s.time=g.frame_time
 	g.color=255
 	_=clear_scene(g)
 }
@@ -125,12 +126,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 				adjust_fog(&color,stage.adjust,fog_factor(fog_uv(&s.fogs[fog],g.view,pos)))
 			}
 			uv:=coordinates(&stage,&v,c,t,input)
-			if image==ATLAS {
-				for &u,k in uv {
-					cell:=k==0 ? v.tile%s.tile_count : v.tile/s.tile_count
-					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
-				}
-			}
+			if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
 			s.output[base+j]={pos,uv,color}
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order})
@@ -168,12 +164,17 @@ mesh_visible :: proc(c:^Camera,e:^api.Entity,a,b:^md3.Frame) -> bool {
 	return true
 }
 
+model_material :: proc(g:^Game,surface:^md3.Surface,e:^api.Entity,skin:^md3.Skin) -> ^Material {
+	if m:=material(g,md3.select_shader(surface,e,skin));m!=nil {return m}
+	return &g.default_model_material
+}
+
 draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	if e.model<=0 || int(e.model)>len(g.models) {return}
 	mesh:=g.models[e.model-1]
 	s:=&g.scene
 	inputs:Inputs
-	obj:=Camera{eye=local(e.axis,c.eye-e.origin),forward=local(e.axis,c.forward),
+	obj:=Camera{mirror=c.mirror,eye=local(e.axis,c.eye-e.origin),forward=local(e.axis,c.forward),
 	            right=local(e.axis,c.right),up=local(e.axis,c.up)}
 	if mesh.inline_id!=0 {
 		if hidden {return}
@@ -218,8 +219,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	custom:^md3.Skin
 	if e.custom_skin>0 && int(e.custom_skin)<=len(g.skins) do custom=&g.skins[e.custom_skin-1].skin
 	for &surface in model.surfaces {
-		m:=material(g,md3.select_shader(&surface,e,custom))
-		if m==nil {continue}
+		m:=model_material(g,&surface,e,custom)
 		caster:=!no_world && fog<0 && m.group.program.sort==3
 		projection:^Material
 		if caster && g.shadows==3 && e.renderfx&api.RF_SHADOW_PLANE!=0 {

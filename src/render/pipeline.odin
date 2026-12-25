@@ -16,6 +16,11 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 2,
 		pSetLayouts = &sets[0], pushConstantRangeCount = 2, pPushConstantRanges = &push[0]}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
+	// Non-mipmapped images retain linear filtering across texture mode changes.
+	sampler:=sampler_info({filter=.Linear},1)
+	check(r,vk.CreateSampler(r.device,&sampler,nil,&r.linear),"Linear sampler") or_return
+	sampler.addressModeU,sampler.addressModeV=.CLAMP_TO_EDGE,.CLAMP_TO_EDGE
+	check(r,vk.CreateSampler(r.device,&sampler,nil,&r.linear_edge),"Linear clamp sampler") or_return
 	return create_samplers(r)
 }
 

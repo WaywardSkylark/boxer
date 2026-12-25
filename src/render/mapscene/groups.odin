@@ -70,7 +70,7 @@ group :: proc(s:^Scene,shader,lm,fog:int) -> int {
 	g:=Group{shader=shader,fog=fog,fog_mode= -1}
 	name:=shader_stem(world.name(s.w.shaders[shader].name[:]))
 	if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
-		sh.finish(&g.program)
+		sh.finish(&g.program,s.settings.no_detail)
 	} else {
 		g.program=sh.implicit(name,lm)
 	}
@@ -100,8 +100,11 @@ animation :: proc(p:^sh.Stage,t:f32) -> int {
 }
 
 atlas_uv :: #force_inline proc(uv:UV,tile,columns:int) -> UV {
-	return {(f32(tile%columns)+clamp(uv.x,0.5/128,127.5/128))/f32(columns),
-	        (f32(tile/columns)+clamp(uv.y,0.5/128,127.5/128))/f32(columns)}
+	// Keep coordinates past the last texel centre (q3dm18 shaft walls).
+	// Limit unusual tcMods to the duplicated border of this tile.
+	scale:=1/f32(columns*TILE_SIZE)
+	x,y:=f32((tile%columns)*TILE_SIZE+1),f32((tile/columns)*TILE_SIZE+1)
+	return {(x+clamp(uv.x*128,-0.5,128.5))*scale,(y+clamp(uv.y*128,-0.5,128.5))*scale}
 }
 
 // The two passes of an implicit world shader just copy UVs and use

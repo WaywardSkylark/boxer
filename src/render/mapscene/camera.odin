@@ -9,6 +9,7 @@ import world "../../world"
 View :: struct { eye: Vec, pitch, yaw: f32 }
 Camera :: struct {
 	eye, forward, right, up: Vec,
+	mirror:bool,
 	planes: [5]Vec,
 	transform, sky: la.Matrix4f32,
 }

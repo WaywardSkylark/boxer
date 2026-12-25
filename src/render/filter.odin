@@ -40,6 +40,6 @@ set_filter :: proc(r:^Renderer,f:Filter)->engine.Kind {
 	r.sampler,r.edge=0,0
 	r.textures.filter=f
 	create_samplers(r) or_return
-	for &t in r.pictures do bind_texture(r,&t)
+	for &t in r.pictures do if t.levels>1 do bind_texture(r,&t)
 	return .None
 }

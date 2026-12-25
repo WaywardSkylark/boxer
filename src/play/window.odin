@@ -246,7 +246,7 @@ end_level :: proc(p:^Program)->core.Kind {
     d,r:=p.display,&p.modules.media.render
     if r.end_level!=nil do r.end_level(r.data) or_return
     if d!=nil && d.window!=nil {
-        update_wall_movies(p)
+        update_wall_movies(p,true)
         render.attach_map(&d.gpu,&d.scene.scene,&p.fs) or_return
         render.sync_video(&d.gpu,&d.scene) or_return
         if d.updates>0 && number(p,"developer")!=0 {
@@ -261,12 +261,11 @@ begin_frame :: proc(p:^Program)->core.Kind {
     if d==nil do return .None
     live_settings(p) or_return
     ms.begin_frame(&d.scene,i32(p.real))
-    update_wall_movies(p)
     return .None
 }
 
 // Prime registered video maps during load and pick up late registrations.
-update_wall_movies :: proc(p:^Program) {
+update_wall_movies :: proc(p:^Program,prime:=false) {
     d:=p.display
     if number(p,"r_inGameVideo")==0 {
         if d.watched!=0 {
@@ -282,12 +281,16 @@ update_wall_movies :: proc(p:^Program) {
         if src.video do open_movie(p,src.name,{},2|8|16)
     }
     for movie,i in p.movies {
-        if movie!=nil && movie.flags&16!=0 do advance_movie(p,i)
+        if movie==nil || movie.flags&16==0 {continue}
+        // Prime once at registration. During play the completed draw list
+        // includes portal views, animated stages and the 2D overlay.
+        if prime || movie_submitted(&d.scene.scene,movie.name) do advance_movie(p,i)
     }
 }
 
 present :: proc(p:^Program)->core.Kind {
     overlay(p) or_return
+    if p.display!=nil do update_wall_movies(p)
     if p.draw!=nil do p.draw(p) or_return
     d:=p.display
     if d!=nil && d.window!=nil {

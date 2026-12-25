@@ -9,6 +9,7 @@ import sh "../shell"
 
 graphics_settings :: proc(con:^c.Console)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
+        {"r_detailTextures","1",c.ARCHIVE|c.LATCH},
         {"r_simpleMipMaps","1",c.ARCHIVE|c.LATCH},
         {"r_picmip","1",c.ARCHIVE|c.LATCH},{"r_subdivisions","4",c.ARCHIVE|c.LATCH},
         {"r_vertexLight","0",c.ARCHIVE|c.LATCH},{"r_lodbias","0",c.ARCHIVE},
@@ -40,6 +41,7 @@ level_settings :: proc(p:^Program) {
         o.overbright=uint(clamp(number(p,"r_overBrightBits"),0,limit))
     }
     o.subdivisions=sh.value(s,"r_subdivisions")
+    o.no_detail=!sh.enabled(s,"r_detailTextures")
     o.vertex_light=sh.enabled(s,"r_vertexLight")
     d.textures={weighted_mips=number(p,"r_simpleMipMaps")==0,
                 picmip=number(p,"r_picmip"),filter=render.filter_mode(get(p,"r_textureMode"))}

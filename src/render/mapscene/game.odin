@@ -26,6 +26,7 @@ Game :: struct {
 	tokens:string,
 	ready,loading:bool,
 	beam:api.Handle,
+	default_model_material:Material,
 	flares:bool,
 	shadows:int,
 	portals:bool,
@@ -38,6 +39,7 @@ Game :: struct {
 	flare_shader:api.Handle,
 	fade:[]Flare,
 	frame:u64,
+	frame_time:f32,
 	view_number:int,
 	models:[dynamic]^Mesh,
 	skins:[dynamic]^Costume,
@@ -101,6 +103,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	reserve(&g.entities,1023);reserve(&g.lights,32)
 	reserve(&g.polys,600);reserve(&g.verts,3000)
 	for m in g.materials do material_fog(s,&m.group)
+	if g.default_model_material.group.program.count!=0 do material_fog(s,&g.default_model_material.group)
 	prepare_portals(g)
 	if len(s.modes)>512 || len(s.sources)>16384 {return bad(g,"Level resource limit")}
 	s.max_vertices+=262144
@@ -147,14 +150,14 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 		if m.lm==lm && strings.equal_fold(m.name,path) {return api.Handle(i+1),.None}
 	}
 	if missed(g,.Shader,path) {return 0,.None}
-	if len(g.materials)>=16384 {return 0,bad(g,"Shader limit")}
+	if len(g.materials)>=16384 {return 0,.None}
 	m:=new(Material)
 	m.name=strings.clone(path)
 	m.lm=lm
 	name:=shader_stem(m.name)
 	p:=&m.group.program
 	if body,ok:=sh.lookup(&g.scene.library,name);ok && sh.parse(body,p) {
-		sh.finish(p)
+		sh.finish(p,g.scene.settings.no_detail)
 	} else {
 		if !picture_exists(g.files,path) {
 			remember(g,.Shader,path)
@@ -175,12 +178,28 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 register_shader :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {return register_material(game(data),name,-4,true)}
 register_no_mip :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {return register_material(game(data),name,-4,false)}
 
+// A missing surface binding selects the renderer default even if the
+// public shader table is full. Keep it separate from registered handles.
+prepare_model_default :: proc(g:^Game) {
+	b:=&g.default_model_material.group
+	p:=&b.program
+	if p.count!=0 {return}
+	p.count=1
+	p.stages[0].images[0]="*default"
+	p.stages[0].state=sh.DEPTH_WRITE
+	p.stages[0].flags[0]=sh.MIP
+	sh.finish(p)
+	register(&g.scene,p,b,false)
+	material_fog(&g.scene,b)
+	if g.portals do update_mirrors(g)
+}
+
 register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Kind) {
 	g:=game(data)
 	for m,i in g.models do if strings.equal_fold(m.name,name) {return api.Handle(i+1),.None}
 	if name=="" || len(name)>=64 {return 0,.None}
 	if missed(g,.Model,name) {return 0,.None}
-	if len(g.models)>=1024 {return 0,bad(g,"Model limit")}
+	if len(g.models)>=1024 {return 0,.None}
 	m:=new(Mesh)
 	defer if id==0 {md3.release(&m.levels);free(m)}
 	if name[0]=='*' {
@@ -190,6 +209,8 @@ register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Ki
 	} else {
 		found:=md3.register(&m.levels,g.files,name) or_return
 		if !found {remember(g,.Model,name);return 0,.None}
+		prepare_model_default(g)
+		if len(g.scene.modes)>512 || len(g.scene.sources)>16384 {return 0,bad(g,"Pipeline limit")}
 		for &level in m.levels.models[:m.levels.count] {
 			for &surface in level.surfaces {
 				for &shader in surface.shaders {
@@ -208,7 +229,7 @@ register_skin :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Kin
 	for c,i in g.skins do if strings.equal_fold(c.name,name) {return api.Handle(i+1),.None}
 	if name=="" || len(name)>=64 {return 0,.None}
 	if missed(g,.Skin,name) {return 0,.None}
-	if len(g.skins)>=1024 {return 0,bad(g,"Skin limit")}
+	if len(g.skins)>=1024 {return 0,.None}
 	c:=new(Costume)
 	defer if id==0 {md3.free_skin(&c.skin);free(c)}
 	if len(name)>=5 && strings.equal_fold(name[len(name)-5:],".skin") {

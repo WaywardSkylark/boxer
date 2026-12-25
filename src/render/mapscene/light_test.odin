@@ -112,3 +112,26 @@ overbright_world :: proc(t:^testing.T) {
 	defer delete(pixels)
 	testing.expect(t,pixels[0]==160 && pixels[3]==255)
 }
+
+@(test)
+lightmap_edge_interpolation :: proc(t:^testing.T) {
+	// q3dm18 shaft. Clamping the top vertex to texel 127.5 before
+	// interpolation shifts the gradient even halfway down the wall.
+	w:=world.World{lightmaps=make([][128*128*3]byte,3)}
+	defer delete(w.lightmaps)
+	w.lightmaps[0][3*127*128]=20
+	w.lightmaps[2][0]=60
+	s:=Scene{w=&w,tile_count=2}
+	pixels:=atlas(&s)
+	defer delete(pixels)
+	width:=260
+	lo:=atlas_uv({0.5/128,0.5/128},0,2)
+	hi:=atlas_uv({0.5/128,127.7601166/128},0,2)
+	testing.expect(t,abs((hi.y-lo.y)*f32(width)-127.2601166)<0.0001)
+	testing.expect(t,len(pixels)==width*width*4)
+	if len(pixels)!=width*width*4 {return}
+	for x in 0..=1 {
+		testing.expect(t,pixels[4*(129*width+x)]==80)
+		testing.expect(t,pixels[4*(130*width+x)]==240)
+	}
+}

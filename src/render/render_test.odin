@@ -48,7 +48,7 @@ picture_order :: proc(t: ^testing.T) {
 	}
 	p, ok, kind := load_picture(&files, "absent")
 	defer delete(p.rgba)
-	testing.expect(t, !ok && kind == .None && len(p.rgba) == 64*64*4 && errors.pending == .None)
+	testing.expect(t, !ok && kind == .None && len(p.rgba) == 16*16*4 && errors.pending == .None)
 }
 
 @(test)
@@ -255,4 +255,45 @@ sky_depth_range :: proc(t:^testing.T) {
 	testing.expect(t,vp.minDepth==0 && vp.maxDepth==0.3)
 	testing.expect(t,set_depth_range(&vp,false,false))
 	testing.expect(t,vp.minDepth==0 && vp.maxDepth==1)
+}
+
+@(test)
+single_level_filter :: proc(t:^testing.T) {
+	r:=Renderer{sampler=1,edge=2,linear=3,linear_edge=4}
+	atlas:=Texture{levels=1}
+	video:=Texture{levels=1,edge=true}
+	world:=Texture{levels=5}
+	testing.expect(t,picture_sampler(&r,&atlas)==3 && picture_sampler(&r,&video)==4)
+	testing.expect(t,picture_sampler(&r,&world)==1)
+	r.sampler,r.edge=5,6
+	testing.expect(t,picture_sampler(&r,&atlas)==3 && picture_sampler(&r,&video)==4)
+	testing.expect(t,picture_sampler(&r,&world)==5)
+}
+
+@(test)
+geometry_copy_is_atomic :: proc(t:^testing.T) {
+	a,b:=[4]byte{},[4]byte{}
+	ib:=Buffer{mapped=&a[0],mapped_size=4}
+	vb:=Buffer{mapped=&b[0],mapped_size=4}
+	ok:=[]byte{1,2,3,4}
+	long:=[]byte{5,6,7,8,9}
+	testing.expect(t,!copy_geometry(&ib,&vb,long,ok))
+	testing.expect(t,!copy_geometry(&ib,&vb,ok,long))
+	testing.expect(t,a==[4]byte{} && b==[4]byte{})
+	testing.expect(t,copy_geometry(&ib,&vb,ok,ok))
+	testing.expect(t,a==[4]byte{1,2,3,4} && b==a)
+}
+
+@(test)
+default_image :: proc(t:^testing.T) {
+	p:=grid()
+	defer delete(p.rgba)
+	testing.expect(t,p.width==16 && p.height==16)
+	if p.width!=16 || p.height!=16 {return}
+	for y in 0..<16 {
+		for x in 0..<16 {
+			v:=byte(x==0 || y==0 || x==15 || y==15 ? 255 : 32)
+			for i in 0..<4 do testing.expect(t,p.rgba[(y*16+x)*4+i]==v)
+		}
+	}
 }

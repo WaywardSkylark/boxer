@@ -76,8 +76,9 @@ deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32,input:^Inputs=nil) {
 			if d.kind==.Sprite {
 				a:=q[0].pos-center
 				r:=math.sqrt(world.dot(a,a)*0.5)
+				right:=c.mirror ? -c.right : c.right
 				for &v in q {
-					v.pos=center+(c.right*(2*v.uv.x-1)+c.up*(1-2*v.uv.y))*r
+					v.pos=center+(right*(2*v.uv.x-1)+c.up*(1-2*v.uv.y))*r
 					v.normal= -c.forward
 				}
 			} else {

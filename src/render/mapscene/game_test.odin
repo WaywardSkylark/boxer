@@ -62,11 +62,11 @@ reflections_and_shadow_plane :: proc(t:^testing.T) {
 	r:=api.Refdef{view_origin={-10,2,5},view_axis={{1,0,0},{0,1,0},{0,0,1}},fov_x=90,fov_y=75}
 	e:=api.Entity{kind=.Portal_Surface}
 	p:=portal_view(&r,&e,{-1,0,0},0)
-	testing.expect(t,p.mirror && p.camera.eye==Vec{10,2,5} && p.camera.forward.x== -1)
+	testing.expect(t,p.camera.mirror && p.camera.eye==Vec{10,2,5} && p.camera.forward.x== -1)
 	e.old_origin={100,0,0}
 	e.axis=r.view_axis
 	p=portal_view(&r,&e,{-1,0,0},0)
-	testing.expect(t,!p.mirror && p.pvs==e.old_origin)
+	testing.expect(t,!p.camera.mirror && p.pvs==e.old_origin)
 	e.origin.z=10
 	e.shadow_plane=2
 	input:=Inputs{entity=&e,light={direction={1,0,0}}}
@@ -416,4 +416,41 @@ remap_beyond_buffers :: proc(t:^testing.T) {
 	wall.remap=panel
 	emit(&s,&c,wall,0)
 	testing.expect(t,len(s.output)==0 && cap(s.output)==5 && len(s.indices)==0 && len(s.batches)==0 && s.dropped==1)
+}
+
+@(test)
+registration_limits :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:=fs.System{errors=&err}
+	g:=Game{files=&files}
+	defer delete(g.models)
+	defer delete(g.skins)
+	defer delete(g.materials)
+	model:Mesh
+	skin:Costume
+	shader:Material
+	for _ in 0..<1024 {append(&g.models,&model);append(&g.skins,&skin)}
+	for _ in 0..<16384 do append(&g.materials,&shader)
+	for call in ([3]proc(rawptr,string)->(api.Handle,engine.Kind){register_model,register_skin,register_shader}) {
+		h,kind:=call(&g,"extra")
+		testing.expect(t,h==0 && kind==.None)
+	}
+	h,kind:=video_frame(&g,0,"movie",1,1,[]byte{0,0,0,255})
+	testing.expect(t,h==0 && kind==.None && err.pending==.None)
+	testing.expect(t,len(g.models)==1024 && len(g.skins)==1024 && len(g.materials)==16384)
+}
+
+@(test)
+model_surface_without_material :: proc(t:^testing.T) {
+	g:Game
+	defer shutdown(&g)
+	prepare_model_default(&g)
+	s:=md3.Surface{name="body"}
+	e:api.Entity
+	skin:md3.Skin
+	for custom in ([2]^md3.Skin{nil,&skin}) {
+		m:=model_material(&g,&s,&e,custom)
+		testing.expect(t,m.group.program.count==1 && m.group.program.sort==3)
+		testing.expect(t,g.scene.sources[m.group.passes[0].pictures[0]].name=="*default")
+	}
 }
