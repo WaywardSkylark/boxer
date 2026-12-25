@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package input_sdl
 
+import "core:math"
 import "core:strings"
 import "core:strconv"
 import c "../../console"
@@ -122,6 +123,7 @@ event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
     case .MOUSE_WHEEL:
         // High-resolution devices split one notch across several events.
         // Bound work per event without losing the previous fractional part.
+        if math.is_nan(e.wheel.y) || math.is_inf(e.wheel.y) do return .None
         h.wheel+=clamp(e.wheel.y,-32,32)
         steps:=int(h.wheel)
         h.wheel-=f32(steps)

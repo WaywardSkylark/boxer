@@ -17,7 +17,9 @@ wheel_steps :: proc(t:^testing.T) {
     shell.bind_key(h,shell.key_number("MWHEELDOWN"),"down")
     ev:sdl.Event
     ev.type=.MOUSE_WHEEL
-    for delta in ([5]f32{2,0.25,0.25,0.5,-2}) {
+    nan:=transmute(f32)u32(0x7fc00000)
+    inf:=transmute(f32)u32(0x7f800000)
+    for delta in ([8]f32{2,0.25,nan,inf,-inf,0.25,0.5,-2}) {
         ev.wheel.y=delta
         event(h,&ev,1)
     }
