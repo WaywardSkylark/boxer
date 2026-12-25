@@ -123,7 +123,10 @@ write_config :: proc(p:^Program,name:string)->core.Kind {
     if dir=="" do dir="baseq3"
     path:=strings.concatenate({dir,"/",name})
     defer delete(path)
-    return files.write_home(&p.fs,path,transmute([]byte)text)
+    if !files.try_write_home(&p.fs,path,transmute([]byte)text) {
+        c.say(&p.shell.console,"Could not save %s\n",path)
+    }
+    return .None
 }
 
 dump_console :: proc(con:^c.Console,args:[]string)->core.Kind {

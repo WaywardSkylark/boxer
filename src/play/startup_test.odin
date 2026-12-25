@@ -4,6 +4,8 @@ package play
 import "core:os"
 import "core:strings"
 import "core:testing"
+import c "../console"
+import "../files"
 
 @(test)
 repeat_start :: proc(t:^testing.T) {
@@ -46,4 +48,30 @@ loading_dimensions :: proc(t:^testing.T) {
     sync_dimensions(p)
     testing.expect(t,m.width==1440 && m.height==960 && m.window_aspect==1.5)
     testing.expect(t,p.shell.screen.width==178 && d.resize_at==0)
+}
+
+@(test)
+failed_autosave :: proc(t:^testing.T) {
+    home,err:=os.make_directory_temp("","save-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(home)
+    defer os.remove_all(home)
+    path:=strings.concatenate({home,"/baseq3/q3config.cfg"})
+    defer delete(path)
+    testing.expect(t,os.make_directory_all(path)==nil)
+    p:=new(Program)
+    defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    files.init(&p.fs,&p.engine.errors,home)
+    defer files.destroy(&p.fs)
+    con.modified|=c.ARCHIVE
+    testing.expect(t,save_config(p)==.None && p.engine.errors.pending==.None)
+    testing.expect(t,con.modified&c.ARCHIVE==0)
+    testing.expect(t,os.remove_all(path)==nil)
+    testing.expect(t,save_config(p)==.None && !os.exists(path))
+    con.modified|=c.ARCHIVE
+    testing.expect(t,save_config(p)==.None && os.exists(path))
 }

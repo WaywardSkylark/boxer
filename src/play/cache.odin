@@ -82,14 +82,16 @@ cache :: proc(host:rawptr,b:^sh.Browser,save:bool) {
             }
         }
     }
-    if save do files.write_home(&p.fs,"servercache.dat",data)
+    if save && !files.try_write_home(&p.fs,"servercache.dat",data) {
+        c.say(&p.shell.console,"Could not save servercache.dat\n")
+    }
 }
 
 save_config :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     // Never autosave over a profile skipped at startup. Explicit writeconfig still works.
     if p.safe_start || con.modified&c.ARCHIVE==0 || p.fs.home=="" do return .None
-    write_config(p,"q3config.cfg") or_return
+    // Retry on a new change, not every frame while the disk is unavailable.
     con.modified &~= c.ARCHIVE
-    return .None
+    return write_config(p,"q3config.cfg")
 }
