@@ -16,6 +16,9 @@ configs :: proc(p:^play.Program,media:sh.Media)->core.Kind {
     if play.number(p,"r_uiFullScreen")!=1 || play.number(p,"ui_singlePlayerActive")!=0 do return play.fail(p,"UI flags")
     if play.number(p,"protocol")!=71 do return play.fail(p,"Disabled legacy protocol")
     con:=&p.shell.console
+    for root in ([]string{"fs_basepath","fs_homepath"}) {
+        if c.find(con,root).flags&c.PROTECTED==0 do return play.fail(p,"Unprotected filesystem root")
+    }
     c.add(con,"set stale_setting 1; game_restart testmod; writeconfig nested/check; writeconfig refused.txt\n")
     play.frame(p,16) or_return
     if play.get(p,"fs_game")!="testmod" || !p.socket.open || !p.modules.ui.started ||
