@@ -3,6 +3,7 @@ package shell
 
 import "core:testing"
 import "core:time"
+import c "../console"
 import "../client"
 import "../core"
 import "../files"
@@ -128,4 +129,37 @@ module_clock :: proc(t:^testing.T) {
         stamp,kind:=dispatch(h,m,{0=2})
         testing.expect(t,kind==.None && stamp==17)
     }
+}
+
+@(test)
+graphics_mode_roundtrip :: proc(t:^testing.T) {
+    e:core.Engine
+    h:=new(Modules)
+    defer free(h)
+    s:=new(Shell)
+    defer free(s)
+    fs:files.System
+    testing.expect(t,init(s,&e.errors)==.None)
+    defer destroy(s)
+    attach(h,s,&e,&fs,{})
+    defer shutdown(h)
+    buf:[256]byte
+    m:=fake(h,true,buf[:])
+    copy(buf[8:],transmute([]byte)string("r_mode"))
+    con:=&s.console
+    c.get(con,"r_mode","-2",c.ARCHIVE|c.LATCH)
+    read:=[16]i32{0=4,1=8}
+    bits,_:=dispatch(h,m,read)
+    testing.expect(t,transmute(f32)bits== -2) // Mod UI sees the engine value.
+    h.ui.stock_modes=true
+    bits,_=dispatch(h,m,read)
+    selected:=transmute(f32)bits
+    if selected<0 do selected=3 // GraphicsOptions_SetMenuItems
+    dispatch(h,m,{0=6,1=8,2=transmute(i32)selected})
+    testing.expect(t,value(s,"r_mode")== -2)
+    fixed:f32=3
+    dispatch(h,m,{0=6,1=8,2=transmute(i32)fixed})
+    testing.expect(t,value(s,"r_mode")==3)
+    bits,_=dispatch(h,m,read)
+    testing.expect(t,transmute(f32)bits==3)
 }

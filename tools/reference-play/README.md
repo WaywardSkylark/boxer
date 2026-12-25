@@ -62,6 +62,8 @@ client=(build/iodinquake3 +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME"
 
 Run `modelist` for the built-in sizes. Test `+set r_fullscreen 0 +set r_mode 4` for 800x600, or `+set r_mode -1 +set r_customwidth 1200 +set r_customheight 800 +set r_customPixelAspect 1.5` for a custom mode with a 1.0 window aspect. The default `r_mode -2` uses desktop dimensions. Change modes from Video Options, apply, then drag the window and check that the new size survives the deferred restart.
 
+The stock Graphics menu has no label for desktop or custom sizes. Its Video Mode field stays blank for those modes. Click to cycle from 320x240 or use the left arrow to start at the other end of the list. Accepting unrelated changes keeps the current size. Run `sh tools/reference-play/modes.sh "$GAME"` to exercise the installed menu and check the saved mode for desktop, custom, explicit 640x480 and all four presets.
+
 Use Alt+Enter twice to switch between fullscreen and windowed mode. A held Enter should switch only once. With `in_nograb 1`, fullscreen is disabled. Check the loading screen against the whole window, including when the desktop supplies a different size at startup.
 
 For speakers, leave the SDL audio driver unset and enter `play sound/weapons/machinegun/machgf1b.wav` in the game console. On a live map, use `record walk`, move for several seconds, then `stoprecord`. Play the recording with `demo walk` or launch again with `"${client[@]}" +demo walk`.

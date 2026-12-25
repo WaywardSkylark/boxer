@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package shell
 
+import "core:hash"
 import "core:strings"
 import "core:time"
 import c "../console"
@@ -16,6 +17,7 @@ Module :: struct {
     sources:[64]Source,
     parser:Parser,
     started:bool,
+    stock_modes:bool,
 }
 
 Modules :: struct {
@@ -83,6 +85,14 @@ load_module :: proc(h:^Modules,ui:bool) -> core.Kind {
     f,found:=files.read_file(h.fs,h.runtime.engine,ui ? "vm/ui.qvm" : "vm/cgame.qvm") or_return
     if !found do return fault(h,"Client module missing")
     err:=vm.load(&h.runtime,&mod.image,f.bytes,trap,h)
+    // Shipped baseq3 UI builds (pak0 through pak8) share a 12-entry
+    // resolution list. Other menus may use negative modes directly.
+    if ui && err==.None {
+        switch hash.crc32(f.bytes) {
+        case 0x4e48a32c,0x8e1a4d4b,0x471e05f4,0xbb6ad62b,0xd7edccff,0xab456e4e,0x9e5dd0a3:
+            mod.stock_modes=true
+        }
+    }
     released:=files.free_file(h.fs,&f)
     if err!=.None do return err
     return released

@@ -65,6 +65,7 @@ run :: proc(p:^play.Program)->core.Kind {
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
     if len(os.args)>5 && os.args[4]=="audio" do return audio_settings(p,media)
+    if len(os.args)>5 && os.args[4]=="modes" do return graphics_menu(p,media,os.args[5])
     if len(os.args)>5 && os.args[4]=="configs" do return configs(p,media)
     if len(os.args)>4 && os.args[4]=="campaign" { p.trace=nil; return campaign(p,media) }
     if len(os.args)>4 && os.args[4]=="bots" { p.trace=nil; return bots(p,media) }
