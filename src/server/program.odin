@@ -11,7 +11,7 @@ import net "../net"
 
 dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
-        {"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath","",c.INIT},
+        {"bot_enable","1",c.LATCH},{"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath","",c.INIT},
         {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.INIT},
         {"net_port","27960",c.INIT},{"sv_mapChecksum","",c.ROM},
     }) {
@@ -60,8 +60,9 @@ next_id :: proc(s: ^Server) -> i32 {
 
 apply_settings :: proc(s: ^Server) -> core.Kind {
     con := &s.console
-    for name in ([]string{"sv_maxclients","sv_pure","g_gametype"}) {
+    for name in ([]string{"sv_maxclients","sv_pure","g_gametype","bot_enable"}) {
         v := c.find(con,name)
+        if v==nil do continue
         _,err := c.get(con,name,v.initial,v.flags)
         if err != .None do return err
         v.modified = false
@@ -133,6 +134,9 @@ spawn :: proc(s: ^Server,map_name: string,dev := false,reloading := false) -> co
     c.say(&s.console,"Loading map %s\n",name)
     stop_game(s) or_return
     apply_settings(s) or_return
+    if number(s,"bot_enable")==0 || dev {
+        for &cl in s.clients { if cl.bot do release_client(&cl) }
+    }
     if !reloading && number(s,"g_gametype") == 2 do c.set_number(&s.console,"g_gametype",0) or_return
     c.find(&s.console,"g_gametype").modified = false
     _,next_err := c.set(&s.console,"nextmap","map_restart 0",.Engine)
@@ -160,6 +164,7 @@ shutdown :: proc(s: ^Server) -> core.Kind {
         }
     }
     err := stop_game(s)
+    stop_bots(s)
     for &cl in s.clients do release_client(&cl)
     clear_level(s)
     release_map(s)

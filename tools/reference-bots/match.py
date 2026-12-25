@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Compare stock qagame decisions in two fixed-step dedicated servers."""
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(sys.argv[1]).resolve()
+binary = Path("build/bots/match")
+ded = Path(__file__).with_name("ded.py")
+
+
+def play(label, args):
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, errors="replace", timeout=240)
+    lines = result.stdout.splitlines() + result.stderr.splitlines()
+    if result.returncode:
+        print("\n".join(lines[-30:]))
+        result.check_returncode()
+    samples = [line.split()[1:] for line in lines if line.startswith("sample ")]
+    inputs = [line for line in lines if line.startswith("input ")]
+    if len(samples) != 24 or len(inputs) != 24000:
+        raise ValueError(f"{label}: received {len(samples)} samples and {len(inputs)} inputs")
+    # Only Odin continues into a second map. The reference logs to stderr.
+    end = next((i for i, line in enumerate(lines) if line.startswith("port cpu seconds")), len(lines))
+    events = {tag: sum(line.startswith(tag) for line in lines[:end])
+              for tag in ("Item:", "Kill:", "say:")}
+    print(label, "events", events)
+    if not all(events.values()):
+        raise ValueError(f"{label}: missing match events")
+    for row in samples[-4:]:
+        if row[0] != "300000" or int(row[3]) < 2 or int(row[4]) == 0 or row[5] != "6000":
+            raise ValueError(f"{label}: inactive bot {row}")
+        print(label, "score, moving frames, attack frames, inputs", *row[2:6])
+    for line in lines:
+        if "cpu seconds" in line or line.startswith(("outstanding", "restart,", "q3dm17")):
+            print(label, line)
+    return samples, inputs
+
+
+port = play("Odin", [binary, root, "300", "timed"])
+tracked = play("tracked", [binary, root, "300"])
+if port != tracked:
+    raise ValueError("allocation tracking changed the run")
+ref = play("ioq3ded", [sys.executable, ded, root])
+if port[0][:4] != ref[0][:4]:
+    print("different initial samples", port[0][:4], ref[0][:4])
+else:
+    print("initial positions and scores agree")
+for actual, expected in zip(port[1], ref[1]):
+    if actual != expected:
+        print("first differing command", actual, expected)
+        break
+else:
+    print("all 6000 frames of commands agree")

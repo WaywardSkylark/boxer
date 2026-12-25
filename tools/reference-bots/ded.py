@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Relink the existing reference server with a fixed clock and a fixed GAME_INIT seed."""
+from pathlib import Path
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+
+root = Path(sys.argv[1]).resolve()
+server = Path(os.environ.get("REF", "reference")).resolve() / "code/server"
+build = Path("build").resolve()
+obj = Path("CMakeFiles/ioq3ded.dir")
+out = build / "bots"
+out.mkdir(exist_ok=True)
+recipe = (build / obj / "flags.make").read_text().splitlines()
+flags = [v for line in recipe if line.startswith(("C_FLAGS =", "C_DEFINES =", "C_INCLUDES ="))
+         for v in shlex.split(line.split("=", 1)[1])]
+link = shlex.split((build / obj / "link.txt").read_text())
+link = [v.replace("-flto=auto", "-flto=2") for v in link if not v.startswith("-Wl,--dependency-file")]
+binary = out / "fixed-ded"
+link[link.index("-o")+1] = str(binary)
+for unit, before, after in [
+    ("sv_game", "GAME_INIT, sv.time, Com_Milliseconds(), restart", "GAME_INIT, sv.time, 1234, restart"),
+    ("sv_main", "void SV_Frame( int msec )", "static void SampleFrame( int msec )"),
+]:
+    src = (server / (unit + ".c")).read_text()
+    assert src.count(before) == 1
+    src = src.replace(before, after)
+    if unit == "sv_main":
+        src += "\n" + Path(__file__).with_name("fixed.inc").read_text()
+    target = out / (unit + ".o")
+    subprocess.run([link[0], *flags, "-I", server, "-x", "c", "-c", "-", "-o", target],
+                   text=True, input=src, check=True)
+    link[link.index(str(obj / "code/server" / (unit + ".c.o")))] = str(target)
+subprocess.run(link, cwd=build, check=True)
+with tempfile.TemporaryDirectory() as home:
+    args = [binary, "+set", "fs_basepath", root, "+set", "fs_homepath", home,
+            "+set", "net_enabled", "0", "+set", "dedicated", "1", "+set", "sv_maxclients", "8",
+            "+set", "g_log", "", "+set", "fraglimit", "0", "+set", "timelimit", "0",
+            "+set", "g_doWarmup", "0", "+set", "g_warmup", "0", "+map", "q3dm1"]
+    result = subprocess.run(args, cwd=home, stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
+    sys.stderr.buffer.write(result.stderr)
+    sys.stdout.buffer.write(result.stdout)
+    result.check_returncode()

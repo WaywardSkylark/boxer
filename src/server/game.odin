@@ -119,6 +119,7 @@ initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
     for _ in 0..<3 {
         _,err = invoke(s,.Frame,int(s.level.time))
         if err != .None do return err
+        if !restart do bot_frame(s) or_return
         s.level.time += 100
         s.now += 100
     }
@@ -138,19 +139,20 @@ initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
             if cl.state < .Connected do continue
         }
         reconnect: [13]i32
-        reconnect[0],reconnect[1] = i32(Event.Connect),i32(i)
+        reconnect[0],reconnect[1],reconnect[3] = i32(Event.Connect),i32(i),i32(cl.bot)
         result,code := vm.call(&g.module,reconnect)
         if code != .None do return code
         if result != 0 {
             reason := guest_string(&g.module,result) or_return
             drop(s,&cl,reason) or_return
-        } else if restart {
+        } else if restart || cl.bot {
             if cl.state != .Active do cl.last = {}
             enter_world(s,&cl) or_return
         }
     }
     _,err = invoke(s,.Frame,int(s.level.time))
     if err != .None do return err
+    if !restart do bot_frame(s) or_return
     s.level.time += 100
     s.now += 100
     return .None
@@ -162,6 +164,7 @@ stop_game :: proc(s: ^Server,restart := false) -> core.Kind {
     if g.module.active != 0 do return bad(s,"game still active")
     _,err := invoke(s,.Shutdown,int(restart))
     for &h in g.handles do close_file(&h)
+    if !restart do stop_bots(s)
     s.game,s.event,s.view = nil,nil,nil
     g.entities,g.players,g.count = nil,nil,0
     return err

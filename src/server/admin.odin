@@ -66,7 +66,7 @@ status :: proc(s: ^Server) {
         else { c.say(con,"%4d ",min(cl.ping,9999)) }
         padding := max(1,16-len(clean(cl.name,buf[:])))
         builder := strings.builder_from_bytes(buf[:])
-        addr := cl.address.address == nil ? "loopback" : ip.address_to_string(cl.address.address,&builder)
+        addr := cl.bot ? "bot" : cl.address.address == nil ? "loopback" : ip.address_to_string(cl.address.address,&builder)
         c.say(con,"%s%s^7%s%s %5d\n",cl.name,spaces[:padding],addr,spaces[:max(1,39-len(addr))],cl.rate)
     }
     c.say(con,"\n")
@@ -91,15 +91,15 @@ admin :: proc(con: ^c.Console,args: []string) -> core.Kind {
     } else {
         cl := lookup(s,args[1],c.same(cmd,"clientkick"))
         if cl == nil {
-            if c.same(cmd,"kick") && c.same(args[1],"all") {
+            if c.same(cmd,"kick") && (c.same(args[1],"all") || c.same(args[1],"allbots")) {
                 for &other in s.clients {
-                    if other.address.address != nil do drop(s,&other,"was kicked") or_return
+                    if other.bot || (other.address.address != nil && c.same(args[1],"all")) do drop(s,&other,"was kicked") or_return
                 }
             }
         } else if c.same(cmd,"dumpuser") {
             c.say(con,"userinfo\n--------\n")
             print_info(con,cl.userinfo)
-        } else if cl.address.address == nil {
+        } else if !cl.bot && cl.address.address == nil {
             c.say(con,"Cannot kick host player\n")
         } else {
             return drop(s,cl,"was kicked")

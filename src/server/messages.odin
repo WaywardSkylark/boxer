@@ -101,6 +101,12 @@ prime :: proc(s: ^Server,cl: ^Client) -> core.Kind {
 }
 
 send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
+    if cl.bot {
+        snap := &cl.history[0]
+        snap^ = {}
+        if s.view!=nil && cl.state==.Active do s.view(s,cl.number,snap) or_return
+        return .None
+    }
     seq := cl.channel.outgoing
     snap := &cl.history[seq&31]
     snap^ = Snapshot{sequence=seq,sent=s.now,ping= -1}
@@ -138,6 +144,7 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string,expire := false) -> core.Kind
     command(s,-1,notice) or_return
     _,err := invoke(s,.Disconnect,cl.number)
     if err != .None do return err
+    if cl.bot { free_bot(s,cl.number); return .None }
     queue(cl,final)
     cl.state = .Zombie
     delete(cl.userinfo)
@@ -168,6 +175,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
         return .None
     }
     sync_info(s) or_return
+    bot_frame(s) or_return
     for s.level.residual >= tick {
         s.level.residual -= tick
         if tick > CLOCK_LIMIT-s.now do return roll_clock(s)
@@ -178,6 +186,10 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
     }
     for &cl in s.clients {
         if cl.state == .Free do continue
+        if cl.bot {
+            if cl.state==.Active do send_snapshot(s,&cl) or_return
+            continue
+        }
         age := s.now-cl.last_packet
         if cl.state == .Zombie {
             if age > 1000*number(s,"sv_zombietime") { release_client(&cl); continue }
