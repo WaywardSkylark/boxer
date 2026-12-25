@@ -202,6 +202,5 @@ frame_msec :: proc(s:^Server)->int {
 
 wait_msec :: proc(s:^Server,spent:int)->int {
     if s.game==nil do return 50
-    if s.console.used!=0 do return 0
     return clamp(frame_msec(s)-s.level.residual-spent,0,100)
 }

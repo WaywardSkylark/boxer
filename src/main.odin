@@ -127,7 +127,12 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
         }
         if s.quit do break
         spent:=int(time.tick_since(start)/time.Millisecond)-now
-        if delay:=sv.wait_msec(s,spent); delay>0 do net.wait_readable(&socket,delay,stdin_active)
+        if delay:=sv.wait_msec(s,spent); delay>0 {
+            // No map means step does not drain UDP. A queued datagram
+            // would keep the socket readable and spin the idle server.
+            if s.game==nil { time.sleep(time.Duration(delay)*time.Millisecond) }
+            else { net.wait_readable(&socket,delay,stdin_active) }
+        }
     }
     fmt.println("Shutting down")
     return sv.shutdown(s)

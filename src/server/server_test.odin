@@ -309,4 +309,7 @@ tick_deadline :: proc(t:^testing.T) {
     c.set(&s.console,"sv_fps","40",.Engine)
     s.level.residual=0
     testing.expect(t,wait_msec(s,0)==25)
+    c.add(&s.console,"wait 20\nstatus\n")
+    c.execute(&s.console)
+    testing.expect(t,wait_msec(s,0)==25)
 }
