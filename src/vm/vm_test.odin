@@ -30,7 +30,7 @@ emit :: proc(f: ^Fixture, op: Op, arg: i32 = 0) {
 image :: proc(f: ^Fixture) -> []byte {
     data := 36+f.length
     b := f.bytes[:data+12]
-    fields := [9]i32{MAGIC_V2,i32(f.count),36,i32(f.length),i32(data),4,4,STACK_SIZE,4}
+    fields := [9]i32{MAGIC_V2,i32(f.count),36,i32(f.length),i32(data),4,4,MIN_STACK,4}
     for v,i in fields do store(b,4*i,v)
     store(b,data,0x12345678)
     store(b,data+4,0x61626364)
