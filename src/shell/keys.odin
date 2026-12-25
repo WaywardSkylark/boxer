@@ -47,6 +47,7 @@ Shell :: struct {
     bindings: [KEY_COUNT]string,
     down: [KEY_COUNT]bool,
     console_key_down:bool,
+    wheel:f32,
     any_down, catcher: int,
     disconnected, mlook: bool,
     buttons: [Action]Button,
