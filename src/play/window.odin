@@ -228,7 +228,9 @@ end_level :: proc(p:^Program)->core.Kind {
     if r.end_level!=nil do r.end_level(r.data) or_return
     if d!=nil && d.window!=nil {
         render.start(&d.gpu,&p.engine.errors,d.window,number(p,"r_swapInterval")!=0,number(p,"r_validation")!=0) or_return
+        update_wall_movies(p)
         render.attach_map(&d.gpu,&d.scene.scene,&p.fs) or_return
+        render.sync_video(&d.gpu,&d.scene) or_return
     }
     return .None
 }
@@ -237,6 +239,12 @@ begin_frame :: proc(p:^Program) {
     d:=p.display
     if d==nil do return
     ms.begin_frame(&d.scene,i32(p.real))
+    update_wall_movies(p)
+}
+
+// Prime registered video maps during load and pick up late registrations.
+update_wall_movies :: proc(p:^Program) {
+    d:=p.display
     sources:=d.scene.scene.sources
     for d.watched<len(sources) {
         src:=sources[d.watched]

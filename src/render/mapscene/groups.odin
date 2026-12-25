@@ -80,6 +80,24 @@ animation :: proc(p:^sh.Stage,t:f32) -> int {
 	return max(0,int(t*p.speed*1024)>>10)%p.animation
 }
 
+atlas_uv :: #force_inline proc(uv:UV,tile,columns:int) -> UV {
+	return {(f32(tile%columns)+clamp(uv.x,0.5/128,127.5/128))/f32(columns),
+	        (f32(tile/columns)+clamp(uv.y,0.5/128,127.5/128))/f32(columns)}
+}
+
+// The two passes of an implicit world shader just copy UVs and use
+// opaque white. Decide once per pass, before walking its vertices.
+plain_stage :: proc(dst:[]Draw_Vertex,src:[]Vertex,p:^sh.Stage,image,columns:int) -> bool {
+	if p.mod_count!=0 || p.adjust!=.None || p.rgb!=.Identity ||
+	   (p.alpha!=.Identity && p.alpha!=.Skip) {return false}
+	if image==ATLAS && p.tc==.Lightmap {
+		for &v,j in src do dst[j]={v.pos,atlas_uv(v.lm,v.tile,columns),{255,255,255,255}}
+	} else if image!=ATLAS && p.tc==.Texture {
+		for &v,j in src do dst[j]={v.pos,v.uv,{255,255,255,255}}
+	} else {return false}
+	return true
+}
+
 // The indices are shared by all stages in this group. Only the vertex
 // base, pipeline and bound image change between passes.
 emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
@@ -112,19 +130,17 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 		image:=pass.pictures[animation(&p,t)]
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
-		for &v,j in s.scratch {
-			uv:=coordinates(&p,&v,c,t)
-			if image==ATLAS {
-				for &u,k in uv {
-					cell:=k==0 ? v.tile%s.tile_count : v.tile/s.tile_count
-					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
+		dst:=s.output[base:]
+		if !plain_stage(dst,s.scratch[:],&p,image,s.tile_count) {
+			for &v,j in s.scratch {
+				uv:=coordinates(&p,&v,c,t)
+				if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
+				color:=shade(program,&p,&v,c,t)
+				if g.fog>=0 && p.adjust!=.None {
+					adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
 				}
+				dst[j]={v.pos,uv,color}
 			}
-			color:=shade(program,&p,&v,c,t)
-			if g.fog>=0 && p.adjust!=.None {
-				adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
-			}
-			s.output[base+j]={v.pos,uv,color}
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false})
 	}

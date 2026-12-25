@@ -126,7 +126,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"com_protocol","71",c.SERVERINFO|c.INIT},{"com_legacyprotocol","68",c.INIT},
         {"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},{"protocol","68",c.ROM},{"sv_running","0",c.ROM},
         {"r_fullscreen","1",c.ARCHIVE},{"in_nograb","0",c.ARCHIVE},
-        {"r_swapInterval","1",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
+        {"r_swapInterval","0",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
         {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
         {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
         {"cl_guidServerUniq","1",c.ARCHIVE},{"cl_guid","",c.USERINFO|c.ROM},

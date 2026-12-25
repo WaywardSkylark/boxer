@@ -145,8 +145,7 @@ receive :: proc(p:^Program,from:net.Address,data:[]byte)->core.Kind {
     return .None
 }
 
-events :: proc(p:^Program)->core.Kind {
-    if p.events!=nil do p.events(p) or_return
+udp_events :: proc(p:^Program)->core.Kind {
     buf:[protocol.MAX_MESSAGE+1]byte
     for _ in 0..<64 {
         from,data,ok:=net.receive(&p.socket,buf[:])
@@ -156,6 +155,13 @@ events :: proc(p:^Program)->core.Kind {
         if p.server.game!=nil { sv.packet(&p.server,from,data) or_return }
         else { receive(p,from,data) or_return }
     }
+    return .None
+}
+
+events :: proc(p:^Program)->core.Kind {
+    if p.events!=nil do p.events(p) or_return
+    udp_events(p) or_return
+    buf:[protocol.MAX_MESSAGE+1]byte
     for {
         data,ok:=net.dequeue(&p.to_client,buf[:])
         if !ok do break
@@ -170,22 +176,21 @@ events :: proc(p:^Program)->core.Kind {
     return c.execute(&p.shell.console)
 }
 
-interval :: proc(p:^Program)->int {
-    fps:=number(p,"com_maxfps")
-    if fps<=0 || number(p,"timedemo")!=0 do return 1
-    return max(1,1000/fps)
-}
-
 update :: proc(p:^Program,elapsed:int)->core.Kind {
     s,x:=&p.shell,&p.client
     save_config(p) or_return
     p.wall+=elapsed
+    when FRAME_RECORD>0 do mark(.Other)
     events(p) or_return
+    when FRAME_RECORD>0 do mark(.Events)
     if p.quit do return .None
     scale:=sh.value(s,"timescale")
     ms:=clamp(scale==0 ? elapsed : int(f32(elapsed)*scale),1,p.server.game!=nil ? 200 : 5000)
+    when FRAME_RECORD>0 do mark(.Other)
     sv.step(&p.server,nil,ms) or_return
+    when FRAME_RECORD>0 do mark(.Server)
     events(p) or_return
+    when FRAME_RECORD>0 do mark(.Events)
     if p.quit do return .None
     // Run queued commands first. Between chained movies fullscreen is
     // zero until the next cinematic command has claimed its decoder.
@@ -208,7 +213,9 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     if x.state<.Connected do cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))
     set_time(p) or_return
+    when FRAME_RECORD>0 do mark(.Other)
     screen(p) or_return
+    when FRAME_RECORD>0 do mark(.Draw)
     pump(p)
     if p.fullscreen!=0 && advance_movie(p,p.fullscreen-1)==2 do end_movie(p) or_return
     animate_console(p,ms)
@@ -217,7 +224,10 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
 }
 
 frame :: proc(p:^Program,elapsed:int)->core.Kind {
-    err:=update(p,elapsed)
+    return finish_frame(p,update(p,elapsed))
+}
+
+finish_frame :: proc(p:^Program,err:core.Kind)->core.Kind {
     e:=&p.engine
     if p.local.errors.pending!=.None do e=&p.local
     if err==.None && e.errors.pending==.None do return .None
@@ -246,7 +256,11 @@ screen :: proc(p:^Program)->core.Kind {
     if p.fullscreen!=0 {
         draw_movie(p,p.fullscreen-1) or_return
     } else if full==0 {
-        if h.cg.started do sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
+        if h.cg.started {
+            when FRAME_RECORD>0 do mark(.Draw)
+            sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
+            when FRAME_RECORD>0 do mark(.Cgame)
+        }
         if x.state!=.Offline && x.state<.Active {
             sh.invoke(ui,5,s.realtime) or_return
             sh.invoke(ui,9,i32(x.state==.Primed)) or_return

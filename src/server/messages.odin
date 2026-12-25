@@ -175,7 +175,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
         return .None
     }
     sync_info(s) or_return
-    bot_frame(s) or_return
+    bot_frame(s,s.level.residual) or_return
     for s.level.residual >= tick {
         s.level.residual -= tick
         if tick > CLOCK_LIMIT-s.now do return roll_clock(s)

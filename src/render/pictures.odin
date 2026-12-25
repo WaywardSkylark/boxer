@@ -131,9 +131,14 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 	if !mipmaps do t.levels = 1
 	make_image(r, &r.images, &t.image, {u32(w), u32(h)}, .R8G8B8A8_UNORM,
 	           {.SAMPLED, .TRANSFER_DST}, {.COLOR}, t.levels) or_return
-	scratch := make([]byte, len(p.rgba))
-	defer delete(scratch)
-	copy(scratch, p.rgba)
+	// Staging takes a copy immediately. Only filtering subsequent mips
+	// needs mutable storage (cinematics always have a single level).
+	scratch := p.rgba
+	if t.levels > 1 {
+		scratch = make([]byte, len(p.rgba))
+		copy(scratch, p.rgba)
+	}
+	defer if t.levels > 1 do delete(scratch)
 	for level in 0..<t.levels {
 		upload_level(r, t.image.handle, level, w, h, scratch) or_return
 		if level+1 < t.levels { w, h = reduce(scratch, w, h,r.level.scene!=nil) }

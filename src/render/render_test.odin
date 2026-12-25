@@ -160,3 +160,31 @@ swapchain_extension_name :: proc(t: ^testing.T) {
 	ext[1].extensionName[len(vk.KHR_SWAPCHAIN_EXTENSION_NAME)+1] = 0xff
 	testing.expect(t, includes_swapchain(ext[:]))
 }
+
+@(test)
+presentation_limits :: proc(t: ^testing.T) {
+	caps := vk.SurfaceCapabilitiesKHR{minImageCount=2}
+	testing.expect(t, FRAME_COUNT==2)
+	testing.expect(t, image_count(.FIFO,caps)==3)
+	testing.expect(t, image_count(.MAILBOX,caps)==3)
+	testing.expect(t, image_count(.IMMEDIATE,caps)==3)
+	caps.maxImageCount=2
+	testing.expect(t, image_count(.FIFO,caps)==2)
+	testing.expect(t, image_count(.MAILBOX,caps)==2)
+	caps.minImageCount,caps.maxImageCount=3,0
+	testing.expect(t, image_count(.IMMEDIATE,caps)==4)
+	testing.expect(t, image_count(.FIFO,caps)==3)
+	modes := []vk.PresentModeKHR{.FIFO,.MAILBOX,.IMMEDIATE}
+	testing.expect(t, unthrottled_mode(modes)==.IMMEDIATE)
+	testing.expect(t, unthrottled_mode(modes[:2])==.MAILBOX)
+	testing.expect(t, unthrottled_mode(modes[:1])==.FIFO)
+}
+
+@(test)
+wait_without_window :: proc(t: ^testing.T) {
+	r:Renderer
+	testing.expect(t, wait_frame(&r)==.None && r.target.pending==.Idle)
+	r.target.pending=.Ready
+	drawn,kind:=frame(&r,{},nil)
+	testing.expect(t, !drawn && kind==.None && r.target.pending==.Idle && r.dirty)
+}

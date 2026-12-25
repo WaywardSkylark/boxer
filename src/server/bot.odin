@@ -30,9 +30,13 @@ stop_bots :: proc(s: ^Server) {
     s.bots = nil
 }
 
-bot_frame :: proc(s: ^Server) -> core.Kind {
+bot_frame :: proc(s: ^Server,residual := 0) -> core.Kind {
     if s.bots==nil || !s.bots.ready do return .None
-    _,err := invoke(s,.Bot_Frame,int(s.level.time))
+    // SV_Frame gives local bots the time of the client frame. Dedicated
+    // servers and the initial settling frames use the last game tick.
+    now := int(s.level.time)
+    if number(s,"dedicated")==0 do now += residual
+    _,err := invoke(s,.Bot_Frame,now)
     return err
 }
 

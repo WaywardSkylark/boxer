@@ -226,3 +226,27 @@ lightmap_batch_identity :: proc(t:^testing.T) {
 	testing.expect(t,len(s.order)==2 && s.order[0]==a && s.order[1]==b)
 	testing.expect(t,len(s.sources)==1)
 }
+
+@(test)
+plain_world_passes :: proc(t:^testing.T) {
+	program:=sh.implicit("wall",6)
+	c:Camera
+	src:=[2]Vertex{{pos={1,2,3},uv={2,-1},lm={-1,2},tile=6},{lm={0.3,0.9},tile=9}}
+	dst:[2]Draw_Vertex
+	for &stage,i in program.stages[:2] {
+		image:=i==0 ? ATLAS : 5
+		testing.expect(t,plain_stage(dst[:],src[:],&stage,image,4))
+		for &v,j in src {
+			uv:=coordinates(&stage,&v,&c,0)
+			if image==ATLAS {
+				for &u,k in uv {
+					cell:=k==0 ? v.tile%4 : v.tile/4
+					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/4
+				}
+			}
+			testing.expect(t,dst[j]==Draw_Vertex{v.pos,uv,shade(&program,&stage,&v,&c,0)})
+		}
+		stage.mod_count=1
+		testing.expect(t,!plain_stage(dst[:],src[:],&stage,image,4))
+	}
+}

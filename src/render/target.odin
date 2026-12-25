@@ -23,10 +23,15 @@ Target :: struct {
 	arena: Arena,
 	readback: Buffer,
 	mode: vk.PresentModeKHR,
+	ready: [FRAME_COUNT]vk.Semaphore,
+	pending: enum {Idle, Ready, Skip},
+	index: u32,
+	suboptimal: bool,
 }
 
 destroy_target :: proc(r: ^Renderer) {
 	t, d := &r.target, r.device
+	for sem in t.ready do vk.DestroySemaphore(d, sem, nil)
 	for a in t.attachments {
 		vk.DestroyFramebuffer(d, a.framebuffer, nil)
 		vk.DestroySemaphore(d, a.finished, nil)
@@ -49,6 +54,23 @@ surface_error :: proc(r: ^Renderer, result: vk.Result, operation: string) -> eng
 		return .None
 	}
 	return check(r, result, operation)
+}
+
+unthrottled_mode :: proc(modes: []vk.PresentModeKHR) -> vk.PresentModeKHR {
+	best: vk.PresentModeKHR = .FIFO
+	for mode in modes {
+		if mode == .IMMEDIATE { return mode }
+		if mode == .MAILBOX { best = mode }
+	}
+	return best
+}
+
+// Allow two overlapping submissions and one image on the display.
+image_count :: proc(mode: vk.PresentModeKHR, caps: vk.SurfaceCapabilitiesKHR) -> u32 {
+	count := max(u32(3), caps.minImageCount)
+	if mode != .FIFO do count = max(count, caps.minImageCount+1)
+	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
+	return count
 }
 
 swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
@@ -85,20 +107,16 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	t.mode = .FIFO
 	if !r.vsync {
 		if res := vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, nil); res != .SUCCESS {
-		return surface_error(r, res, "PresentModes")
-	}
+			return surface_error(r, res, "PresentModes")
+		}
 		modes := make([]vk.PresentModeKHR, n)
 		defer delete(modes)
 		if res := vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, raw_data(modes)); res != .SUCCESS {
-		return surface_error(r, res, "PresentModes")
-	}
-		for mode in modes[:n] {
-			if mode == .MAILBOX { t.mode = mode }
-			if mode == .IMMEDIATE { t.mode = mode; break }
+			return surface_error(r, res, "PresentModes")
 		}
+		t.mode = unthrottled_mode(modes[:n])
 	}
-	count := caps.minImageCount+1
-	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
+	count := image_count(t.mode, caps)
 	info := vk.SwapchainCreateInfoKHR{sType = .SWAPCHAIN_CREATE_INFO_KHR, surface = r.surface, minImageCount = count,
 		imageFormat = t.format, imageColorSpace = chosen.colorSpace, imageExtent = t.size, imageArrayLayers = 1,
 		imageUsage = {.COLOR_ATTACHMENT}, preTransform = caps.currentTransform, presentMode = t.mode, clipped = true}
@@ -118,13 +136,30 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	defer delete(images)
 	check(r, vk.GetSwapchainImagesKHR(r.device, t.swapchain, &n, raw_data(images)), "GetSwapchainImages") or_return
 	t.attachments = make([]Attachment, n)
+	// Slot fences protect reuse. A resize can discard an acquired image
+	// before submission, so retire its semaphore with the swapchain.
+	sem := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO}
+	if t.mode != .FIFO {
+		for &ready in t.ready {
+			check(r, vk.CreateSemaphore(r.device, &sem, nil, &ready), "Acquire semaphore") or_return
+		}
+	}
 	for &a, i in t.attachments {
 		a.color.handle = images[i]
 		view(r, &a.color, t.format, {.COLOR}, 1) or_return
-		sem := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO}
 		check(r, vk.CreateSemaphore(r.device, &sem, nil, &a.finished), "Presentation semaphore") or_return
 	}
 	return .None
+}
+
+// Load the render pass, pipelines and attachments before the first
+// game tick. A minimized or zero-sized window defers this until restore.
+prepare_target :: proc(r: ^Renderer) -> engine.Kind {
+	if !r.dirty || .MINIMIZED in sdl.GetWindowFlags(r.window) { return .None }
+	w, h: i32
+	if !sdl.GetWindowSizeInPixels(r.window, &w, &h) { return fail(r, string(sdl.GetError())) }
+	if w <= 0 || h <= 0 { return .None }
+	return resize(r, {u32(w), u32(h)})
 }
 
 resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
@@ -154,6 +189,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 			attachmentCount = 2, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
 		check(r, vk.CreateFramebuffer(r.device, &info, nil, &a.framebuffer), "CreateFramebuffer") or_return
 	}
+	r.next = 0
 	r.dirty = false
 	return .None
 }
