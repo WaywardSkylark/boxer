@@ -81,10 +81,12 @@ virtual_gamepad :: proc(t:^testing.T) {
     testing.expect(t,sdl.SetJoystickVirtualAxis(joy,0,27000))
     poll_pad(p)
     testing.expect(t,s.down[sh.key_number("PAD0_A")] && s.down[sh.key_number("PAD0_LEFTSTICK_RIGHT")])
-    c.set_number(&s.console,"in_joystickUseAnalog",1)
+    // A hand-bound direction must still produce analog movement after setup.
     sh.bind_key(s,sh.key_number("PAD0_LEFTSTICK_RIGHT"),"+moveright")
+    testing.expect(t,pad_setup(&s.console,nil)==.None)
     poll_pad(p)
-    testing.expect(t,s.axes[0]>0 && s.any_down==1)
+    cmd:=sh.create_command(s,16,16,16)
+    testing.expect(t,cmd.rightmove>0 && cmd.rightmove<127 && s.any_down==1)
     sh.clear_keys(s)
     p.audio.focused=false
     poll_pad(p)
@@ -141,4 +143,40 @@ pad_release_after_clear :: proc(t:^testing.T) {
     pad_state(p,{},{})
     testing.expect(t,s.console.used==used)
     testing.expect(t,s.down['w'] && s.any_down==1)
+}
+
+@(test)
+pad_setup_preserves_profile :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    s:=&p.shell
+    testing.expect(t,sh.init(s,&p.engine.errors)==.None)
+    defer sh.destroy(s)
+    s.owner=p
+    con:=&s.console
+    testing.expect(t,pad_settings(con)==.None)
+    testing.expect(t,number(p,"in_joystick")==0 && !sh.enabled(s,"in_joystickUseAnalog"))
+    testing.expect(t,sh.value(s,"j_forward")== -0.25 && sh.value(s,"j_side")==0.25)
+    c.register(con,"padsetup",pad_setup)
+    c.set(con,"j_side","0.01")
+    c.set(con,"in_joystick","1") // pending, not yet active
+    sh.bind_key(s,sh.key_number("PAD0_A"),"+attack")
+    sh.bind_key(s,sh.key_number("PAD0_LEFTSTICK_UP"),"+back")
+    sh.bind_key(s,sh.key_number("PAD0_RIGHTSTICK_UP"),"+moveup")
+    sh.bind_key(s,'w',"+forward")
+    testing.expect(t,c.execute_line(con,"padsetup")==.None)
+    testing.expect(t,number(p,"in_joystick")==1 && !c.find(con,"in_joystick").latched && sh.enabled(s,"in_joystickUseAnalog"))
+    testing.expect(t,sh.value(s,"j_side")==0.01 && sh.value(s,"j_forward")== -0.003876)
+    testing.expect(t,s.bindings['w']=="+forward" && s.bindings[sh.key_number("PAD0_A")]=="+attack")
+    testing.expect(t,s.bindings[sh.key_number("PAD0_LEFTSTICK_UP")]=="+back")
+    testing.expect(t,s.bindings[sh.key_number("PAD0_RIGHTSTICK_UP")]=="+moveup")
+    testing.expect(t,s.bindings[sh.key_number("PAD0_B")]=="+movedown")
+    testing.expect(t,s.bindings[sh.key_number("PAD0_RIGHTTRIGGER")]=="+attack")
+    before:=sh.config(s)
+    defer delete(before)
+    con.modified=0
+    testing.expect(t,c.execute_line(con,"padsetup")==.None && con.modified==0)
+    after:=sh.config(s)
+    defer delete(after)
+    testing.expect(t,before==after)
 }

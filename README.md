@@ -88,6 +88,13 @@ writable directory to isolate a profile or give a dedicated server a home.
 In the console, `record walk` and `stoprecord` create a protocol 71 demo.
 Use `status` and `kick allbots` on the server.
 
+Enter `padsetup` in the game console to enable a controller and analog sticks.
+It fills only empty pad bindings. The left stick moves and the right stick
+looks. RT fires, LT zooms, A jumps, B crouches, X uses an item, and the
+shoulders cycle weapons. Back shows scores and Start toggles the menu.
+It adjusts default forward and side sensitivity for full stick travel,
+keeps custom values and saves the setup in your profile.
+
 ### Frame pacing
 
 A fresh profile defaults to `r_swapInterval 0` (vsync off). A saved value

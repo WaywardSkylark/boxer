@@ -64,3 +64,35 @@ pad_menu :: proc(p:^play.Program,media:sh.Media)->core.Kind {
     }
     return .None
 }
+
+// Run twice with the same temporary home to exercise normal profile loading.
+pad_setup_game :: proc(p:^play.Program,media:sh.Media,reload:bool)->core.Kind {
+    args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_ip","127.0.0.1","+set","net_port","0",
+        "+set","g_log","","+set","s_initsound","0","+map","q3dm1"}
+    play.init(p,args,os.args[2],media) or_return
+    for _ in 0..<80 {
+        play.frame(p,16) or_return
+        if p.client.state==.Active do break
+    }
+    s:=&p.shell
+    start:=sh.key_number("PAD0_START")
+    if p.client.state!=.Active || s.catcher!=0 do return play.fail(p,"Expected an active match")
+    if !reload {
+        if play.number(p,"in_joystick")!=0 || s.bindings[start]!="" do return play.fail(p,"Setup was not opt-in")
+        c.execute_line(&s.console,"padsetup") or_return
+    }
+    if s.bindings[start]!="togglemenu" || play.number(p,"in_joystick")!=1 || play.number(p,"in_joystickUseAnalog")!=1 ||
+       sh.value(s,"j_forward")!= -0.003876 || sh.value(s,"j_side")!=0.003876 {
+        return play.fail(p,"Missing controller settings")
+    }
+    for k,i in ([]int{start,sh.key_number("PAD0_A"),sh.key_number("PAD0_B"),start}) {
+        sh.key_event(s,k,true,i32(p.wall))
+        play.frame(p,16) or_return
+        sh.key_event(s,k,false,i32(p.wall))
+        play.frame(p,16) or_return
+        if (s.catcher&2!=0)!=(i<3) || s.buttons[.Up].active || s.buttons[.Down].active {
+            return play.fail(p,"Unexpected pad menu action")
+        }
+    }
+    return .None
+}
