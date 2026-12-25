@@ -4,6 +4,9 @@ package play
 import "core:fmt"
 import "core:slice"
 import "core:time"
+import "../core"
+import "../vm"
+import sh "../shell"
 
 // Diagnostic builds only. Keep console output and sorting out of the sample.
 FRAME_RECORD :: #config(FRAME_RECORD, 0)
@@ -35,6 +38,10 @@ when FRAME_RECORD > 0 {
             r.warmup+=1
             return
         }
+        when PROFILE_CGAME {
+            profiles[r.count]=current_profile
+            current_profile={}
+        }
         r.samples[r.count]=r.current
         r.count+=1
         if r.count<len(r.samples) do return
@@ -60,6 +67,51 @@ when FRAME_RECORD > 0 {
                 i64(values[(99*r.count-1)/100]/time.Microsecond),
                 i64(values[r.count-1]/time.Microsecond),spikes)
         }
+        when PROFILE_CGAME {
+            fmt.println("CG frame instructions [trap calls ns longest_ns]...")
+            for sample,i in profiles {
+                fmt.printf("CG %d %d",i,sample.instructions)
+                for op,j in sample.traps {
+                    if op.calls>0 do fmt.printf(" %d %d %d %d",j,op.calls,i64(op.total),i64(op.longest))
+                }
+                fmt.println()
+            }
+        }
         p.quit=true
+    }
+}
+
+PROFILE_CGAME :: FRAME_RECORD>0 && vm.PROFILE
+when PROFILE_CGAME {
+    Cgame_Profile :: struct {
+        instructions:int,
+        traps:[128]struct{calls:int,total,longest:time.Duration},
+    }
+    current_profile:Cgame_Profile
+    profiles:[FRAME_RECORD]Cgame_Profile
+
+    profile_trap :: proc(m:^vm.Module,args:[16]i32)->i32 {
+        start:=time.tick_now()
+        result:=sh.trap(m,args)
+        elapsed:=time.tick_since(start)
+        if u32(args[0])<len(current_profile.traps) {
+            trap:=&current_profile.traps[args[0]]
+            trap.calls+=1
+            trap.total+=elapsed
+            trap.longest=max(trap.longest,elapsed)
+        }
+        return result
+    }
+
+    profile_cgame :: proc(p:^Program)->core.Kind {
+        m:=&p.modules.cg.image
+        host:=m.host
+        m.host=profile_trap
+        defer m.host=host
+        current_profile={}
+        before:=vm.instructions
+        sh.invoke(m,3,p.clock.time,0,i32(p.client.playback)) or_return
+        current_profile.instructions=vm.instructions-before
+        return .None
     }
 }
