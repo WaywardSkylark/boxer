@@ -9,11 +9,12 @@ import sh "../../src/shell"
 
 configs :: proc(p:^play.Program,media:sh.Media)->core.Kind {
     args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_ip","127.0.0.1","+set","net_port","0",
-        "+set","s_initsound","0",os.args[5],"+echo","start"}
+        "+set","s_initsound","0","+set","com_legacyprotocol","0",os.args[5],"+echo","start"}
     play.init(p,args,os.args[2],media) or_return
     play.frame(p,16) or_return
     if play.get(p,"test_config")!="" || play.get(p,"test_auto")!="" do return play.fail(p,"Safe mode ran user config")
     if play.number(p,"r_uiFullScreen")!=1 || play.number(p,"ui_singlePlayerActive")!=0 do return play.fail(p,"UI flags")
+    if play.number(p,"protocol")!=71 do return play.fail(p,"Disabled legacy protocol")
     con:=&p.shell.console
     c.add(con,"set stale_setting 1; game_restart testmod; writeconfig nested/check; writeconfig refused.txt\n")
     play.frame(p,16) or_return

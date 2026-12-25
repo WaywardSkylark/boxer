@@ -54,7 +54,7 @@ get :: proc(p:^Program,name:string)->string {
 number :: proc(p:^Program,name:string)->int { return int(c.integer(get(p,name))) }
 print :: proc(host:rawptr,text:string) {
     s:=cast(^sh.Shell)host
-    sh.print_text(&s.screen,text,s.realtime)
+    if !sh.enabled(s,"cl_noprint") do sh.print_text(&s.screen,text,s.realtime)
     if log:=owner(host).log; log!=nil do log(text)
 }
 read :: proc(p:^Program,path:string)->(data:[dynamic]byte,found:bool,err:core.Kind) {
@@ -115,13 +115,22 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"com_introplayed","0",c.ARCHIVE},{"bot_enable","1",c.LATCH},
         {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
-        {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
-        {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",0},
-        {"com_protocol","71",c.ROM},{"protocol","71",c.ROM},{"sv_running","0",c.ROM},
+        {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",c.TEMP},
+        {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",c.ROM|c.NORESTART},
+        {"com_protocol","71",c.SERVERINFO|c.INIT},{"com_legacyprotocol","68",c.INIT},
+        {"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},{"protocol","68",c.ROM},{"sv_running","0",c.ROM},
         {"r_fullscreen","1",c.ARCHIVE},{"in_nograb","0",c.ARCHIVE},
         {"r_swapInterval","1",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
         {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
         {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
+        {"cl_guidServerUniq","1",c.ARCHIVE},{"cl_guid","",c.USERINFO|c.ROM},
+        {"cl_motd","1",0},{"cl_motdString","",c.ROM},{"activeAction","",c.TEMP},
+        {"cl_shownet","0",c.TEMP},{"cl_showSend","0",c.TEMP},{"cl_showTimeDelta","0",c.TEMP},
+        {"cl_freezeDemo","0",c.TEMP},{"cl_showmouserate","0",0},{"cl_conXOffset","0",0},
+        {"cl_consoleKeys","~ ` 0x7e 0x60",c.ARCHIVE},{"r_inGameVideo","1",c.ARCHIVE},
+        {"cg_autoswitch","1",c.ARCHIVE},{"com_blood","1",c.ARCHIVE},
+        {"g_redTeam","Stroggs",c.SERVERINFO|c.ARCHIVE},{"g_blueTeam","Pagans",c.SERVERINFO|c.ARCHIVE},
+        {"teamtask","0",c.USERINFO},{"cg_predictItems","1",c.USERINFO|c.ARCHIVE},
         {"cl_running","1",c.ROM},{"com_buildScript","0",0},{"cl_paused","0",c.ROM},
     }) { c.get(con,v.name,v.val,v.bits) or_return }
     for pair in ([][2]string{{"name","UnnamedPlayer"},{"model","sarge"},{"headmodel","sarge"},
@@ -160,6 +169,10 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     execute_configs(p,safe) or_return
     queued:=con.used
     settings(con,args,true) or_return
+    proto:=get(p,"com_legacyprotocol")
+    if c.integer(proto)<=0 do proto=get(p,"com_protocol")
+    c.set(con,"protocol",proto,.Engine) or_return
+    update_guid(p) or_return
     restart_input(con,nil) or_return
     con.modified &~= c.ARCHIVE
     // Com_AddStartupCommands excludes +set assignments. An explicit
@@ -206,6 +219,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 leave :: proc(p:^Program)->core.Kind {
     record_err:=stop_record(p)
     cl.disconnect(&p.client,"")
+    if p.initialized do update_guid(p)
     unload(p)
     sh.restore_settings(&p.shell)
     server_err:=sv.shutdown(&p.server)

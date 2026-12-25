@@ -39,6 +39,13 @@ handshake :: proc(t:^testing.T) {
     for i in 0..<6 do tick(s,4200+i)
     testing.expect(t,s.state==.Offline && out.n==6)
     testing.expect(t,reconnect(s,19,4300) && s.seq==0 && s.nonce==19 && text(&s.info)=="\\name\\test")
+    testing.expect(t,begin(s,peer,"",2456,7,5000,72,"Example"))
+    testing.expect(t,reconnect(s,9,5010))
+    testing.expect(t,s.peer==peer && s.protocol==72)
+    tick(s,5010)
+    testing.expect(t,string(out.data[4:out.size])=="getchallenge 9 Example")
+    testing.expect(t,!packet(s,peer,net.challenge_reply(buf[:],900,9),5011))
+    testing.expect(t,packet(s,peer,net.packet(buf[:],"challengeResponse 900 9 72"),5012))
 }
 
 @(test)

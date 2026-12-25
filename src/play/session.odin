@@ -39,11 +39,15 @@ connect :: proc(p:^Program,address:string,peer:net.Address)->core.Kind {
     s,h:=&p.shell,&p.modules
     c.replace(&p.address,address)
     h.server_name=p.address
+    if peer.address!=nil {
+        addr:[96]byte
+        update_guid(p,net.format(peer,addr[:])) or_return
+    }
     info:=c.info(&s.console,c.USERINFO)
     defer delete(info)
     nonce:i32
     crypto.rand_bytes((cast(^[4]byte)&nonce)[:])
-    if !cl.begin(&p.client,peer,info,u16(nonce),nonce,p.real) do return fail(p,"Invalid userinfo")
+    if !cl.begin(&p.client,peer,info,u16(nonce),nonce,p.real,i32(number(p,"com_protocol")),get(p,"com_gamename")) do return fail(p,"Invalid userinfo")
     if peer.address==nil do p.client.state=.Connecting
     s.console.modified &~= c.USERINFO
     sh.set_catcher(s,0)

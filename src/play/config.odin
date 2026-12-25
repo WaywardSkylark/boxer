@@ -89,6 +89,7 @@ restart_game :: proc(p:^Program,game:string)->core.Kind {
     execute_configs(p,false) or_return
     c.add(con,tail)
     bind_socket(p) or_return
+    update_guid(p) or_return
     restart_input(con,nil) or_return
     return startup_ui(p,true)
 }

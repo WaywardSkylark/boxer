@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package input_sdl
 
+import "core:strings"
+import "core:strconv"
+import c "../../console"
 import sdl "vendor:sdl3"
 import shell ".."
 import "../../core"
 
 translate :: proc(k:sdl.Keycode, scan:sdl.Scancode) -> int {
     if scan>=._1 && scan<=._0 do return scan==._0 ? '0' : '1'+int(scan)-int(sdl.Scancode._1)
-    if k==sdl.K_GRAVE do return shell.KEY_COUNT-1
     if k>=32 && k<127 do return int(k)
     switch k {
     case sdl.K_PAGEUP: return shell.key_number("PGUP")
@@ -75,20 +77,45 @@ translate :: proc(k:sdl.Keycode, scan:sdl.Scancode) -> int {
     return -1
 }
 
+console_key :: proc(h:^shell.Shell,code:int,character:bool)->bool {
+    setting:=c.find(&h.console,"cl_consoleKeys")
+    if setting==nil do return code==96 || code==126
+    tokens:[16]string
+    for name in c.tokenize(setting.value,tokens[:]) {
+        if strings.has_prefix(name,"0x") {
+            if character {
+                n,ok:=strconv.parse_int(name[2:],16)
+                if ok && n==code do return true
+            }
+        } else if !character && code>0 && shell.key_number(name)==code do return true
+    }
+    return false
+}
+
 // The host supplies a timestamp in the same epoch as create_command.
 event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
     #partial switch e.type {
     case .KEY_DOWN,.KEY_UP:
         if e.key.repeat && h.catcher==0 do return .None
-        shell.key_event(h,translate(e.key.key,e.key.scancode),e.key.down,time)
+        k:=translate(e.key.key,e.key.scancode)
+        if console_key(h,k,false) do k=shell.KEY_COUNT-1
+        h.console_key_down=e.key.down && k==shell.KEY_COUNT-1
+        shell.key_event(h,k,e.key.down,time)
         if e.key.down {
             if e.key.key==sdl.K_BACKSPACE do shell.char_event(h,8)
             if h.down[137] && e.key.key>='a' && e.key.key<='z' do shell.char_event(h,byte(e.key.key-'a'+1))
         }
     case .TEXT_INPUT:
+        if h.console_key_down do return .None
         src:=string(e.text.text)
-        for i in 0..<len(src) {
-            if src[i]!='`' && src[i]!='~' do shell.char_event(h,src[i])
+        for ch,i in src {
+            if console_key(h,int(ch),true) {
+                shell.key_event(h,shell.KEY_COUNT-1,true,time)
+                shell.key_event(h,shell.KEY_COUNT-1,false,time)
+            } else {
+                shell.char_event(h,src[i])
+                for j:=i+1;j<len(src) && src[j]&0xc0==0x80;j+=1 do shell.char_event(h,src[j])
+            }
         }
     case .MOUSE_MOTION:
         shell.mouse_event(h,i32(e.motion.xrel),i32(e.motion.yrel))
@@ -113,6 +140,7 @@ event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
         b := int(e.gbutton.button)
         if b<=20 do shell.key_event(h,shell.key_number("PAD0_A")+b+(b>=15 ? 10 : 0),e.gbutton.down,time)
     case .WINDOW_FOCUS_LOST:
+        h.console_key_down=false
         shell.clear_keys(h)
     }
     return .None

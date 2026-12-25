@@ -10,6 +10,11 @@ import sh "../shell"
 browser_packets :: proc(t:^testing.T) {
     p:=new(Program)
     defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    c.get(con,"com_protocol","71",c.INIT)
+    c.get(con,"com_legacyprotocol","0",c.INIT)
     b:=&p.modules.browser
     defer sh.clear_browser(b)
     addr,_:=net.parse("127.0.0.1:27960")
@@ -27,6 +32,9 @@ browser_packets :: proc(t:^testing.T) {
     p.wall=10
     browser_reply(p,addr,net.packet(buf[:],"infoResponse\n\\protocol\\99\\hostname\\other\n"))
     testing.expect(t,b.lists[2][0].ping<0)
+    browser_reply(p,addr,net.packet(buf[:],"infoResponse\n\\protocol\\68\\hostname\\other\n"))
+    testing.expect(t,b.lists[2][0].ping<0)
+    c.set(con,"com_legacyprotocol","68",.Engine)
     p.wall=25
     browser_reply(p,addr,net.packet(buf[:],"infoResponse\n\\protocol\\68\\hostname\\local\n"))
     testing.expect(t,b.lists[2][0].ping==25 && b.lists[2][0].name=="local")

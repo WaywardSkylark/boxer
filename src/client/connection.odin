@@ -30,7 +30,8 @@ Client :: struct {
     fragments:[p.MAX_MESSAGE]byte,
     retry,last,timeout:int,
     strikes:int,
-    nonce:i32,
+    nonce,protocol:i32,
+    gamename:Line,
     seq,ack,message,server_seq:i32,
     outgoing,incoming:[64]Line,
     id,feed,number:i32,
@@ -51,23 +52,26 @@ Client :: struct {
     demo_status:Demo_Status,
 }
 
-begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:int)->bool {
+begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:int,protocol:i32=71,gamename:string="Quake3Arena")->bool {
+    if len(gamename)>128 || strings.contains_any(gamename," \n\r\x00") do return false
     if len(info)>930 || strings.contains_any(info,"\";\n\r\x00") do return false
-    // info may point into the previous connection during reconnect.
+    // The peer and info may point into the previous connection during reconnect.
     if cl.recording!=nil do stop_recording(cl)
-    saved:Line
+    saved,game:Line
+    set(&game,gamename)
     set(&saved,info)
-    send,host,fs:=cl.send,cl.host,cl.fs
+    send,host,fs,address:=cl.send,cl.host,cl.fs,peer
     mem.zero(cl,size_of(Client))
     cl.send,cl.host,cl.fs=send,host,fs
-    cl.state,cl.peer,cl.info,cl.nonce=.Challenging,peer,saved,nonce
+    cl.protocol,cl.gamename=protocol,game
+    cl.state,cl.peer,cl.info,cl.nonce=.Challenging,address,saved,nonce
     cl.channel=p.Channel{client=true,qport=qport,outgoing=1,storage=cl.fragments[:]}
     cl.retry,cl.last,cl.timeout=now,now,200000
     return true
 }
 
 reconnect :: proc(cl:^Client,nonce:i32,now:int)->bool {
-    return begin(cl,cl.peer,text(&cl.info),cl.channel.qport,nonce,now)
+    return begin(cl,cl.peer,text(&cl.info),cl.channel.qport,nonce,now,cl.protocol,text(&cl.gamename))
 }
 
 emit :: proc(cl:^Client,data:[]byte) {
@@ -88,10 +92,10 @@ tick :: proc(cl:^Client,now:int) {
     buf:[p.MAX_PACKET]byte
     line:[1024]byte
     if cl.state==.Challenging {
-        emit(cl,net.packet(buf[:],fmt.bprintf(line[:],"getchallenge %d Quake3Arena",cl.nonce)))
+        emit(cl,net.packet(buf[:],fmt.bprintf(line[:],"getchallenge %d %s",cl.nonce,text(&cl.gamename))))
         return
     }
-    info:=fmt.bprintf(line[:],"connect \"\\challenge\\%d\\qport\\%d\\protocol\\71%s\"",cl.channel.challenge,cl.channel.qport,text(&cl.info))
+    info:=fmt.bprintf(line[:],"connect \"\\challenge\\%d\\qport\\%d\\protocol\\%d%s\"",cl.channel.challenge,cl.channel.qport,cl.protocol,text(&cl.info))
     net.packet(buf[:],"connect ")
     tree:p.Adaptive
     tail,ok:=p.compress(&tree,transmute([]byte)info[8:],buf[12:])
@@ -185,7 +189,7 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
         if len(args)<2 do return false
         value:=c.integer(args[1])
         if args[0]=="challengeResponse" && cl.state==.Challenging && len(args)>=4 &&
-           c.integer(args[2])==cl.nonce && c.integer(args[3])==71 {
+           c.integer(args[2])==cl.nonce && c.integer(args[3])==cl.protocol {
             cl.channel.challenge=value
             cl.state,cl.retry=.Connecting,now
             return true

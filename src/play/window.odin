@@ -224,7 +224,7 @@ begin_frame :: proc(p:^Program) {
     for d.watched<len(sources) {
         src:=sources[d.watched]
         d.watched+=1
-        if src.video do open_movie(p,src.name,{},2|8|16)
+        if src.video && number(p,"r_inGameVideo")!=0 do open_movie(p,src.name,{},2|8|16)
     }
     for movie,i in p.movies {
         if movie!=nil && movie.flags&16!=0 do advance_movie(p,i)
