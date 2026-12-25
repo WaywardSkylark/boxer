@@ -8,7 +8,7 @@ import tempfile
 root = Path(sys.argv[1]).resolve()
 exe = Path(sys.argv[2] if len(sys.argv)>2 else "build/iodinquake3").resolve()
 with tempfile.TemporaryDirectory() as home:
-    args = [exe, "+set", "fs_basepath", root, "+set", "fs_homepath", home,
+    args = [exe, "+set", "dedicated", "1", "+set", "fs_basepath", root, "+set", "fs_homepath", home,
             "+set", "net_ip", "127.0.0.1", "+set", "net_port", "0",
             "+set", "g_log", "", "+map", "q3dm1", "+addbot", "sarge", "4"]
     commands = "status\nkick allbots\nstatus\nquit\n"

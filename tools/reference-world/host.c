@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // One invocation loads at most one map. Permanent hunk memory lives until exit.
 #include "q_shared.h"
 #include "qcommon.h"

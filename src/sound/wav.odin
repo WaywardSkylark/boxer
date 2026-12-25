@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// WAV codec portions Copyright (C) 2005 Stuart Dalton
 // Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
 package sound
 

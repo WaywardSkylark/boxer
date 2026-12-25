@@ -1,0 +1,22 @@
+# Version 1 scope
+
+The target is unmodified Quake III Arena (`baseq3`) with its original
+game modules. The client, dedicated server and listen server share one
+executable. The following features are outside this target.
+
+| Area | Available | Left out |
+| --- | --- | --- |
+| Systems | Linux x86-64 and Windows x64 | Other targets, including macOS, web browsers and 32-bit systems |
+| Games | Quake III Arena data, interpreted QVM modules, prebuilt BSP and AAS maps | Team Arena, a general compatibility guarantee for mods, native game libraries, QVM machine-code compilation and map or navigation compilation |
+| Graphics | Vulkan 1.2, MD3 models and Quake III shader scripts | OpenGL, runtime renderer plug-ins, MDR and IQM models. Stencil shadows require a stencil attachment. |
+| Sound | SDL3 output, PCM WAV music and effects, RoQ audio | OpenAL, voice capture and voice chat, Mumble, Opus and in-game Ogg Vorbis playback. The separate Vorbis decoder has a standalone test. |
+| Video and demos | RoQ playback, manual recording and playback of protocol 71 demos | AVI or other video capture, automatic demo recording, demo name completion and timedemo log files. RoQ JPEG and hang chunks are skipped. |
+| Multiplayer | Protocol 71, pure package checks, direct connections, IPv4 LAN and master-list queries | Legacy protocol 68 sessions and recordings, IPv6 browser lists, dedicated master heartbeats, server file transfers and client downloads over UDP or HTTP. Install required packages before connecting. |
+| Packages | Stored and Deflate ZIP members, loose files under game roots | ZIP64 and encrypted archives. See [file limits](../tools/reference-world/README.md#deliberate-restrictions) for sizes and path rules. |
+| Bot tools | Runtime decisions, routing, movement and bot chat | Developer visualization, diagnostic dumps and training-file output |
+| Engine utilities | Console and configuration files, server terminal input | Event journaling, PID-file crash recovery, the full reference logging and timing graphs, and command-pipe input |
+
+A server can advertise protocol 68 to the browser and also accept a
+protocol 71 connection. The browser label alone does not indicate support
+for a legacy session. A demo records network messages for playback with
+the corresponding game assets.

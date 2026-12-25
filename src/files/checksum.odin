@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from md4.c. Copyright (C) 1997-1998 Andrew Tridgell
 package files
 
 import "core:encoding/endian"
