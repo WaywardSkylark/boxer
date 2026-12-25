@@ -226,7 +226,8 @@ unload :: proc(p:^Program) {
 }
 
 menu :: proc(p:^Program,activate:=true)->core.Kind {
-    p.shell.disconnected=true
+    p.shell.disconnected=p.client.state==.Offline
+    if !p.shell.disconnected do sh.set_catcher(&p.shell,0)
     begin_level(p) or_return
     sh.start_ui(&p.modules,false) or_return
     core.mark(&p.engine.hunk)
