@@ -49,8 +49,10 @@ copies it into coherent host memory and writes it with core:image/png.
 50 frames including frame zero, two fullscreen round trips, two vsync
 changes, a minimize/restore request and a forced device restart midway.
 The compositor may ignore minimize. The program also submits a zero-size
-frame to the skip path. The restart injects the same Vulkan result handled
-on a real loss at a frame boundary. It does not induce a hardware fault.
+frame to the skip path. The restart injects a loss result before drawing
+on a healthy device. It checks the renderer restart branch only. It leaves
+loss during submission or presentation, client menu recovery, loading the
+next map and physical device loss untested.
 
 Use `--validation` to explicitly request VK_LAYER_KHRONOS_validation.
 The Linux check enables synchronization validation and runs both PNGs and the window stress test, captures the

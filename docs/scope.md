@@ -16,6 +16,29 @@ executable. The following features are outside this target.
 | Bot tools | Runtime decisions, routing, movement and bot chat | Developer visualization, diagnostic dumps and training-file output |
 | Engine utilities | Console and configuration files, server terminal input | Event journaling, PID-file crash recovery, the full reference logging and timing graphs, and command-pipe input |
 
+## Differences when using existing configurations
+
+- **There are no bans.** Kicking a player disconnects them. They can
+  reconnect. The server has no ban or exception lists. It defaults to
+  loopback. Choose the bind address and port at startup and restart the
+  program to change them. There is no `net_restart`, SOCKS proxy setup or
+  built-in packet delay and loss simulator.
+- Use `fs_basepath` to point at the installation. Automatic store discovery
+  and separate configuration, state and data roots are unavailable.
+  Server operators should check the reported bind address, server name
+  and limits instead of relying on imported defaults or archive flags.
+  Some dedicated chat and single-player map command aliases are missing.
+- The client omits the message of the day request, console scaling and
+  offset controls, several mouse and keyboard debug switches and the
+  developer `clientLevelShot` thumbnail workflow. Sound uses a fixed mixer
+  policy without the original cache size, mix-ahead and test tone controls.
+- Scripts that inspect file search paths, list renderer resources, profile
+  VMs, tune memory arenas, override curve collision or trace input and
+  packets cannot rely on the original developer commands. A setting saved
+  by `seta` can exist even when the engine has no behavior for it.
+
+### Network compatibility
+
 A server can advertise protocol 68 to the browser and also accept a
 protocol 71 connection. The browser label alone does not indicate support
 for a legacy session. A demo records network messages for playback with

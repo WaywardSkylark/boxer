@@ -70,7 +70,9 @@ sh tools/reference-shell/record.sh "$game_root" "$build"
 The script records a short q3dm1 demo offscreen with a temporary home.
 It replays the demo in the C client, recording the UI and cgame entry
 points, clocks, message sequence and key catcher. The Odin driver advances
-the same demo to each recorded message number. Both use the installed
+the same demo to each recorded message number. The comparison supplies
+recorded milliseconds to the modules. Live UI and cgame calls read a
+monotonic clock, including between frames. Both use the installed
 bytecode, a 640 by 480 virtual display, handle 1 for registrations and
 empty model bounds, tags, fonts and fragment results. Neither recorder
 plays audio. The C client still needs offscreen OpenGL to start.

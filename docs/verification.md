@@ -22,8 +22,9 @@ binutils installed. It copies just `src` into a temporary directory,
 builds it and checks Odin's dependency report. It rejects source inputs
 outside the engine and compiler trees, non-Odin source inputs, unexpected
 files in the copy and embedded inputs other than the SPIR-V shaders.
-It prints the executable's direct shared libraries. The script deletes
-the temporary build on exit.
+It prints the executable's direct shared libraries for manual review.
+An unexpected library name alone will not fail the check. The script
+deletes the temporary build on exit.
 
 The entry point is `src/main.odin`. The client and server call the
 interpreter in `src/vm` and the bot code in `src/bots`. The program uses
