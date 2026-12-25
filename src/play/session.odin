@@ -59,6 +59,7 @@ load_game :: proc(p:^Program,restart:=false)->core.Kind {
     begin_level(p) or_return
     sh.start_ui(h,true) or_return
     core.mark(&p.engine.hunk)
+    sync_dimensions(p)
     sh.start_cgame(h) or_return
     end_level(p) or_return
     if !x.playback {

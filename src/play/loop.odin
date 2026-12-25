@@ -51,10 +51,16 @@ loop :: proc(p:^Program)->core.Kind {
     return .None
 }
 
+prepare_home :: proc(home:string)->bool {
+    if home=="" do return false
+    err:=os.make_directory_all(home)
+    return (err==nil || err==os.General_Error.Exist) && os.is_directory(home)
+}
+
 run :: proc(args:[]string)->bool {
     home:=home_directory(args)
     defer delete(home)
-    if home=="" || os.make_directory_all(home)!=nil {
+    if !prepare_home(home) {
         fmt.eprintln("Cannot create client home directory")
         return false
     }

@@ -32,6 +32,15 @@ display :: proc(p:^Program,window:bool)->core.Kind {
     if !sdl.Init({.VIDEO,.GAMEPAD}) do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
     d.window=sdl.CreateWindow("iOdinquake3",960,600,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
     if d.window==nil do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
+    // Wait for the window manager's first configure without consuming
+    // keyboard, controller or quit events intended for the frame loop.
+    _=sdl.SyncWindow(d.window)
+    until:=sdl.GetTicks()+200
+    for {
+        sdl.PumpEvents()
+        if sdl.HasEvent(.WINDOW_PIXEL_SIZE_CHANGED) || sdl.HasEvent(.WINDOW_EXPOSED) || sdl.GetTicks()>=until do break
+        sdl.Delay(1)
+    }
     _=sdl.StartTextInput(d.window)
     p.events=window_events
     p.shell.clipboard=clipboard
@@ -62,10 +71,27 @@ clipboard :: proc(s:^sh.Shell)->string {
 size :: proc(d:^Display) {
     if d.window==nil do return
     w,h:i32
-    if sdl.GetWindowSizeInPixels(d.window,&w,&h) && w>0 && h>0 {
+    if sdl.GetWindowSizeInPixels(d.window,&w,&h) do set_pixels(d,w,h)
+}
+
+set_pixels :: proc(d:^Display,w,h:i32) {
+    if w>0 && h>0 {
         d.scene.config.width,d.scene.config.height=w,h
         d.scene.config.window_aspect=f32(w)/f32(h)
     }
+}
+
+// Called at registration boundaries, outside the debounced resize path.
+sync_dimensions :: proc(p:^Program) {
+    d,m:=p.display,&p.modules.media.config
+    if d!=nil {
+        if d.window!=nil do sdl.PumpEvents()
+        size(d)
+        cfg:=&d.scene.config
+        m.width,m.height,m.window_aspect=cfg.width,cfg.height,cfg.window_aspect
+        d.resize_at=0
+    }
+    sh.console_width(&p.shell,max(1,int(m.width)/8-2))
 }
 
 window_events :: proc(p:^Program)->core.Kind {
@@ -110,13 +136,12 @@ begin_level :: proc(p:^Program)->core.Kind {
     d,m:=p.display,&p.modules.media
     if d!=nil {
         render.shutdown(&d.gpu)
-        size(d)
         d.watched=0
         m.render=ms.calls(&d.scene)
     }
+    sync_dimensions(p)
     r:=&m.render
     if r.begin_level!=nil do r.begin_level(r.data,&m.config) or_return
-    sh.console_width(&p.shell,max(1,int(m.config.width)/8-2))
     return load_overlay(p)
 }
 
