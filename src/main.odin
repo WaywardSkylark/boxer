@@ -88,6 +88,10 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
         files.add_game(&fs,base,game) or_return
         if home != "" do files.add_game(&fs,home,game) or_return
     }
+    // Shared startup scripts contain client-only key bindings.
+    for name in ([]string{"bind","unbind","unbindall"}) {
+        c.register(&s.console,name,proc(_: ^c.Console,_: []string)->core.Kind { return .None })
+    }
     safe:=false
     for arg in args {
         if c.same(arg,"+safe") || c.same(arg,"+cvar_restart") do safe=true
