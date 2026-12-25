@@ -40,6 +40,12 @@ image :: proc(f: ^Fixture) -> []byte {
 
 @(test)
 file_bounds :: proc(t: ^testing.T) {
+    check_file_bounds(t,false)
+    when supported do check_file_bounds(t,true)
+}
+
+@(private)
+check_file_bounds :: proc(t:^testing.T,native:bool) {
     e: core.Engine
     testing.expect(t, core.start(&e,1<<20) == .None)
     defer core.destroy(&e)
@@ -85,6 +91,8 @@ file_bounds :: proc(t: ^testing.T) {
     testing.expect(t, e.hunk.ends[0].permanent == 0 && e.hunk.ends[1].permanent == 0)
     e.errors = {}
     testing.expect(t, load(&rt,&m,image(&f),nil) == .None)
+    if native do testing.expect(t,compile(&m))
+    defer release(&m)
     f = {}
     v,err := call(&m,{})
     testing.expect(t, err == .None && v == 0x12345678 && word(m.memory,4) == 0x61626364)
@@ -97,6 +105,12 @@ file_bounds :: proc(t: ^testing.T) {
 
 @(test)
 bad_instructions :: proc(t: ^testing.T) {
+    check_bad_instructions(t,false)
+    when supported do check_bad_instructions(t,true)
+}
+
+@(private)
+check_bad_instructions :: proc(t:^testing.T,native:bool) {
     e: core.Engine
     testing.expect(t, core.start(&e,1<<20) == .None)
     defer core.destroy(&e)
@@ -139,6 +153,8 @@ bad_instructions :: proc(t: ^testing.T) {
         }
         testing.expect(t,err == .None)
         if err != .None do continue
+        if native do testing.expect(t,compile(&m))
+        defer release(&m)
         _,err = call(&m,{},10000)
         testing.expect(t,err == .Drop && !e.errors.recursive)
         testing.expect(t,m.active == 0 && rt.current == nil && m.stack == len(m.memory))
@@ -174,6 +190,12 @@ callback :: proc(m: ^Module, args: [16]i32) -> i32 {
 
 @(test)
 reentrant_syscalls :: proc(t: ^testing.T) {
+    check_reentrant_syscalls(t,false)
+    when supported do check_reentrant_syscalls(t,true)
+}
+
+@(private)
+check_reentrant_syscalls :: proc(t:^testing.T,native:bool) {
     e: core.Engine
     testing.expect(t,core.start(&e,2<<20) == .None)
     defer core.destroy(&e)
@@ -192,7 +214,11 @@ reentrant_syscalls :: proc(t: ^testing.T) {
         m,n: Module
         p := Probe{fail=k%2==1,nested=k<2 ? &m : &n}
         testing.expect(t,load(&rt,&m,image(&f),callback,&p) == .None)
+        if native do testing.expect(t,compile(&m))
+        defer release(&m)
         testing.expect(t,load(&rt,&n,image(&f),callback,&p) == .None)
+        if native do testing.expect(t,compile(&n))
+        defer release(&n)
         v,err := call(&m,{})
         testing.expect(t,p.calls == 2 && p.restored && rt.current == nil && rt.depth == 0 && rt.used == 0)
         testing.expect(t,m.stack == len(m.memory) && n.stack == len(n.memory))
@@ -210,6 +236,12 @@ reentrant_syscalls :: proc(t: ^testing.T) {
 
 @(test)
 masked_access :: proc(t: ^testing.T) {
+    check_masked_access(t,false)
+    when supported do check_masked_access(t,true)
+}
+
+@(private)
+check_masked_access :: proc(t:^testing.T,native:bool) {
     e: core.Engine
     testing.expect(t,core.start(&e,1<<20) == .None)
     defer core.destroy(&e)
@@ -227,6 +259,8 @@ masked_access :: proc(t: ^testing.T) {
     emit(&f,.LOAD4)
     emit(&f,.LEAVE,16)
     testing.expect(t,load(&rt,&m,image(&f),nil) == .None)
+    if native do testing.expect(t,compile(&m))
+    defer release(&m)
     v,err := call(&m,{})
     testing.expect(t,err == .None && v == 0x12345678)
     testing.expect(t,word(m.memory,4) == 0 && word(m.memory,0) == 0x12345678)
@@ -265,6 +299,12 @@ file_callback :: proc(m: ^Module, args: [16]i32) -> i32 {
 
 @(test)
 return_stack_lifetime :: proc(t: ^testing.T) {
+    check_return_stack_lifetime(t,false)
+    when supported do check_return_stack_lifetime(t,true)
+}
+
+@(private)
+check_return_stack_lifetime :: proc(t:^testing.T,native:bool) {
     e: core.Engine
     testing.expect(t,core.start(&e,2<<20) == .None)
     defer core.destroy(&e)
@@ -281,6 +321,8 @@ return_stack_lifetime :: proc(t: ^testing.T) {
     emit(&f,.CALL)
     emit(&f,.LEAVE,16)
     testing.expect(t,load(&rt,&m,image(&f),file_callback,&p) == .None)
+    if native do testing.expect(t,compile(&m))
+    defer release(&m)
     v,err := call(&m,{})
     testing.expect(t,err == .None && v == 42 && rt.used == 0 && rt.depth == 0)
     testing.expect(t,p.records[0] == 2 && p.records[1] == 4)
@@ -306,6 +348,12 @@ return_stack_lifetime :: proc(t: ^testing.T) {
 
 @(test)
 local_address_sequences :: proc(t: ^testing.T) {
+    check_local_address_sequences(t,false)
+    when supported do check_local_address_sequences(t,true)
+}
+
+@(private)
+check_local_address_sequences :: proc(t:^testing.T,native:bool) {
     e: core.Engine
     testing.expect(t,core.start(&e,1<<20)==.None)
     defer core.destroy(&e)
@@ -330,6 +378,8 @@ local_address_sequences :: proc(t: ^testing.T) {
         emit(&f,.ADD)
         emit(&f,.LEAVE,16)
         if !testing.expect(t,load(&rt,&m,image(&f),nil)==.None) do return
+        if native do testing.expect(t,compile(&m))
+        defer release(&m)
         budget := jump ? f.count-2 : f.count
         v,err := call(&m,{},budget)
         testing.expect(t,err==.None && v==0x61626368)
