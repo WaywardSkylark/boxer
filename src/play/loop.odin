@@ -45,7 +45,9 @@ loop :: proc(p:^Program)->core.Kind {
             now=int(time.tick_since(start)/time.Millisecond)
         }
         bias=clamp(bias+now-previous-delay,0,delay-1)
+        when FRAME_RECORD>0 do mark(.Wait)
         frame(p,now-previous) or_return
+        when FRAME_RECORD>0 do finish_sample(p)
         previous=now
     }
     return .None
