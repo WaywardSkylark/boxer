@@ -4,12 +4,6 @@ package vm
 import "../core"
 import "base:intrinsics"
 
-PROFILE :: #config(CG_PROFILE, false)
-when PROFILE {
-    @(thread_local)
-    instructions: int
-}
-
 // Private return records are independent of the guest-writable stack.
 @(private)
 Frame :: struct {
@@ -127,7 +121,6 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
             ret := word(mem,sp)
             if rt.used == first+1 {
                 if ret != -1 do return 0, core.raise_error(e, .Drop, "bad vmMain return")
-                when PROFILE do instructions += budget-remaining
                 return b, .None
             }
             pc = rt.frames[rt.used-1].pc

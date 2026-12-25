@@ -258,11 +258,7 @@ screen :: proc(p:^Program)->core.Kind {
     } else if full==0 {
         if h.cg.started {
             when FRAME_RECORD>0 do mark(.Draw)
-            when PROFILE_CGAME {
-                profile_cgame(p) or_return
-            } else {
-                sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
-            }
+            sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
             when FRAME_RECORD>0 do mark(.Cgame)
         }
         if x.state!=.Offline && x.state<.Active {
