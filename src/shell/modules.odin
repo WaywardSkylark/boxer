@@ -30,6 +30,7 @@ Modules :: struct {
     media:Media,
     browser:Browser,
     server_name:string,
+    game_command:proc(h:^Modules,args:[]string)->bool,
     // Credentials stay with the host. The shell never writes them to config.
     product_key:proc(h:^Modules,game:string)->string,
     save_product_key:proc(h:^Modules,game,key:string),
@@ -146,6 +147,7 @@ module_command :: proc(h:^Modules,line:string) -> bool {
         handled,err:=invoke(&h.cg.image,2,i32(h.shell.realtime))
         if err!=.None || handled!=0 do return true
     }
+    if h.game_command!=nil && h.game_command(h,h.args) do return true
     if h.ui.started {
         handled,err:=invoke(&h.ui.image,8,h.shell.realtime)
         if err!=.None || handled!=0 do return true

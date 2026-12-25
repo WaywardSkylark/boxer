@@ -106,7 +106,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
         {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath",home,c.INIT},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
-        {"com_introplayed","0",c.ARCHIVE},
+        {"com_introplayed","0",c.ARCHIVE},{"bot_enable","1",c.LATCH},
         {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
@@ -157,10 +157,11 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     actual.host,actual.cinematic=p,movie_call
     sh.attach(h,s,&p.engine,&p.fs,actual)
     h.product_key,h.save_product_key,h.check_product_key=product_key,save_product_key,check_product_key
+    h.game_command=game_command
     h.browser=sh.Browser{host=p,update=update_pings,status=status,cache=cache}
     for name in ([]string{"localservers","globalservers","ping","serverstatus"}) do c.register(con,name,browse)
     for name in ([]string{"play","music","stopmusic","cinematic"}) do c.register(con,name,media_command)
-    for name in ([]string{"map","devmap","map_restart","killserver","connect","disconnect",
+    for name in ([]string{"map","devmap","spmap","spdevmap","map_restart","killserver","connect","disconnect",
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
     c.add(con,"execq default.cfg\nexecq q3config.cfg\nexecq autoexec.cfg\n")
     c.execute(con) or_return

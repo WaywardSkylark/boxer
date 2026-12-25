@@ -85,6 +85,8 @@ Choose Multiplayer, select Favorites, refresh, select the local server and join.
 
 Run `sh tools/reference-play/startup.sh "$GAME"` with the same test binary. It uses a single temporary home. The explicit intro must reach the renderer on the first frame and leave the first-run flag untouched. A launch with only settings plays the logo, chains the intro via nextmap and archives com_introplayed. The next launch plays just the logo. A non-video startup command suppresses both. The check decodes the logo to completion and skips the longer intro after verifying its first draw.
 
+Run `build/play-test "$GAME" "$home" "$home/trace" bots` with a fresh temporary home. The headless test clicks Add Bots and Go in the stock in-game UI, adds a second bot by console, clicks Skirmish, Next and Fight from level selection, then runs spmap. Each path must produce active server bot slots.
+
 ## Remaining startup and frame differences
 
 Suggested order for the client program, based on the reference Com_Init, CL_Init and CL_Frame. Optional features depend on the C build.
