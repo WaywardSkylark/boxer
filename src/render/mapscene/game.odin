@@ -33,6 +33,7 @@ Game :: struct {
 	reversed:int,
 	missing:[4][dynamic]string,
 	shadow_mode:[3]int,
+	projection:api.Handle,
 	has_volume:bool,
 	flare_shader:api.Handle,
 	fade:[]Flare,
@@ -92,7 +93,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	g:=game(data)
 	if g.ready {return .None}
 	prepare_flares(g) or_return
-	shadow_modes(g)
+	shadow_modes(g) or_return
 	g.beam=register_material(g,"$whiteimage",-4,true) or_return
 	s:=&g.scene
 	reserve(&g.entities,1023);reserve(&g.lights,32)

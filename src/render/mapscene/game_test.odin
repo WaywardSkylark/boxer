@@ -179,3 +179,43 @@ model_frustum :: proc(t:^testing.T) {
 	e.origin={1,0,0}
 	testing.expect(t,mesh_visible(&c,&e,&a,&a))
 }
+
+@(test)
+projection_material :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files}
+	defer shutdown(&g)
+	cfg:api.Config
+	testing.expect(t,begin_level(&g,&cfg)==.None)
+	s:=&g.scene
+	data:[dynamic]byte
+	append(&data,`projectionShadow {
+		polygonOffset
+		deformVertexes projectionShadow
+		{ map *white
+		  blendFunc GL_ONE GL_ZERO
+		  rgbGen wave square 0 0 0 0
+		}
+	}`)
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	testing.expect(t,end_level(&g)==.None && effects(&g,3,false)==.None)
+	m:=material(&g,g.projection)
+	testing.expect(t,m!=nil)
+	if m==nil {return}
+	e:=api.Entity{origin={0,0,10},axis={{1,0,0},{0,1,0},{0,0,1}},shadow_plane=2}
+	input:=Inputs{entity=&e,light={direction={0,0,1}}}
+	c:Camera
+	append(&s.scratch,Vertex{pos={1,2,3},color=255})
+	append(&s.indices,0,0,0)
+	submit(&g,&c,m,&input,0,true)
+	testing.expect(t,len(s.batches)==1 && len(s.output)==1)
+	if len(s.batches)!=1 || len(s.output)!=1 {return}
+	b:=s.batches[0]
+	testing.expect(t,b.picture==WHITE && b.sort==4 && s.modes[b.mode].offset)
+	testing.expect(t,s.modes[b.mode].state==sh.DEPTH_WRITE)
+	testing.expect(t,s.output[0].pos==Vec{1,2,2} && s.output[0].color==[4]byte{0,0,0,255})
+}

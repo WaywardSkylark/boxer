@@ -17,7 +17,7 @@ defaults :: Settings{subdivisions=4,lod_scale=5}
 effects :: proc(g:^Game,shadows:int,flares:bool) -> engine.Kind {
 	if g.shadows!=shadows {
 		g.shadows=shadows
-		if g.ready do shadow_modes(g)
+		if g.ready do shadow_modes(g) or_return
 	}
 	if g.flares!=flares {
 		g.flares=flares

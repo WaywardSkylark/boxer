@@ -110,7 +110,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	t:=s.time-m.offset
 	if input!=nil do t-=input.entity.shader_time
 	if p.clamp_time>0 do t=min(t,p.clamp_time)
-	for &d in p.deforms[:p.deform_count] do deform(s.scratch[:],&d,c,t)
+	for &d in p.deforms[:p.deform_count] do deform(s.scratch[:],&d,c,t,input)
 	for &stage,i in p.stages[:p.count] {
 		pass:=&m.group.passes[i]
 		image:=pass.pictures[animation(&stage,t)]
@@ -216,18 +216,28 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	if e.custom_skin>0 && int(e.custom_skin)<=len(g.skins) do custom=&g.skins[e.custom_skin-1].skin
 	for &surface in model.surfaces {
 		m:=material(g,md3.select_shader(&surface,e,custom))
-		first:=len(s.indices)
 		if m==nil {continue}
-		if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
-		non_zero_resize(&s.scratch,len(surface.uv))
-		for &v,j in s.scratch {
-			v=Vertex{uv=surface.uv[j],color=255}
-			v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
+		caster:=!no_world && fog<0 && m.group.program.sort==3
+		projection:^Material
+		if caster && g.shadows==3 && e.renderfx&api.RF_SHADOW_PLANE!=0 {
+			projection=material(g,g.projection)
 		}
-		non_zero_resize(&s.indices,first+len(surface.indices))
-		for index,j in surface.indices do s.indices[first+j]=u32(index)
-		if !hidden do submit(g,&obj,m,&inputs,first,true,fog)
-		if !no_world && fog<0 && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
+		// Deforms can change both vertices and indices. Start each draw from
+		// the original mesh, including shadows of hidden first-person models.
+		for pass,i in ([2]^Material{m,projection}) {
+			if pass==nil || (i==0 && hidden) {continue}
+			first:=len(s.indices)
+			if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
+			non_zero_resize(&s.scratch,len(surface.uv))
+			for &v,j in s.scratch {
+				v=Vertex{uv=surface.uv[j],color=255}
+				v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
+			}
+			non_zero_resize(&s.indices,first+len(surface.indices))
+			for index,j in surface.indices do s.indices[first+j]=u32(index)
+			submit(g,&obj,pass,&inputs,first,true,fog)
+			if caster && g.shadows==2 && i==0 do stencil_shadow(g,&inputs,first)
+		}
 	}
 }
 

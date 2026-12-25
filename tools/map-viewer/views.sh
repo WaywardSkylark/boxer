@@ -21,10 +21,11 @@ cc -DNDEBUG -fPIC -shared -I"$REF/code/renderergl1" -I/usr/include/SDL2 referenc
 cases=${VIEW_CASES:-q3dm17 q3dm1 ojfc-16}
 # Each series starts with an unchanged control at exactly the same camera.
 if [[ $cases == settings ]]; then
-    cases="world-base picmip0 picmip3 vertex curves bilinear gamma sky-base fastsky lit-base unlit lod shadow2 shadow3 flare-base flares"
+    cases="picmip0 picmip3 vertex curves bilinear gamma fastsky unlit lod shadow2 shadow3 flares"
 fi
 status=0
-for label in $cases; do
+capture() {
+    local label=$1 map series setting value control home args extra
     export VIEW_JOB=""
     map=$label
     args=(--benchmark)
@@ -54,6 +55,10 @@ for label in $cases; do
             ;;
     esac
     if [[ -n $setting ]]; then
+        control=$series-base
+        if [[ $label != "$control" && ! -f $out/$control.png ]]; then
+            capture "$control"
+        fi
         export VIEW_JOB=$series
         map=q3dm1
         if [[ $series == flare ]]; then map=q3dm0; fi
@@ -61,7 +66,6 @@ for label in $cases; do
         mkdir "$home"
         args=(--job "$series" --setting "$setting" "$value" --validation)
         extra=(+set "$setting" "$value")
-        control=$series-base
     fi
     export VIEW_MS=1375
     export VIEW_BGR="$out/$label.bgr"
@@ -75,7 +79,10 @@ for label in $cases; do
     if [[ -n "$VIEW_JOB" && -z $setting ]]; then VIEW_CAMERA="0 0 0 0 0"; fi
     export VIEW_CAMERA
     [[ -n "$VIEW_CAMERA" ]]
-    if ! timeout -k 3 120 "$run/ioquake3" +set fs_basepath "$root" +set fs_homepath "$home" \
+    if [[ $label == gamma ]]; then
+        python3 reference/setting.py --gamma "$out/$control" "$out/gamma.expected.png"
+        python3 reference/difference.py "$out/$label" "$out/gamma.expected.png" || status=1
+    elif ! timeout -k 3 120 "$run/ioquake3" +set fs_basepath "$root" +set fs_homepath "$home" \
         +set cl_renderer view +set net_enabled 0 +set s_initsound 0 +set cl_motd 0 +set com_introplayed 1 \
         +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 960 +set r_customheight 600 \
         +set com_maxfps 30 +set bot_enable 0 +set r_ignorehwgamma 1 \
@@ -83,21 +90,14 @@ for label in $cases; do
         [[ ! -s "$VIEW_BGR" ]]; then
         tail -20 "$out/$label.gl.log" >&2
         exit 1
+    else
+        python3 reference/difference.py "$out/$label" || status=1
     fi
-    python3 reference/difference.py "$out/$label" || status=1
-    if [[ -n $control && $label != "$control" && -f $out/$control.png ]]; then
-        python3 - "$out/$control" "$out/$label" <<'CHECK' || status=1
-from PIL import Image, ImageChops
-import sys
-for ext in (".png", ".gl.png"):
-    a,b=(Image.open(p+ext).convert("RGB") for p in sys.argv[1:])
-    r,g,b=ImageChops.difference(a,b).split()
-    hist=ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()
-    changed=sum(hist[1:])
-    print(f"{sys.argv[2]}{ext} changed {changed} pixels")
-    if not changed:
-        raise SystemExit("Setting had no visible effect")
-CHECK
+    if [[ -n $control && $label != "$control" ]]; then
+        python3 reference/setting.py "$out/$control" "$out/$label" || status=1
     fi
+}
+for label in $cases; do
+    if [[ ! -f $out/$label.png ]]; then capture "$label"; fi
 done
 exit "$status"

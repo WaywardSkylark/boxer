@@ -3,6 +3,7 @@
 // Copyright (C) 1999-2005 Id Software, Inc.
 package mapscene
 
+import engine "../../core"
 import world "../../world"
 import "../api"
 import sh "../script"
@@ -12,13 +13,21 @@ STENCIL_SUB :: 0x200000
 STENCIL_SHADE :: 0x400000
 
 // Mode 1 is a mark submitted by the client game through add_polys.
-shadow_modes :: proc(g:^Game) {
+shadow_modes :: proc(g:^Game) -> engine.Kind {
 	if g.shadows==2 {
 		g.shadow_mode[0]=mode(&g.scene,{STENCIL_ADD,.Back,false})
 		g.shadow_mode[1]=mode(&g.scene,{STENCIL_SUB,.Front,false})
 		g.shadow_mode[2]=mode(&g.scene,{STENCIL_SHADE|sh.DEPTH_OFF|0x13,.Both,false})
 	}
-	if g.shadows==3 do g.shadow_mode[0]=mode(&g.scene,{0x65,.Both,true})
+	if g.shadows==3 {
+		// LIGHTMAP_NONE. A missing shader and image leave no active passes.
+		g.projection=register_material(g,"projectionShadow",-1,true) or_return
+		g.shadow_mode[0]= -1
+		if m:=material(g,g.projection);m!=nil && m.group.program.count>0 {
+			g.shadow_mode[0]=m.group.passes[0].mode
+		}
+	}
+	return .None
 }
 
 projected :: proc(v:Vec,input:^Inputs) -> Vec {
@@ -31,23 +40,13 @@ projected :: proc(v:Vec,input:^Inputs) -> Vec {
 	return v-dir*((world.dot(v,ground)+e.origin.z-e.shadow_plane)/d)
 }
 
-shadow :: proc(g:^Game,input:^Inputs,first:int,hidden:bool) {
+stencil_shadow :: proc(g:^Game,input:^Inputs,first:int) {
 	s:=&g.scene
 	e:=input.entity
 	count:=len(s.indices)-first
 	if count<=0 {return}
 	if len(s.batches)+3>cap(s.batches) {overflow(s);return}
-	if g.shadows==3 && e.renderfx&api.RF_SHADOW_PLANE!=0 {
-		if len(s.scratch)>cap(s.output)-len(s.output) {overflow(s);return}
-		base:=len(s.output)
-		for &v in s.scratch {
-			p:=global_point(e,projected(v.pos,input))
-			append(&s.output,Draw_Vertex{p,{}, {0,0,0,127}})
-		}
-		append(&s.batches,Batch{WHITE,u32(first),u32(count),false,g.shadow_mode[0],i32(base),4,false})
-		return
-	}
-	if g.shadows!=2 || hidden || e.renderfx&(api.RF_NOSHADOW|api.RF_DEPTHHACK)!=0 || len(s.scratch)>=1000 {return}
+	if e.renderfx&(api.RF_NOSHADOW|api.RF_DEPTHHACK)!=0 || len(s.scratch)>=1000 {return}
 	// Collect directed edges of light-facing triangles. A reverse pair is
 	// internal. Emit only the boundary as a 512-unit extrusion.
 	edges:[1000][32]u16
