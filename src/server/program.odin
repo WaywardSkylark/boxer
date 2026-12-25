@@ -195,12 +195,14 @@ simulation_msec :: proc(con:^c.Console,elapsed,limit:int)->int {
         if camera:=c.find(con,"com_cameraMode"); camera!=nil && camera.integer!=0 do return 0
         return clamp(elapsed,1,limit)
     }
-    return int(clamp(f32(elapsed)*scale,1,f32(limit)))
+    scaled:=f32(elapsed)*scale
+    // Reject unordered values before converting to an integer.
+    if !(scaled>=1) do return 1
+    if scaled>=f32(limit) do return limit
+    return int(scaled)
 }
 
-step :: proc(s: ^Server,socket: ^net.Socket,elapsed: int) -> core.Kind {
-    // Listen servers receive the client's already scaled time.
-    msec:=socket==nil ? elapsed : simulation_msec(&s.console,elapsed,5000)
+step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
     next_frame(s,msec)
     c.execute(&s.console) or_return
     if s.quit || s.game == nil do return .None

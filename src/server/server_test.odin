@@ -474,12 +474,20 @@ simulation_tick :: proc(t:^testing.T) {
         expected:=[3]int{4,8,16}
         testing.expect(t,simulation_msec(&s.console,8,200)==expected[i])
     }
+    for scale,i in ([]string{"nan","inf","-inf","-1","1e30"}) {
+        c.set(&s.console,"timescale",scale,.Engine)
+        for limit in ([2]int{200,5000}) {
+            expect:=i==1 || i==4 ? limit : 1
+            testing.expect(t,simulation_msec(&s.console,8,limit)==expect)
+        }
+    }
     c.set(&s.console,"fixedtime","6",.Engine)
     sock:net.Socket
-    testing.expect(t,step(s,&sock,8)==.None && s.clock==6)
+    testing.expect(t,step(s,&sock,simulation_msec(&s.console,8,5000))==.None && s.clock==6)
     testing.expect(t,step(s,nil,6)==.None && s.clock==12)
     c.set(&s.console,"fixedtime","0",.Engine)
     c.set(&s.console,"timescale","0.5",.Engine)
+    testing.expect(t,step(s,&sock,simulation_msec(&s.console,8,5000))==.None && s.clock==16)
     ticks:int
     s.host=&ticks
     s.event=proc(s:^Server,event:Event,n:int)->(i32,core.Kind) {
