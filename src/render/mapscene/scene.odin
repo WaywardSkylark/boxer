@@ -24,6 +24,7 @@ Scene :: struct {
 	stitches:int,
 	dropped:u64,
 	grid: Light_Grid,
+	sun: Vec,
 	spans: [dynamic]Span,
 	area_mask:[32]byte,
 	pvs_origin:^Vec,
@@ -152,6 +153,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		name:=world.name(shader.name[:])
 		mat:sh.Shader
 		if body,ok:=sh.lookup(&s.library,name);ok do _=sh.parse(body,&mat)
+		set_sun(s,&mat)
 		sky_flags[id]=mat.sky
 		if mat.sky && !have_sky {
 			add_sky(s,&mat)

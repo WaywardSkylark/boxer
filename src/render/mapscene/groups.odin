@@ -25,11 +25,12 @@ mode :: proc(s:^Scene,m:Mode) -> int {
 }
 
 register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
+	set_sun(s,program)
 	for &p,i in program.stages[:program.count] {
 		pass:=&g.passes[i]
 		pass.mode=mode(s,{p.state,program.cull,program.offset})
 		for name,k in p.images {
-			if name=="" || name=="$whiteimage" {
+			if name=="" || name=="$whiteimage" || strings.equal_fold(name,"*white") {
 				pass.pictures[k]=WHITE
 			} else if name=="$lightmap" {
 				pass.pictures[k]=lightmap ? ATLAS : WHITE

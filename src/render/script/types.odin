@@ -51,6 +51,7 @@ Shader :: struct {
 	depth, height: f32,
 	outer, inner: string,
 	sun: [6]f32,
+	has_sun: bool,
 	deforms: [3]Deform,
 	deform_count: int,
 	stages: [8]Stage,
