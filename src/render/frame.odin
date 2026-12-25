@@ -69,10 +69,15 @@ wait_frame :: proc(r: ^Renderer) -> engine.Kind {
 acquire_image :: proc(r: ^Renderer) -> engine.Kind {
 	t := &r.target
 	wait(r, &r.frames[r.next]) or_return
-	// Acquire can return an index before the display releases the image.
-	// Wait for that release on the host so the input sample follows it.
-	check(r, vk.ResetFences(r.device, 1, &r.acquire), "Reset acquire fence") or_return
-	result := vk.AcquireNextImageKHR(r.device, t.swapchain, 50_000_000, 0, r.acquire, &t.index)
+	// FIFO can return an index before the display releases the image.
+	// Wait for release before sampling input. In unthrottled modes the
+	// GPU waits at color output while the CPU prepares the next frame.
+	fence: vk.Fence
+	if t.mode == .FIFO {
+		fence = r.acquire
+		check(r, vk.ResetFences(r.device, 1, &fence), "Reset acquire fence") or_return
+	}
+	result := vk.AcquireNextImageKHR(r.device, t.swapchain, 50_000_000, t.ready[r.next], fence, &t.index)
 	#partial switch result {
 	case .TIMEOUT, .NOT_READY:
 		t.pending = .Skip
@@ -84,7 +89,7 @@ acquire_image :: proc(r: ^Renderer) -> engine.Kind {
 	case .SUBOPTIMAL_KHR: t.suboptimal = true
 	case: check(r, result, "AcquireNextImage") or_return
 	}
-	check(r, vk.WaitForFences(r.device, 1, &r.acquire, true, max(u64)), "Wait for image") or_return
+	if fence != 0 do check(r, vk.WaitForFences(r.device, 1, &fence, true, max(u64)), "Wait for image") or_return
 	t.pending = .Ready
 	return .None
 }
@@ -118,8 +123,8 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 	a := &t.attachments[index]
 	begin(r, f) or_return
 	record(r, f.cmd, a, draws)
-	submit(r, f, a.finished) or_return
-	r.next = (r.next+1)%frame_slots(t.mode)
+	submit(r, f, a.finished, t.ready[r.next]) or_return
+	r.next = (r.next+1)%FRAME_COUNT
 	if r.window != nil {
 		info := vk.PresentInfoKHR{sType = .PRESENT_INFO_KHR, swapchainCount = 1, pSwapchains = &t.swapchain,
 			pImageIndices = &index, waitSemaphoreCount = 1, pWaitSemaphores = &a.finished}

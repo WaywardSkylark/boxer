@@ -23,6 +23,7 @@ Target :: struct {
 	arena: Arena,
 	readback: Buffer,
 	mode: vk.PresentModeKHR,
+	ready: [FRAME_COUNT]vk.Semaphore,
 	pending: enum {Idle, Ready, Skip},
 	index: u32,
 	suboptimal: bool,
@@ -30,6 +31,7 @@ Target :: struct {
 
 destroy_target :: proc(r: ^Renderer) {
 	t, d := &r.target, r.device
+	for sem in t.ready do vk.DestroySemaphore(d, sem, nil)
 	for a in t.attachments {
 		vk.DestroyFramebuffer(d, a.framebuffer, nil)
 		vk.DestroySemaphore(d, a.finished, nil)
@@ -63,21 +65,12 @@ unthrottled_mode :: proc(modes: []vk.PresentModeKHR) -> vk.PresentModeKHR {
 	return best
 }
 
-// A/B comparison with three requested images and two submission slots.
-// The display system may supply more images than the requested minimum.
-DEEP_FIFO :: #config(RENDER_DEEP_FIFO, false)
-
-// Keep FIFO short. An extra image lets mailbox replace a pending frame.
-image_count :: proc(mode: vk.PresentModeKHR, caps: vk.SurfaceCapabilitiesKHR, deep := DEEP_FIFO) -> u32 {
-	count := max(u32(2), caps.minImageCount)
-	if mode == .FIFO && deep do count = max(count, 3)
-	if mode == .MAILBOX do count += 1
+// Allow two overlapping submissions and one image on the display.
+image_count :: proc(mode: vk.PresentModeKHR, caps: vk.SurfaceCapabilitiesKHR) -> u32 {
+	count := max(u32(3), caps.minImageCount)
+	if mode != .FIFO do count = max(count, caps.minImageCount+1)
 	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
 	return count
-}
-
-frame_slots :: proc(mode: vk.PresentModeKHR, deep := DEEP_FIFO) -> int {
-	return mode == .FIFO && !deep ? 1 : FRAME_COUNT
 }
 
 swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
@@ -143,10 +136,17 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	defer delete(images)
 	check(r, vk.GetSwapchainImagesKHR(r.device, t.swapchain, &n, raw_data(images)), "GetSwapchainImages") or_return
 	t.attachments = make([]Attachment, n)
+	// Slot fences protect reuse. A resize can discard an acquired image
+	// before submission, so retire its semaphore with the swapchain.
+	sem := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO}
+	if t.mode != .FIFO {
+		for &ready in t.ready {
+			check(r, vk.CreateSemaphore(r.device, &sem, nil, &ready), "Acquire semaphore") or_return
+		}
+	}
 	for &a, i in t.attachments {
 		a.color.handle = images[i]
 		view(r, &a.color, t.format, {.COLOR}, 1) or_return
-		sem := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO}
 		check(r, vk.CreateSemaphore(r.device, &sem, nil, &a.finished), "Presentation semaphore") or_return
 	}
 	return .None

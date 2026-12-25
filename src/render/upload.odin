@@ -27,10 +27,17 @@ begin :: proc(r: ^Renderer, f: ^Frame) -> engine.Kind {
 	return check(r, vk.BeginCommandBuffer(f.cmd, &info), "BeginCommandBuffer")
 }
 
-submit :: proc(r: ^Renderer, f: ^Frame, signal: vk.Semaphore = 0) -> engine.Kind {
+submit :: proc(r: ^Renderer, f: ^Frame, signal: vk.Semaphore = 0, ready: vk.Semaphore = 0) -> engine.Kind {
 	check(r, vk.EndCommandBuffer(f.cmd), "EndCommandBuffer") or_return
 	check(r, vk.ResetFences(r.device, 1, &f.done), "ResetFences") or_return
 	info := vk.SubmitInfo{sType = .SUBMIT_INFO, commandBufferCount = 1, pCommandBuffers = &f.cmd}
+	stage := vk.PipelineStageFlags{.COLOR_ATTACHMENT_OUTPUT}
+	acquired := ready
+	if acquired != 0 {
+		info.waitSemaphoreCount = 1
+		info.pWaitSemaphores = &acquired
+		info.pWaitDstStageMask = &stage
+	}
 	sem := signal
 	if signal != 0 {
 		info.signalSemaphoreCount = 1
