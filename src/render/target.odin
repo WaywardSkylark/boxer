@@ -63,16 +63,21 @@ unthrottled_mode :: proc(modes: []vk.PresentModeKHR) -> vk.PresentModeKHR {
 	return best
 }
 
+// A/B comparison with three requested images and two submission slots.
+// The display system may supply more images than the requested minimum.
+DEEP_FIFO :: #config(RENDER_DEEP_FIFO, false)
+
 // Keep FIFO short. An extra image lets mailbox replace a pending frame.
-image_count :: proc(mode: vk.PresentModeKHR, caps: vk.SurfaceCapabilitiesKHR) -> u32 {
+image_count :: proc(mode: vk.PresentModeKHR, caps: vk.SurfaceCapabilitiesKHR, deep := DEEP_FIFO) -> u32 {
 	count := max(u32(2), caps.minImageCount)
+	if mode == .FIFO && deep do count = max(count, 3)
 	if mode == .MAILBOX do count += 1
 	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
 	return count
 }
 
-frame_slots :: proc(mode: vk.PresentModeKHR) -> int {
-	return mode == .FIFO ? 1 : FRAME_COUNT
+frame_slots :: proc(mode: vk.PresentModeKHR, deep := DEEP_FIFO) -> int {
+	return mode == .FIFO && !deep ? 1 : FRAME_COUNT
 }
 
 swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
@@ -145,6 +150,16 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 		check(r, vk.CreateSemaphore(r.device, &sem, nil, &a.finished), "Presentation semaphore") or_return
 	}
 	return .None
+}
+
+// Load the render pass, pipelines and attachments before the first
+// game tick. A minimized or zero-sized window defers this until restore.
+prepare_target :: proc(r: ^Renderer) -> engine.Kind {
+	if !r.dirty || .MINIMIZED in sdl.GetWindowFlags(r.window) { return .None }
+	w, h: i32
+	if !sdl.GetWindowSizeInPixels(r.window, &w, &h) { return fail(r, string(sdl.GetError())) }
+	if w <= 0 || h <= 0 { return .None }
+	return resize(r, {u32(w), u32(h)})
 }
 
 resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
