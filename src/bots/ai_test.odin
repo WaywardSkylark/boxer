@@ -134,3 +134,13 @@ map_decisions :: proc(t: ^testing.T) {
     testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="")
     testing.expect(t,len(lib.ai.level)==0 && lib.ai.brushes[3]==.Unknown)
 }
+
+@(test)
+empty_reply_key :: proc(t: ^testing.T) {
+    cs: Chat_State
+    vars: Variables
+    keys := [1]Token{{kind=.String,text="\"\""}}
+    testing.expect(t,reply_keys(&cs,keys[:],"first .... next",&vars))
+    testing.expect(t,!reply_keys(&cs,keys[:],"first next",&vars))
+    testing.expect(t,word("first .... next","")==-1)
+}
