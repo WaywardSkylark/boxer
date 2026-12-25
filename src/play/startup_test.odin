@@ -75,3 +75,38 @@ failed_autosave :: proc(t:^testing.T) {
     con.modified|=c.ARCHIVE
     testing.expect(t,save_config(p)==.None && os.exists(path))
 }
+
+@(test)
+demo_ending :: proc(t:^testing.T) {
+    home,err:=os.make_directory_temp("","ending-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(home)
+    defer os.remove_all(home)
+    p:=new(Program)
+    defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    con.host=&p.shell
+    p.shell.owner=p
+    files.init(&p.fs,&p.engine.errors,home)
+    defer files.destroy(&p.fs)
+    // One synthetic 16x16 RoQ frame.
+    b:[56]byte
+    copy(b[:],"\x84\x10\xff\xff\xff\xff\x1e\x00")
+    copy(b[8:],"\x01\x10\x08\x00\x00\x00\x00\x00\x10\x00\x10\x00\x08\x00\x04\x00")
+    copy(b[24:],"\x02\x10\x0a\x00\x00\x00\x01\x01\x60\x70\x80\x90\x80\x80")
+    copy(b[42:],"\x11\x10\x06\x00\x00\x00\x00\x00\x00\xaa")
+    testing.expect(t,files.try_write_home(&p.fs,"baseq3/video/demoEnd.RoQ",b[:]))
+    testing.expect(t,files.try_write_home(&p.fs,"baseq3/video/end.RoQ",b[:]))
+    testing.expect(t,files.add_game(&p.fs,home,"baseq3")==.None)
+    defer close_movie(p,p.fullscreen-1)
+    testing.expect(t,media_command(con,{"cinematic","demoEnd.RoQ"})==.None)
+    p.real+=100
+    testing.expect(t,advance_movie(p,0)==0 && p.fullscreen==1)
+    testing.expect(t,end_movie(p)==.None && p.fullscreen==0)
+    testing.expect(t,media_command(con,{"cinematic","end.RoQ"})==.None)
+    p.real+=100
+    testing.expect(t,advance_movie(p,0)==2 && p.fullscreen==0)
+}
