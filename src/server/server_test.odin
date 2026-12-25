@@ -460,3 +460,39 @@ local_snapshot_cadence :: proc(t:^testing.T) {
         testing.expect(t,s.level.time==i32(i/5*50))
     }
 }
+
+@(test)
+simulation_tick :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    for scale,i in ([]string{"0.5","0","2"}) {
+        c.set(&s.console,"timescale",scale,.Engine)
+        testing.expect(t,frame_msec(s)==50)
+        expected:=[3]int{4,8,16}
+        testing.expect(t,simulation_msec(&s.console,8,200)==expected[i])
+    }
+    c.set(&s.console,"fixedtime","6",.Engine)
+    sock:net.Socket
+    testing.expect(t,step(s,&sock,8)==.None && s.clock==6)
+    testing.expect(t,step(s,nil,6)==.None && s.clock==12)
+    c.set(&s.console,"fixedtime","0",.Engine)
+    c.set(&s.console,"timescale","0.5",.Engine)
+    ticks:int
+    s.host=&ticks
+    s.event=proc(s:^Server,event:Event,n:int)->(i32,core.Kind) {
+        if event==.Frame do (cast(^int)s.host)^+=1
+        return 0,.None
+    }
+    for _ in 0..<250 {
+        testing.expect(t,advance(s,simulation_msec(&s.console,8,200))==.None)
+    }
+    testing.expect(t,ticks==20 && s.level.time==1000)
+    cl:=&s.clients[0]
+    cl.address,_=net.parse("192.168.1.5")
+    cl.state,cl.interval,cl.channel.outgoing=.Active,50,1
+    cl.history=make([]Snapshot,32)
+    testing.expect(t,send_snapshot(s,cl)==.None && cl.next_snapshot==s.now+50)
+}

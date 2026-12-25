@@ -149,7 +149,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_zombietime","2",0},{"sv_reconnectlimit","3",0},{"sv_floodProtect","1",c.SERVERINFO},
         {"sv_minRate","0",c.ARCHIVE|c.SERVERINFO},{"sv_maxRate","0",c.ARCHIVE|c.SERVERINFO},
         {"sv_lanForceRate","1",c.ARCHIVE},{"sv_minPing","0",c.SERVERINFO},{"sv_maxPing","0",c.SERVERINFO},
-        {"rconPassword","",0},{"timescale","1",0},{"sv_running","1",c.ROM},
+        {"rconPassword","",0},{"fixedtime","0",0},{"timescale","1",0},{"sv_running","1",c.ROM},
         {"sv_paks","",c.ROM|c.SYSTEMINFO},{"sv_pakNames","",c.ROM|c.SYSTEMINFO},
         {"sv_referencedPaks","",c.ROM|c.SYSTEMINFO},{"sv_referencedPakNames","",c.ROM|c.SYSTEMINFO},
     }
@@ -257,8 +257,4 @@ begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
         cl.last,cl.pending,cl.old_time = {},{},old_time
     }
     return sync_info(s)
-}
-
-c_scale :: proc(s: ^Server) -> f32 {
-    return clamp(c.find(&s.console,"timescale").number,0,1000)
 }

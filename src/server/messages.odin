@@ -158,7 +158,7 @@ send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
         cl.next_snapshot,cl.delayed=s.now,false
         return .None
     }
-    interval:=int(f32(cl.interval)*c_scale(s))
+    interval:=cl.interval
     delay:=rate_delay(s,cl)
     cl.delayed=delay>interval
     cl.next_snapshot=s.now+max(delay,interval)
@@ -256,5 +256,5 @@ rate_delay :: proc(s:^Server,cl:^Client)->int {
     if low:=number(s,"sv_minRate"); low!=0 do rate=max(rate,max(low,1000))
     _,v6:=cl.address.address.(ip.IP6_Address)
     header:=v6 ? 48 : 28
-    return (cl.last_size+header)*1000/max(1,int(f64(rate)*f64(c_scale(s))))
+    return (cl.last_size+header)*1000/rate
 }

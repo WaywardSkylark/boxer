@@ -198,8 +198,7 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     events(p) or_return
     when FRAME_RECORD>0 do mark(.Events)
     if p.quit do return .None
-    scale:=sh.value(s,"timescale")
-    ms:=clamp(scale==0 ? elapsed : int(f32(elapsed)*scale),1,p.server.game!=nil ? 200 : 5000)
+    ms:=sv.simulation_msec(&s.console,elapsed,p.server.game!=nil ? 200 : 5000)
     when FRAME_RECORD>0 do mark(.Other)
     paused:=pause_local(p) or_return
     if !paused do sv.step(&p.server,nil,ms) or_return
