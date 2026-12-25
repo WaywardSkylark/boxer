@@ -79,11 +79,16 @@ graphics_controls :: proc(t:^testing.T) {
         c.set(con,v[0],v[1])
     }
     testing.expect(t,mip(d,data[:])==4 && !s.settings.vertex_light)
-    w:=world.World{nodes=[]world.Node{{children={-1,-1}}},planes=[]world.Plane{{}},leaves=[]world.Leaf{{cluster= -1}}}
+    w:=world.World{nodes=[]world.Node{{children={-1,-1}}},planes=[]world.Plane{{}},leaves=[]world.Leaf{{cluster= -1,surfaces=1,bounds={{5,-1,-1},{10,1,1}}}},
+                   leaf_surfaces=[]i32{0}}
     s.w=&w
     s.has_sky=true
     resize(&s.vertices,24)
-    camera:ms.Camera
+    s.faces=make([]ms.Face,1)
+    s.faces[0].picture=ms.SKY_FACE
+    append(&s.sky_bounds,world.Bounds{{5,-1,-1},{10,1,1}})
+    append(&s.leaf_order,0)
+    camera:=ms.camera({},1)
     ms.draw_world(s,&camera)
     testing.expect(t,len(s.batches)==6)
     ms.add_light(g,{},100,1,false)

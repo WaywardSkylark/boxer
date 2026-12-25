@@ -11,6 +11,7 @@ import engine "../../core"
 import fs "../../files"
 
 SKY :: 0x4
+SKY_FACE :: -3
 NODRAW :: 0x80
 Source :: struct { name: string, flags: int, video:bool }
 Face :: struct {
@@ -59,13 +60,15 @@ Scene :: struct {
 	cluster, leaf: int,
 	stamp: u64,
 	sky: [6]int,
-	has_sky: bool,
+	has_sky,sky_visible: bool,
+	sky_bounds:[dynamic]world.Bounds,
 	flare_head:int,
 }
 
 destroy :: proc(s: ^Scene) {
 	sh.destroy(&s.library)
 	delete(s.clouds)
+	delete(s.sky_bounds)
 	delete(s.spans)
 	delete(s.models)
 	delete(s.fogs)
@@ -180,7 +183,22 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		if w.shaders[surf.shader].flags & NODRAW != 0 { continue }
 		face := &s.faces[i]
 		if surf.kind==4 {face.picture=FLARE_FACE; continue}
-		if sky_flags[surf.shader] || surf.vertices==0 {continue}
+		if surf.vertices==0 {continue}
+		if sky_flags[surf.shader] {
+			// Sky geometry is not emitted as an ordinary face. Retain its
+			// bounds for each view, including a portal's separate PVS.
+			verts:=w.vertices[surf.first_vertex:surf.first_vertex+surf.vertices]
+			b:=world.Bounds{verts[0].xyz,verts[0].xyz}
+			for v in verts[1:] {
+				for x,j in v.xyz {
+					b[0][j]=min(b[0][j],x)
+					b[1][j]=max(b[1][j],x)
+				}
+			}
+			face.picture,face.start=SKY_FACE,u32(len(s.sky_bounds))
+			append(&s.sky_bounds,b)
+			continue
+		}
 		lm:=lightmap_index(surf)
 		face.picture=group(s,int(surf.shader),lm,int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {
@@ -269,6 +287,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	}
 	s.stamp += 1
 	s.flare_head= -1
+	s.sky_visible=false
 	for &head in s.heads do head = -1
 	for i in s.visible {
 		l := &w.leaves[i]
@@ -283,7 +302,9 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			if f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
 			if f.picture<0 {
-				if f.picture==FLARE_FACE {
+				if f.picture==SKY_FACE && !s.settings.fast_sky && !s.sky_visible {
+					s.sky_visible=in_view(c,s.sky_bounds[f.start])
+				} else if f.picture==FLARE_FACE {
 					f.next=s.flare_head
 					s.flare_head=int(n)
 				}
@@ -324,7 +345,7 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 	for id in s.order {
 		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
-	if s.has_sky && !s.settings.fast_sky {
+	if s.has_sky && s.sky_visible {
 		base:=i32(len(s.output))
 		first:=u32(len(s.indices))
 		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
@@ -334,7 +355,7 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false})
 		}
 	}
-	if !s.settings.fast_sky do draw_clouds(s,c)
+	if s.sky_visible do draw_clouds(s,c)
 	for id in s.order {
 		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}

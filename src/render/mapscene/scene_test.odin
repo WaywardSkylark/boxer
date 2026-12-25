@@ -285,3 +285,45 @@ visible_flare_sources :: proc(t:^testing.T) {
 	g.frame+=2
 	testing.expect(t,!flare_for(&g,1,false,148).visible)
 }
+
+@(test)
+sky_visibility_per_view :: proc(t:^testing.T) {
+	// An enclosed leaf and an outdoor leaf see only their own cluster.
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-2}}}
+	w.planes=[]world.Plane{{normal={1,0,0}}}
+	w.leaves=[]world.Leaf{
+		{cluster=0,bounds={{0,-8,-8},{10,8,8}}},
+		{cluster=1,bounds={{-20,-8,-8},{0,8,8}},surfaces=1},
+	}
+	w.leaf_surfaces=[]i32{0}
+	w.surfaces=[]world.Surface{{kind=1,vertices=3}}
+	w.vertices=[]world.Vertex{{xyz={-15,-5,-5}},{xyz={-15,5,-5}},{xyz={-15,0,5}}}
+	w.shaders=[]world.Shader{{flags=SKY}}
+	copy(w.shaders[0].name[:],"skybox")
+	w.models=[]world.Model{{surfaces=1}}
+	w.visibility=[]byte{1,2}
+	w.clusters,w.stride=2,1
+	w.no_areas=true
+	s:Scene
+	defer destroy(&s)
+	data:[dynamic]byte
+	append(&data,"skybox { skyparms outer 512 -\n { map clouds }\n}")
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	testing.expect(t,build(&s,&w,nil,true)==.None)
+	c:=camera(View{eye={-1,0,0},yaw=180},1)
+	collect(&s,&c)
+	testing.expect(t,s.sky_visible && len(s.batches)==7 && len(s.indices)==36+1920 && len(s.output)==24+405)
+	inside:=Vec{1,0,0}
+	s.pvs_origin=&inside
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.indices)==0 && len(s.output)==0)
+	s.pvs_origin=nil
+	c=camera(View{eye={-10,0,0}},1)
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.batches)==0)
+	c=camera(View{eye=inside,yaw=180},1)
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.batches)==0)
+}
