@@ -56,6 +56,7 @@ clear_defines :: proc(lib: ^Library) {
 }
 
 shutdown :: proc(lib: ^Library) {
+    free_ai(&lib.ai)
     unload(&lib.nav)
     for v in lib.variables {
         delete(v.name)

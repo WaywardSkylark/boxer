@@ -45,6 +45,10 @@ main :: proc() {
     }
     lib := b.Library{host=&files,read=read}
     defer b.shutdown(&lib)
+    if os.get_env("BOT_AI",context.temp_allocator)!="" {
+        test_ai(&lib,names[:])
+        return
+    }
     s: b.Source
     defer b.destroy(&s)
     hex := "0123456789abcdef"
