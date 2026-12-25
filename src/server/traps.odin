@@ -116,8 +116,10 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
         defer delete(info)
         return 0,put_text(m,x,y,info)
     case 23..=33,43,44: return world_service(s,g,m,a)
-    case 34: return -1,.None
-    case 35,40,200..=599: return 0,.None
+    case 34: return allocate_bot(s,g),.None
+    case 35: free_bot(s,n)
+    case 40: return 0,.None
+    case 200..=599: return bot_service(s,m,a)
     case 37:
         text,ok := token(&g.tokens)
         return i32(ok),put_text(m,x,y,text)

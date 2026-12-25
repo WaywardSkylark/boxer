@@ -25,6 +25,7 @@ Snapshot :: struct {
 }
 Client :: struct {
     state: State,
+    bot: bool,
     address: net.Address,
     channel: p.Channel,
     assembly: [p.MAX_MESSAGE]byte,
@@ -51,6 +52,7 @@ Event :: enum i32 {
 }
 Server :: struct {
     quit: bool,
+    bots: ^Bot_Server,
     program: ^Game,
     bsp: Map,
     serial, clock: i32,
@@ -161,6 +163,7 @@ destroy :: proc(s: ^Server) {
     for &cl in s.clients do release_client(&cl)
     delete(s.clients)
     clear_level(s)
+    stop_bots(s)
     delete(s.exec_buffer)
     c.destroy(&s.console)
 }

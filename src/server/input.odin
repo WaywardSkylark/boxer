@@ -139,7 +139,7 @@ packet :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
     if len(data) < 10 do return .None
     qport := u16(data[4]) | u16(data[5])<<8
     for &cl in s.clients {
-        if cl.state < .Connected || cl.address.address != from.address || cl.channel.qport != qport do continue
+        if cl.bot || cl.state < .Connected || cl.address.address != from.address || cl.channel.qport != qport do continue
         chan := cl.channel
         payload,status := p.receive(&chan,data)
         if status == .More do cl.channel = chan
