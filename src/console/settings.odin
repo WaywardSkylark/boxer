@@ -30,12 +30,13 @@ Var :: struct {
 	handle, changes, integer: i32,
 	number, low, high: f32,
 	modified, latched, bounded, integral: bool,
-	next, prev: ^Var,
+	next, prev, hash_next: ^Var,
 }
 
 Console :: struct {
 	errors: ^engine.Errors,
 	slots: [2048]^Var,
+	buckets: [256]^Var,
 	count: int,
 	first, cheats: ^Var,
 	modified: u32,
@@ -74,8 +75,21 @@ same :: proc(a,b: string) -> bool {
 	return true
 }
 
+// Same ASCII folding as same(). Keep the existing archive list
+// order and use a separate name index for per-frame queries.
+@(private)
+bucket :: proc(name:string) -> u8 {
+	h:u8
+	for i in 0..<len(name) {
+		x:=name[i]
+		if 'A'<=x && x<='Z' do x+=32
+		h+=x*u8(i+119)
+	}
+	return h
+}
+
 find :: proc(c: ^Console, name: string) -> ^Var {
-	for v := c.first; v != nil; v = v.next {
+	for v := c.buckets[bucket(name)]; v != nil; v = v.hash_next {
 		if same(v.name, name) do return v
 	}
 	return nil
@@ -210,6 +224,9 @@ get :: proc(c: ^Console, name, value: string, bits: u32) -> (^Var, engine.Kind) 
 	v.next = c.first
 	if c.first != nil do c.first.prev = v
 	c.first = v
+	index:=bucket(name)
+	v.hash_next=c.buckets[index]
+	c.buckets[index]=v
 	if c.changed!=nil do c.changed(c.host,v)
 	c.modified |= bits
 	return v,.None
@@ -289,6 +306,9 @@ unset :: proc(c: ^Console, v: ^Var) {
 	c.modified |= v.flags
 	if v.prev != nil { v.prev.next = v.next } else { c.first = v.next }
 	if v.next != nil do v.next.prev = v.prev
+	link:=&c.buckets[bucket(v.name)]
+	for link^!=v do link=&link^.hash_next
+	link^=v.hash_next
 	c.slots[v.handle] = nil
 	delete(v.name)
 	delete(v.initial)

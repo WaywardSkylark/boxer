@@ -47,6 +47,7 @@ Module :: struct {
     targets: []i32,
     breaks: int,
     active: int,
+    native: Native,
 }
 
 @(private)
@@ -151,6 +152,7 @@ load :: proc(rt: ^Runtime, m: ^Module, file: []byte, host: Host, user: rawptr = 
     // Keep the four zeroed spill bytes outside the service-visible image.
     memory := buf[code_bytes+jt:][:size]
     copy(memory, file[data:data+dl+lit])
+    release(m)
     m^ = Module{runtime=rt, host=host, user=user, code=code, memory=memory,
                 mask=size-1, stack=size, stack_bottom=max(size-STACK_SIZE,dl+lit), targets=targets}
     return .None

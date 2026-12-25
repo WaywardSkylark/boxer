@@ -12,7 +12,7 @@ import cm "../world"
 
 dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
-        {"bot_enable","1",c.LATCH},{"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
+        {"vm_game","2",c.ARCHIVE},{"bot_enable","1",c.LATCH},{"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
         {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.INIT},
         {"net_port","27960",c.INIT},{"sv_mapChecksum","",c.ROM},
     }) {

@@ -4,6 +4,13 @@ package vm
 import "../core"
 import "base:intrinsics"
 
+// Test-only observation at a BREAK boundary, including stale words which
+// a future PUSH can reveal. Each test runner thread owns its snapshot.
+when ODIN_TEST {
+    @(thread_local)
+    snapshot: struct { slots: [256]i32, top: int }
+}
+
 // Private return records are independent of the guest-writable stack.
 @(private)
 Frame :: struct {
@@ -85,7 +92,22 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
     sp, pc, top := entry, 0, 0
     frame_sp, base := entry, 0
     remaining := budget
+    regs:=Registers{image=image,last=&stack[255]}
     for remaining > 0 {
+        // Only compiler-designated block boundaries have offsets. An
+        // indirect guest jump into the middle runs normally until the next.
+        when supported {
+            if m.native.entry!=nil && uint(pc)<uint(count) && !barrier(code[pc].op) {
+                if off:=m.native.offsets[pc]; off!=0 {
+                    regs.target=rawptr(uintptr(rawptr(m.native.entry))+uintptr(off))
+                    regs.top,regs.base,regs.sp,regs.remaining=&stack[top],&stack[base],sp,remaining
+                    pc=int(m.native.entry(&regs))
+                    top=int(uintptr(regs.top)-uintptr(stack))/4
+                    remaining=regs.remaining
+                    if remaining==0 do break
+                }
+            }
+        }
         remaining -= 1
         if uint(pc) >= uint(count) do return 0, core.raise_error(e, .Drop, "VM pc out of range")
         // The pc guard above covers the fetch, including fall-through.
@@ -107,7 +129,12 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
         switch ins.op {
         case .UNDEF: return 0, core.raise_error(e, .Drop, "undefined VM opcode")
         case .IGNORE:
-        case .BREAK: m.breaks += 1
+        case .BREAK:
+            when ODIN_TEST {
+                snapshot.slots=slots
+                snapshot.top=top
+            }
+            m.breaks += 1
         case .ENTER:
             if sp != frame_sp || sp-arg <= m.stack_bottom {
                 return 0, core.raise_error(e, .Drop, "VM stack overflow or invalid entry")

@@ -115,3 +115,25 @@ expansion_and_filters :: proc(t: ^testing.T) {
 	add(c,"execq loop")
 	testing.expect(t,execute(c)==.Drop && e.pending==.Drop && c.used==0)
 }
+
+@(test)
+lookup_after_removal :: proc(t:^testing.T) {
+	e:engine.Errors
+	c:=new(Console)
+	defer free(c)
+	init(c,&e)
+	defer destroy(c)
+	// These names share the same bucket in the original 256-entry index.
+	a,_:=get(c,"var96","a",ARCHIVE)
+	b,_:=get(c,"var121","b",USER_CREATED)
+	d,_:=get(c,"var202","d",VM_CREATED)
+	testing.expect(t,c.buckets[80]==d && d.hash_next==b && b.hash_next==a)
+	slot:=b.handle
+	unset(c,b)
+	testing.expect(t,find(c,"VAR121")==nil && find(c,"Var96")==a)
+	v,_:=get(c,"VAR121","replacement",USER_CREATED)
+	testing.expect(t,v.handle==slot && find(c,"var121")==v)
+	restart(c,true)
+	testing.expect(t,find(c,"var121")==nil && find(c,"VAR202")==nil)
+	testing.expect(t,c.buckets[80]==a && c.first==a && find(c,"var96")==a)
+}
