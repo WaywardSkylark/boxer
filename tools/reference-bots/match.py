@@ -44,11 +44,14 @@ port = play("Odin", [binary, root, "300", "timed", level])
 tracked = play("tracked", [binary, root, "300", "tracked", level])
 if port != tracked:
     raise ValueError("allocation tracking changed the run")
-ref = play("ioq3ded", [sys.executable, ded, root, level])
+# Keep the unmodified io botlib on the control map.
+steering = ["--id-steering"] if level == "q3dm17" else []
+label = "ioq3ded with id jump steering" if steering else "ioq3ded"
+ref = play(label, [sys.executable, ded, root, level, *steering])
 for actual, expected in zip(port[1], ref[1]):
     if actual != expected:
-        raise ValueError(f"{level}: first differing command, Odin {actual}, ioq3ded {expected}")
+        raise ValueError(f"{level}: first differing command, Odin {actual}, {label} {expected}")
 for actual, expected in zip(port[0], ref[0]):
     if actual != expected:
-        raise ValueError(f"{level}: first differing sample, Odin {actual}, ioq3ded {expected}")
+        raise ValueError(f"{level}: first differing sample, Odin {actual}, {label} {expected}")
 print(level, "all 6000 frames of commands and all samples agree")
