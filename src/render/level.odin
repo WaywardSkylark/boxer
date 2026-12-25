@@ -127,10 +127,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	offset:vk.DeviceSize
 	vk.CmdBindVertexBuffers(cmd,0,1,&vb.handle,&offset)
 	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)
-	last, bound := -1,-1
-	previous_options := max(u32)
-	previous_camera: ^ms.Camera
-	previous_sky := false
+	last:=-1
 	camera:=&l.camera
 	span:=0
 	weapon:=false
@@ -145,8 +142,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 			rect:=vk.Rect2D{offset={view.x,view.y},extent={u32(view.width),u32(view.height)}}
 			vk.CmdSetScissor(cmd,0,1,&rect)
-			// The render pass has already cleared both depth and stencil.
-			if view.clear_depth && i>0 {
+			if view.clear_depth {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
 				if has_stencil(r) do clear.aspectMask+={.STENCIL}
 				clear.clearValue.depthStencil={1,0}
@@ -163,27 +159,18 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
 			last=batch.mode
 		}
-		if camera!=previous_camera || previous_sky!=batch.sky {
-			mvp:=batch.sky ? camera.sky : camera.transform
-			vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
-			previous_camera,previous_sky=camera,batch.sky
-		}
+		mvp:=batch.sky ? camera.sky : camera.transform
+		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
 		options:=s.modes[batch.mode].state>>28
 		if batch.sky do options|=8
-		if options!=previous_options {
-			vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
-			previous_options=options
-		}
+		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		id:=l.white
 		if batch.picture==ms.ATLAS {id=l.atlas}
 		else if batch.picture==ms.FOG {id=l.fog}
 		else if batch.picture==ms.DLIGHT {id=l.dlight}
 		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
-		if id!=bound {
-			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
-			bound=id
-		}
+		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
 }
