@@ -5,6 +5,9 @@ import subprocess
 import sys
 
 root = Path(sys.argv[1]).resolve()
+level = sys.argv[2] if len(sys.argv)>2 else "q3dm1"
+if level not in ("q3dm1", "q3dm17"):
+    raise SystemExit("expected q3dm1 or q3dm17")
 binary = Path("build/bots/match")
 ded = Path(__file__).with_name("ded.py")
 
@@ -37,18 +40,15 @@ def play(label, args):
     return samples, inputs
 
 
-port = play("Odin", [binary, root, "300", "timed"])
-tracked = play("tracked", [binary, root, "300"])
+port = play("Odin", [binary, root, "300", "timed", level])
+tracked = play("tracked", [binary, root, "300", "tracked", level])
 if port != tracked:
     raise ValueError("allocation tracking changed the run")
-ref = play("ioq3ded", [sys.executable, ded, root])
-if port[0][:4] != ref[0][:4]:
-    print("different initial samples", port[0][:4], ref[0][:4])
-else:
-    print("initial positions and scores agree")
+ref = play("ioq3ded", [sys.executable, ded, root, level])
 for actual, expected in zip(port[1], ref[1]):
     if actual != expected:
-        print("first differing command", actual, expected)
-        break
-else:
-    print("all 6000 frames of commands agree")
+        raise ValueError(f"{level}: first differing command, Odin {actual}, ioq3ded {expected}")
+for actual, expected in zip(port[0], ref[0]):
+    if actual != expected:
+        raise ValueError(f"{level}: first differing sample, Odin {actual}, ioq3ded {expected}")
+print(level, "all 6000 frames of commands and all samples agree")

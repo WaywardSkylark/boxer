@@ -262,9 +262,14 @@ blocked :: proc(lib: ^Library,ms: ^Move_State,dir: Vec,res: ^Move_Result) {
     }
 }
 air_control :: proc(lib: ^Library,ms: ^Move_State,end: Vec) -> (Vec,f32) {
-    p,v := ms.origin,ms.velocity*0.1
+    // The reference scales with double literals and rounds on assignment.
+    // Even a tiny vertical remainder makes the game include pitch in movement.
+    p := ms.origin
+    v: Vec
+    for x,i in ms.velocity do v[i] = f32(f64(x)*0.1)
+    gravity := f64(steer_physics(lib).gravity)*0.01
     for _ in 0..<50 {
-        v.z -= steer_physics(lib).gravity*0.01
+        v.z = f32(f64(v.z)-gravity)
         if v.z<0 && p.z+v.z<end.z {
             p += v*((end.z-p.z)/v.z)
             d := end-p
@@ -505,7 +510,7 @@ travel :: proc(lib: ^Library,ms: ^Move_State,r: Reach,bi: ^Input,res: ^Move_Resu
     move_input(bi,dir,speed)
 }
 
-move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int) -> (res: Move_Result) {
+move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int,prior: ^Move_Result=nil) -> (res: Move_Result) {
     w,bi := &lib.nav,input(lib,ms.client)
     if bi==nil || g.area<=0 || g.area>=len(w.settings) {
         res.failure = 1
@@ -610,6 +615,14 @@ move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int) -> (res: Mov
         }
     }
     if ms.reach!=0 do travel(lib,ms,w.reaches[ms.reach],bi,&res,air)
+    // BotMoveToGoal resets only the six status fields when there is no
+    // airborne travel routine. The game can use its incoming direction to aim.
+    if air && prior!=nil {
+        kind := res.travel & TRAVEL_MASK
+        if ms.reach==0 || kind==3 || kind==10 {
+            res.weapon,res.dir,res.view = prior.weapon,prior.dir,prior.view
+        }
+    }
     if res.blocked!=0 do ms.deadline -= 10*ms.think
     ms.last = ms.origin
     return

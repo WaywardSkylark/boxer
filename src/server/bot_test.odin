@@ -73,3 +73,20 @@ bot_guest_ranges :: proc(t: ^testing.T) {
         testing.expect(t,game_trap(&m,args)==0 && e.errors.pending==.Drop)
     }
 }
+
+@(test)
+config_string_pads_guest_buffer :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    s.engine = &e
+    rt := vm.Runtime{engine=&e}
+    bytes: [32]byte
+    m := vm.Module{runtime=&rt,memory=bytes[:],mask=len(bytes)-1,user=s}
+    s.level.config[544] = "bot"
+    for &v in bytes do v = 255
+    game_trap(&m,trap_args(19,544,4,16))
+    testing.expect(t,e.errors.pending==.None && string(bytes[4:7])=="bot")
+    for v in bytes[7:20] do testing.expect(t,v==0)
+    testing.expect(t,bytes[3]==255 && bytes[20]==255)
+}

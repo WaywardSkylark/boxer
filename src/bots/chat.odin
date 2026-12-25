@@ -218,8 +218,10 @@ contains_text :: proc(text,key: string,sensitive := false) -> int {
     return -1
 }
 delimiter :: proc(c: byte) -> bool { return c==' ' || c=='.' || c==',' || c=='!' }
-word :: proc(text,key: string) -> int {
-    if key=="" do return -1
+word :: proc(text,key: string,reply := false) -> int {
+    // Reply rules may match an empty word between delimiters. Synonym
+    // replacement still needs a nonempty search term to make progress.
+    if key=="" && !reply do return -1
     // The reference advances one byte before looking for the next
     // separator. Consecutive punctuation and space can skip a word.
     for i:=0; i+len(key)<=len(text); i+=1 {
@@ -472,7 +474,7 @@ reply_keys :: proc(cs: ^Chat_State,keys: []Token,text: string,vars: ^Variables) 
                     if v.kind==.String && contains_text(inside(v),name)>=0 do hit = true
                 }
             }
-        case: hit = word(text,inside(t))>=0
+        case: hit = word(text,inside(t),true)>=0
         }
         if i>0 && (keys[i-1].text=="&" || keys[i-1].text=="!") {
             i -= 1
