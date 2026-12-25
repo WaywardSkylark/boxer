@@ -49,6 +49,14 @@ print_info :: proc(con: ^c.Console,info: string) {
     }
 }
 
+live_score :: proc(s:^Server,i:int)->i32 {
+    if s.program!=nil && s.program.players!=nil do return player(s.program,i).persistant[0]
+    cl:=&s.clients[i]
+    index:=cl.bot ? 0 : (cl.channel.outgoing-1)&31
+    if int(index)<len(cl.history) do return cl.history[index].ps.persistant[0]
+    return 0
+}
+
 status :: proc(s: ^Server) {
     con := &s.console
     c.say(con,"map: %s\n",value(s,"mapname"))
@@ -58,8 +66,7 @@ status :: proc(s: ^Server) {
     buf: [96]byte
     for &cl,i in s.clients {
         if cl.state == .Free do continue
-        score: i32
-        if s.program != nil && s.program.players != nil do score = player(s.program,i).persistant[0]
+        score:=live_score(s,i)
         c.say(con,"%2d %5d ",i,score)
         if cl.state == .Connected { c.say(con,"CON ") }
         else if cl.state == .Zombie { c.say(con,"ZMB ") }

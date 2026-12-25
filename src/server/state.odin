@@ -2,6 +2,7 @@
 package server
 
 import "core:fmt"
+import "core:strings"
 import "core:time"
 import "../core"
 import net "../net"
@@ -82,6 +83,7 @@ Server :: struct {
     redirect: [1008]byte,
     redirect_n: int,
     redirecting: bool,
+    redirect_peer:net.Address,
     exec_buffer: string,
     log: proc(host: rawptr, text: string),
 }
@@ -103,8 +105,23 @@ number :: proc(s: ^Server, name: string) -> int {
 
 output :: proc(host: rawptr, text: string) {
     s := cast(^Server)host
-    if s.redirecting { s.redirect_n += copy(s.redirect[s.redirect_n:],text) }
-    else if s.log != nil { s.log(s.host,text) }
+    if !s.redirecting {
+        if s.log!=nil do s.log(s.host,text)
+        return
+    }
+    rest:=text
+    for len(rest)>0 {
+        n:=copy(s.redirect[s.redirect_n:],rest)
+        s.redirect_n+=n
+        rest=rest[n:]
+        if len(rest)==0 do break
+        // Status rows arrive in several print calls. Carry a partial row
+        // forward unless a single line itself fills the whole packet.
+        end:=strings.last_index_byte(string(s.redirect[:]),'\n')+1
+        if end==0 do end=len(s.redirect)
+        notice(s,s.redirect_peer,string(s.redirect[:end]))
+        s.redirect_n=copy(s.redirect[:],s.redirect[end:])
+    }
 }
 
 read_script :: proc(host: rawptr, name: string) -> (string,bool) {

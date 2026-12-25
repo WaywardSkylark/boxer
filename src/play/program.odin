@@ -28,7 +28,7 @@ Program :: struct {
     client:cl.Client,
     socket:net.Socket,
     rcon_peer:net.Address,
-    rcon_pending:bool,
+    rcon_until:int,
     to_client,to_server:net.Loopback,
     clock:Clock,
     real,wall,last_send:int,
