@@ -45,10 +45,13 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
         // recorder and the old module config until the movie ends.
         {
             before,slot:=movie.frames,p.fullscreen
-            p.display=new(play.Display)
-            defer play.close_display(p)
-            play.set_pixels(p.display,1280,800)
-            p.display.resize_at=p.wall+200
+            if p.display==nil {
+                p.display=new(play.Display)
+                play.set_pixels(p.display,1280,800)
+                p.display.resize_at=p.wall+200
+            } else if p.display.resize_at==0 || p.wall<p.display.resize_at {
+                return play.fail(p,"Lost pending resize between movies")
+            }
             draws=0
             play.frame(p,100) or_return
             if draws==0 || rect!=([4]f32{0,0,1280,800}) || p.fullscreen!=slot ||
@@ -66,6 +69,7 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
         expected=first ? "video/intro.RoQ" : ""
         first=false
     }
+    play.close_display(p)
     play.frame(p,16) or_return
     if p.fullscreen!=0 || p.shell.catcher&2==0 do return play.fail(p,"Menu did not take over")
     if os.args[5]=="" {
