@@ -45,6 +45,10 @@ for map in ${MAPS:-q3dm1 q3dm17 ojfc-16}; do
         grep -m1 '^cost' "$PREFIX.gl"
     fi
     if [[ ${CAPTURE_ONLY:-} == 1 ]]; then continue; fi
+    if [[ ${INSPECT_ONLY:-} == 1 ]]; then
+        build/frames "$Q3_ROOT" "$PREFIX" inspect
+        continue
+    fi
     for mode in validation timing; do
         build/frames "$Q3_ROOT" "$PREFIX" "$mode" >"$PREFIX.$mode" 2>&1 ||
             { tail -20 "$PREFIX.$mode"; exit 1; }

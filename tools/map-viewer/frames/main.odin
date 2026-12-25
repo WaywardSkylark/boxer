@@ -13,6 +13,7 @@ import fs "../../../src/files"
 import render "../../../src/render"
 import scene "../../../src/render/mapscene"
 import "../../../src/render/api"
+import sh "../../../src/render/script"
 
 Stream :: struct {
 	data: []byte,
@@ -82,6 +83,33 @@ ns :: proc(clock: linux.Clock_Id) -> i64 {
 	t,err := linux.clock_gettime(clock)
 	if err != .NONE { panic("No frame clock") }
 	return i64(t.time_sec)*1_000_000_000 + i64(t.time_nsec)
+}
+
+// Exercise all world and client pictures, including late registrations,
+// through every CPU filter used before upload. Keep the original slice
+// for deletion since the resampler shortens the working view in place.
+check_pictures :: proc(g: ^scene.Game) -> engine.Kind {
+	levels := 0
+	for src in g.scene.sources {
+		p,found := render.load_source(g.files,src) or_return
+		defer delete(p.rgba)
+		if !found {
+			fmt.eprintln("Missing image",src.name)
+			return scene.bad(g,"Image load failed")
+		}
+		base := render.picture_base(p,!src.video,src.flags&sh.PICMIP!=0)
+		if len(base.rgba)!=4*base.width*base.height || min(base.width,base.height)<1 {
+			return scene.bad(g,"Invalid base picture dimensions")
+		}
+		levels+=1
+		w,h := base.width,base.height
+		for src.flags&sh.MIP!=0 && max(w,h)>1 {
+			w,h = render.reduce(base.rgba,w,h,true)
+			levels+=1
+		}
+	}
+	fmt.println("Pictures",len(g.scene.sources),"levels",levels)
+	return .None
 }
 
 replay :: proc(files: ^fs.System, prefix, mode: string) -> engine.Kind {
@@ -161,6 +189,7 @@ replay :: proc(files: ^fs.System, prefix, mode: string) -> engine.Kind {
 		case: return scene.bad(&g,"Unknown record")
 		}
 	}
+	if mode=="inspect" do check_pictures(&g) or_return
 	fmt.println("Frames",frames,"missing registrations",missing)
 	if frames<6 { return scene.bad(&g,"Short stream") }
 	return .None

@@ -369,3 +369,13 @@ within eight levels.
 | q3dm1 | 1.584 / 1.894 | 2.135 / 2.508 | 3.452 / 3.275 | 99.32–99.53% |
 | q3dm17 | 1.353 / 2.050 | 0.769 / 0.876 | 2.508 / 2.832 | 98.67–99.45% |
 | ojfc-16 | 1.978 / 2.266 | 1.447 / 1.455 | 3.568 / 3.205 | 99.28–99.52% |
+
+### CPU image regression
+
+Set `INSPECT_ONLY=1` when running `frames.sh` to replay the client calls,
+load every registered source, apply power-of-two resampling and picmip,
+and generate all levels without Vulkan. Set `REPLAY` to an existing
+capture for a fully CPU-only run. This exercises the same working slice
+through resampling and reduction, including the change of row stride.
+The regression run covered 307 pictures and 2,171 levels on q3dm1,
+278 and 1,917 on q3dm17, and 172 and 1,103 on ojfc-16.
