@@ -136,9 +136,9 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			weapon=false
 			vp=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
 			vk.CmdSetViewport(cmd,0,1,&vp)
-			rect:=vk.Rect2D{offset={view.x,view.y},extent={u32(view.width),u32(view.height)}}
+			rect:=visible_rect(view.x,view.y,view.width,view.height,r.target.size)
 			vk.CmdSetScissor(cmd,0,1,&rect)
-			if view.clear_depth {
+			if view.clear_depth && rect.extent.width!=0 && rect.extent.height!=0 {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
 				if has_stencil(r) do clear.aspectMask+={.STENCIL}
 				clear.clearValue.depthStencil={1,0}
@@ -169,6 +169,13 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
+}
+
+// Scissors and clears must lie inside the target. Viewports need not.
+visible_rect :: proc(x,y,w,h:i32,size:vk.Extent2D) -> vk.Rect2D {
+	x0,y0:=clamp(x,0,i32(size.width)),clamp(y,0,i32(size.height))
+	x1,y1:=clamp(x+w,x0,i32(size.width)),clamp(y+h,y0,i32(size.height))
+	return {offset={x0,y0},extent={u32(x1-x0),u32(y1-y0)}}
 }
 
 // The client fills the game through api.Calls between begin_frame and

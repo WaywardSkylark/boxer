@@ -78,6 +78,14 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
         c.add(&p.shell.console,"vid_restart\n")
         play.frame(p,16) or_return
         if reads!=0 do return play.fail(p,"Repeated key prompt")
+        p.events=proc(host:^play.Program)->core.Kind {
+            host.events=nil
+            return core.raise_error(&host.engine.errors,.Need_CD,"Test missing media")
+        }
+        play.frame(p,16) or_return
+        if !p.need_cd do return play.fail(p,"Missing media error lost")
+        play.frame(p,16) or_return
+        if p.need_cd || p.shell.catcher&2==0 do return play.fail(p,"Missing media dialog not active")
     }
     return .None
 }

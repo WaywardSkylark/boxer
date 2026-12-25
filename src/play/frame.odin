@@ -9,6 +9,7 @@ import c "../console"
 import "../core"
 import net "../net"
 import "../protocol"
+import "../sound"
 import sv "../server"
 import sh "../shell"
 
@@ -99,13 +100,22 @@ send_commands :: proc(p:^Program,ms:int)->core.Kind {
     x,s:=&p.client,&p.shell
     if x.playback do return .None
     if x.state>=.Connected {
-        if s.console.modified&c.USERINFO!=0 {
+        pause:=c.find(&s.console,"cl_paused")
+        paused:=pause.integer!=0 || pause.modified
+        if !paused && s.console.modified&c.USERINFO!=0 {
             s.console.modified &~= c.USERINFO
             info:=c.info(&s.console,c.USERINFO)
             defer delete(info)
             buf:[1100]byte
             if !cl.queue(x,fmt.bprintf(buf[:],"userinfo \"%s\"",info)) do return fail(p,"Userinfo overflow")
         }
+        if p.fullscreen!=0 || (paused && number(p,"sv_paused")!=0) {
+            x.strikes=0
+        } else {
+            cl.tick(x,p.real)
+            if x.state==.Offline do return .None
+        }
+        if paused && number(p,"sv_paused")!=0 && p.server.game!=nil do return .None
         if x.state>=.Primed {
             if x.latest!=nil do s.delta_pitch=x.latest.ps.delta_angles[0]
             cl.push(x,sh.create_command(s,i32(p.wall),i32(ms),p.clock.time))
@@ -119,7 +129,9 @@ send_commands :: proc(p:^Program,ms:int)->core.Kind {
 receive :: proc(p:^Program,from:net.Address,data:[]byte)->core.Kind {
     x:=&p.client
     gen,old:=x.generation,x.latest
-    cl.packet(x,from,data,p.real)
+    if cl.packet(x,from,data,p.real) && !net.connectionless(data) {
+        c.find(&p.shell.console,"cl_paused").modified=false
+    }
     if x.state==.Offline && !p.shell.disconnected do return fail(p,cl.text(&x.reason))
     if gen!=x.generation do load_game(p) or_return
     if x.latest!=nil && old!=x.latest {
@@ -139,6 +151,7 @@ events :: proc(p:^Program)->core.Kind {
     for _ in 0..<64 {
         from,data,ok:=net.receive(&p.socket,buf[:])
         if !ok do break
+        if rcon_reply(p,from,data) do continue
         if browser_reply(p,from,data) do continue
         if p.server.game!=nil { sv.packet(&p.server,from,data) or_return }
         else { receive(p,from,data) or_return }
@@ -146,6 +159,7 @@ events :: proc(p:^Program)->core.Kind {
     for {
         data,ok:=net.dequeue(&p.to_client,buf[:])
         if !ok do break
+        if rcon_reply(p,{},data) do continue
         receive(p,{},data) or_return
     }
     for {
@@ -179,16 +193,25 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
         d.resize_at=0
         c.execute_line(&s.console,"vid_restart") or_return
     }
+    if p.need_cd && p.modules.ui.started {
+        p.need_cd=false
+        sh.invoke(&p.modules.ui.image,7,3) or_return
+    } else if p.fullscreen==0 && x.state==.Offline && s.catcher&2==0 && p.server.game==nil && p.modules.ui.started {
+        stop_music(&p.audio)
+        sound.stop_all(&p.audio.mixer)
+        sh.invoke(&p.modules.ui.image,7,1) or_return
+    }
     p.real+=ms
     s.realtime=i32(p.real)
-    x.timeout=clamp(number(p,"cl_timeout"),1,86400)*1000
+    x.timeout=int(clamp(sh.value(s,"cl_timeout"),0,86400)*1000)
     send_commands(p,ms) or_return
-    cl.tick(x,p.real)
+    if x.state<.Connected do cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))
     set_time(p) or_return
     screen(p) or_return
     pump(p)
     if p.fullscreen!=0 && advance_movie(p,p.fullscreen-1)==2 do end_movie(p) or_return
+    animate_console(p,ms)
     p.frames+=1
     return .None
 }
@@ -202,7 +225,12 @@ frame :: proc(p:^Program,elapsed:int)->core.Kind {
     msg:=string(e.errors.message[:e.errors.length])
     c.say(&p.shell.console,"ERROR: %s\n",msg)
     leave(p)
-    if core.finish_frame(e,p.wall)==.Fatal do return .Fatal
+    kind:=core.finish_frame(e,p.wall)
+    if kind==.Fatal do return .Fatal
+    if kind==.Need_CD {
+        p.need_cd=true
+        return menu(p,false)
+    }
     c.set(&p.shell.console,"com_errorMessage",msg,.Engine) or_return
     return menu(p)
 }
@@ -218,7 +246,6 @@ screen :: proc(p:^Program)->core.Kind {
     if p.fullscreen!=0 {
         draw_movie(p,p.fullscreen-1) or_return
     } else if full==0 {
-        if x.state==.Offline do sh.invoke(ui,7,1) or_return
         if h.cg.started do sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
         if x.state!=.Offline && x.state<.Active {
             sh.invoke(ui,5,s.realtime) or_return

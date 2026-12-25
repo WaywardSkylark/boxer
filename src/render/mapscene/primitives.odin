@@ -123,10 +123,13 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	g:=game(data)
 	s:=&g.scene
 	if !g.ready {return bad(g,"Level registration incomplete")}
-	if r.x<0 || r.y<0 || r.x>g.config.width-r.width || r.y>g.config.height-r.height {return bad(g,"View outside target")}
 	if r.width<=0 || r.height<=0 || !(r.fov_x>0 && r.fov_x<180 && r.fov_y>0 && r.fov_y<180) {
 		return bad(g,"Invalid refdef")
 	}
+	// The stock Controls menu starts its player view above the screen and
+	// the Player menu makes one taller than it. Drawing cuts them there.
+	if r.width>2*g.config.width || r.height>2*g.config.height {return bad(g,"View too large")}
+	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	c:=view_camera(r)
 	if r.flags&api.RDF_NOWORLDMODEL==0 {

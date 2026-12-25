@@ -8,6 +8,7 @@ import sh "../shell"
 Overlay :: struct {
     font,background,white:api.Handle,
     color:int,
+    fraction:f32,
 }
 
 load_overlay :: proc(p:^Program)->core.Kind {
@@ -52,6 +53,12 @@ row :: proc(p:^Program,n,y:int)->core.Kind {
     return .None
 }
 
+animate_console :: proc(p:^Program,ms:int) {
+    step:=max(f32(0),sh.value(&p.shell,"scr_conspeed"))*f32(ms)*0.001
+    target:f32=p.shell.catcher&1!=0 ? 0.5 : 0
+    p.overlay.fraction+=clamp(target-p.overlay.fraction,-step,step)
+}
+
 overlay :: proc(p:^Program)->core.Kind {
     s,m:=&p.shell,&p.modules.media
     r:=&m.render
@@ -59,9 +66,10 @@ overlay :: proc(p:^Program)->core.Kind {
     w,h:=int(m.config.width),int(m.config.height)
     p.overlay.color= -1
     r.set_color(r.data,nil) or_return
-    if s.catcher&1!=0 || (s.disconnected && s.catcher&2==0 && p.fullscreen==0) {
-        bottom:=s.disconnected && s.catcher&2==0 ? h : h/2
-        r.draw_stretch_pic(r.data,0,0,f32(w),f32(bottom),0,0,1,1,p.overlay.background) or_return
+    forced:=s.disconnected && s.catcher&2==0 && p.fullscreen==0
+    bottom:=forced ? h : int(f32(h)*p.overlay.fraction)
+    if bottom>0 {
+        r.draw_stretch_pic(r.data,0,0,f32(w),f32(bottom),0,1-f32(bottom)/f32(h),1,1,p.overlay.background) or_return
         red:=api.Color{1,0,0,1}
         r.set_color(r.data,&red) or_return
         r.draw_stretch_pic(r.data,0,f32(bottom-2),f32(w),2,0,0,1,1,p.overlay.white) or_return
@@ -77,7 +85,7 @@ overlay :: proc(p:^Program)->core.Kind {
             n-=1
             y-=16
         }
-        field(p,&s.input,"]",bottom-24,false) or_return
+        if forced || s.catcher&1!=0 do field(p,&s.input,"]",bottom-24,false) or_return
     } else if p.client.state==.Active {
         lines:[16]int
         y:=0

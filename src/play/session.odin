@@ -27,7 +27,7 @@ sync_server :: proc(p:^Program)->core.Kind {
     con:=&p.server.console
     for v:=p.shell.console.first;v!=nil;v=v.next {
         if !(strings.has_prefix(v.name,"g_") || strings.has_prefix(v.name,"sv_") ||
-             strings.has_prefix(v.name,"bot_") || v.name=="fs_game" || v.name=="fraglimit" ||
+             strings.has_prefix(v.name,"bot_") || v.name=="fs_game" || c.same(v.name,"rconPassword") || v.name=="fraglimit" ||
              v.name=="capturelimit" || v.name=="timelimit") { continue }
         if old:=c.find(con,v.name); old!=nil && old.flags&c.ROM!=0 do continue
         c.set(con,v.name,v.latched ? v.pending : v.value,.Engine) or_return

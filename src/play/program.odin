@@ -27,11 +27,13 @@ Program :: struct {
     modules:sh.Modules,
     client:cl.Client,
     socket:net.Socket,
+    rcon_peer:net.Address,
+    rcon_pending:bool,
     to_client,to_server:net.Loopback,
     clock:Clock,
     real,wall,last_send:int,
     sent:[32]struct{time,command:i32},
-    quit,ready,initialized,restarting:bool,
+    quit,ready,initialized,restarting,need_cd:bool,
     mounted:string,
     script,address:string,
     key:[16]byte,
@@ -107,6 +109,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     sh.init(s,&p.engine.errors) or_return
     s.owner,s.connection,s.disconnected=p,&p.client,true
     con.print,con.read=print,script
+    client_commands(con) or_return
     mode_settings(con) or_return
     c.get(con,"r_availableModes","",c.ROM) or_return
     c.register(con,"modelist",mode_list)
@@ -134,6 +137,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"cg_autoswitch","1",c.ARCHIVE},{"com_blood","1",c.ARCHIVE},
         {"g_redTeam","Stroggs",c.SERVERINFO|c.ARCHIVE},{"g_blueTeam","Pagans",c.SERVERINFO|c.ARCHIVE},
         {"teamtask","0",c.USERINFO},{"cg_predictItems","1",c.USERINFO|c.ARCHIVE},
+        {"scr_conspeed","3",c.ARCHIVE},{"sv_paused","0",c.ROM},
         {"cl_running","1",c.ROM},{"com_buildScript","0",0},{"cl_paused","0",c.ROM},
     }) { c.get(con,v.name,v.val,v.bits) or_return }
     for pair in ([][2]string{{"name","UnnamedPlayer"},{"model","sarge"},{"headmodel","sarge"},

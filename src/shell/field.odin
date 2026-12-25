@@ -3,6 +3,9 @@
 package shell
 
 import "core:strings"
+import "core:slice"
+import "../client"
+import sv "../server"
 import c "../console"
 
 Field :: struct {
@@ -56,6 +59,27 @@ edit_key :: proc(f:^Field,k:int,overwrite:^bool) {
     }
 }
 
+player_count :: proc(x:^client.Client)->int {
+    if x==nil || x.state<.Primed do return 0
+    return clamp(int(c.integer(client.field(x.config[0],"sv_maxclients"))),0,64)
+}
+
+// Match the console's escaped representation for spaces in player names.
+player_name :: proc(x:^client.Client,i:int,buf:[]byte,escaped:bool)->string {
+    clean:[32]byte
+    name:=sv.clean(client.field(x.config[544+i],"n"),clean[:])
+    n:=0
+    for j in 0..<len(name) {
+        if escaped && name[j]==' ' {
+            n+=copy(buf[n:],"\\0x20")
+        } else if n<len(buf) {
+            buf[n]=name[j]
+            n+=1
+        }
+    }
+    return string(buf[:n])
+}
+
 complete :: proc(con:^c.Console,f:^Field,autochat:bool) {
     if f.length==0 do return
     if autochat && f.data[0]!='\\' {
@@ -81,12 +105,22 @@ complete :: proc(con:^c.Console,f:^Field,autochat:bool) {
     if prefix=="" || strings.has_suffix(text(f)," ") do return
     matches:[dynamic]string
     defer delete(matches)
-    if keys {
+    players:[64][160]byte
+    if args && c.same(head,"sayto") {
+        if con.host==nil do return
+        x:=(cast(^Shell)con.host).connection
+        for i in 0..<player_count(x) {
+            if i==int(x.number) do continue
+            name:=player_name(x,i,players[i][:],true)
+            if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do append(&matches,name)
+        }
+        slice.sort(matches[:])
+    } else if keys {
         for name in KEY_NAMES {
             if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do append(&matches,name)
         }
     } else {
-        if !args {
+        if !args || c.same(head,"rcon") {
             for cmd in con.commands {
                 if len(cmd.name)>=len(prefix) && c.same(cmd.name[:len(prefix)],prefix) do append(&matches,cmd.name)
             }

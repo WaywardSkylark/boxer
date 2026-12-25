@@ -8,6 +8,7 @@ import "core:image/png"
 import "core:image/tga"
 import "core:os"
 import "core:testing"
+import vk "vendor:vulkan"
 import engine "../core"
 import fs "../files"
 
@@ -137,4 +138,14 @@ picmip_uses_rounded_dimensions :: proc(t:^testing.T) {
 	base:=picture_base({66,640,data},true,true)
 	testing.expect(t,base.width==32 && base.height==256 && len(base.rgba)==32*256*4)
 	testing.expect(t,base.rgba[len(base.rgba)-1]==137)
+}
+
+@(test)
+view_rect_is_cut_at_target :: proc(t: ^testing.T) {
+	size := vk.Extent2D{640, 480}
+	testing.expect(t, visible_rect(10, 20, 100, 50, size) == vk.Rect2D{{10, 20}, {100, 50}})
+	testing.expect(t, visible_rect(400, -40, 300, 440, size) == vk.Rect2D{{400, 0}, {240, 400}})
+	testing.expect(t, visible_rect(400, -40, 320, 560, size) == vk.Rect2D{{400, 0}, {240, 480}})
+	testing.expect(t, visible_rect(-50, -50, 50, 50, size) == vk.Rect2D{{0, 0}, {0, 0}})
+	testing.expect(t, visible_rect(700, 500, 50, 50, size) == vk.Rect2D{{640, 480}, {0, 0}})
 }
