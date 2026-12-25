@@ -109,8 +109,14 @@ has_swapchain :: proc(p: vk.PhysicalDevice) -> bool {
 	ext := make([]vk.ExtensionProperties, n)
 	defer delete(ext)
 	if vk.EnumerateDeviceExtensionProperties(p, nil, &n, raw_data(ext)) != .SUCCESS { return false }
+	return includes_swapchain(ext[:n])
+}
+
+includes_swapchain :: proc(ext: []vk.ExtensionProperties) -> bool {
 	for &e in ext {
-		if strings.trim_right_null(string(e.extensionName[:])) == vk.KHR_SWAPCHAIN_EXTENSION_NAME { return true }
+		// Vulkan specifies a NUL-terminated name. Bytes after it need not be zero.
+		name := strings.truncate_to_byte(string(e.extensionName[:]), 0)
+		if name == vk.KHR_SWAPCHAIN_EXTENSION_NAME { return true }
 	}
 	return false
 }
