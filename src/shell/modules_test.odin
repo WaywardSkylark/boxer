@@ -2,6 +2,7 @@
 package shell
 
 import "core:testing"
+import "core:time"
 import "../client"
 import "../core"
 import "../files"
@@ -108,4 +109,23 @@ guest_state :: proc(t:^testing.T) {
     trap(ui,a)
     a[0]=84
     testing.expect(t,trap(ui,a)==0 && e.errors.pending==.None)
+}
+
+@(test)
+module_clock :: proc(t:^testing.T) {
+    h:=new(Modules)
+    defer free(h)
+    s:=new(Shell)
+    defer free(s)
+    h.shell=s
+    h.started_at=time.tick_add(time.tick_now(),-time.Second)
+    s.realtime=17
+    for m in ([2]^vm.Module{&h.ui.image,&h.cg.image}) {
+        h.replay_clock=false
+        ms,err:=dispatch(h,m,{0=2})
+        testing.expect(t,err==.None && ms>=1000)
+        h.replay_clock=true
+        stamp,kind:=dispatch(h,m,{0=2})
+        testing.expect(t,kind==.None && stamp==17)
+    }
 }

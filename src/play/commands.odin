@@ -3,6 +3,7 @@
 package play
 
 import "core:fmt"
+import sdl "vendor:sdl3"
 import ip "core:net"
 import "core:strings"
 import cl "../client"
@@ -11,9 +12,25 @@ import "../core"
 import "../files"
 import net "../net"
 import sh "../shell"
+import sv "../server"
 
 client_commands :: proc(con:^c.Console)->core.Kind {
-    for name in ([]string{"clientinfo","configstrings","model","showip","fs_openedList","fs_referencedList","sayto"}) {
+    // Only the local console gets these handlers. Network player text
+    // stays in server.client_command and goes to the game module.
+    for name in sv.admin_names {
+        c.register(con,name,proc(local:^c.Console,args:[]string)->core.Kind {
+            p:=owner(local.host)
+            if p.server.game==nil { c.say(local,"Server is not running.\n"); return .None }
+            return sv.admin(&p.server.console,args)
+        })
+    }
+    con.changed=proc(host:rawptr,v:^c.Var) {
+        p:=owner(host)
+        if p.server.game==nil || !server_setting(v.name) || v.flags&(c.ROM|c.SERVER_CREATED)!=0 do return
+        // Use console permissions, including the server's own latch rules.
+        c.set(&p.server.console,v.name,v.value,.Console)
+    }
+    for name in ([]string{"path","which","dir","touchFile","gfxinfo","minimize","screenshot","screenshotJPEG","clientinfo","configstrings","model","showip","fs_openedList","fs_referencedList","sayto"}) {
         c.register(con,name,client_command)
     }
     c.get(con,"rconPassword","",c.TEMP) or_return
@@ -71,6 +88,34 @@ client_command :: proc(con:^c.Console,args:[]string)->core.Kind {
     p:=owner(con.host)
     x,cmd:=&p.client,args[0]
     switch {
+    case c.same(cmd,"path"):
+        c.say(con,"Current search path:\n")
+        for m in p.fs.order {
+            c.say(con,"%s%s\n",m.path,(m.pak!=nil && !m.allowed) ? " (not pure)" : "")
+        }
+    case c.same(cmd,"which"),c.same(cmd,"touchFile"):
+        if len(args)!=2 {c.say(con,"Usage: %s <file>\n",cmd);return .None}
+        if c.same(cmd,"touchFile") {
+            if f,ok:=files.open(&p.fs,args[1]);ok do files.close(&f)
+        } else if path:=files.which(&p.fs,args[1]);path!="" {
+            c.say(con,"File %s found in %s\n",args[1],path)
+        } else {c.say(con,"File not found: %s\n",args[1])}
+    case c.same(cmd,"dir"):
+        if len(args)<2 || len(args)>3 {c.say(con,"usage: dir <directory> [extension]\n");return .None}
+        ext:=len(args)==3 ? args[2] : ""
+        names:=files.list(&p.fs,args[1],ext)
+        defer files.free_list(names)
+        c.say(con,"Directory of %s %s\n---------------\n",args[1],ext)
+        for name in names do c.say(con,"%s\n",name)
+    case c.same(cmd,"minimize"):
+        if d:=p.display;d!=nil && d.window!=nil do sdl.MinimizeWindow(d.window)
+    case c.same(cmd,"gfxinfo"):
+        cfg:=&p.modules.media.config
+        c.say(con,"%s  %s\n%dx%d, %d colour, %d depth, %d stencil bits\n",
+            strings.truncate_to_byte(string(cfg.renderer[:]),0),strings.truncate_to_byte(string(cfg.version[:]),0),
+            cfg.width,cfg.height,cfg.color_bits,cfg.depth_bits,cfg.stencil_bits)
+    case c.same(cmd,"screenshot"),c.same(cmd,"screenshotJPEG"):
+        request_shot(p,args)
     case c.same(cmd,"clientinfo"):
         states:=[?]int{1,3,4,5,7,8}
         c.say(con,"--------- Client Information ---------\nstate: %d\nServer: %s\nUser info settings:\n",states[x.state],p.modules.server_name)

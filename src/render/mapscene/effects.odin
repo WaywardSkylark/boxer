@@ -67,7 +67,7 @@ sample_wave :: proc(w:sh.Wave,t:f32,shift:f32=0) -> f32 {
 	return w.base+w.amp*v
 }
 
-deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32) {
+deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32,input:^Inputs=nil) {
 	switch d.kind {
 	case .Sprite,.Sprite2:
 		for i:=0;i+4<=len(points);i+=4 {
@@ -114,7 +114,9 @@ deform :: proc(points:[]Vertex,d:^sh.Deform,c:^Camera,t:f32) {
 		for &v in points do v.pos+=v.normal*(sine(int((v.uv.x*d.bulge.x+t*d.bulge.z)*(1024/(2*math.PI))))*d.bulge.y)
 	case .Shadow:
 		// World entity shadow plane and light direction default to zero.
-		for &v in points do v.pos.z=0
+		for &v in points {
+			if input!=nil && input.entity!=nil {v.pos=projected(v.pos,input)} else {v.pos.z=0}
+		}
 	case .None,.Text0,.Text1,.Text2,.Text3,.Text4,.Text5,.Text6,.Text7:
 		// Text changes the index count and is expanded by text_quads.
 	}

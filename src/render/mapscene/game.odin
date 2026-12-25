@@ -24,7 +24,7 @@ Game :: struct {
 	view:^Camera,
 	bsp:world.World,
 	tokens:string,
-	ready:bool,
+	ready,loading:bool,
 	beam:api.Handle,
 	flares:bool,
 	shadows:int,
@@ -33,6 +33,7 @@ Game :: struct {
 	reversed:int,
 	missing:[4][dynamic]string,
 	shadow_mode:[3]int,
+	projection:api.Handle,
 	has_volume:bool,
 	flare_shader:api.Handle,
 	fade:[]Flare,
@@ -66,6 +67,7 @@ begin_level :: proc(data:rawptr,config:^api.Config) -> engine.Kind {
 	g:=game(data)
 	shutdown(g)
 	config^=g.config
+	g.scene.settings=defaults
 	g.scene.tile_count=1
 	md3.init_sines(&g.scene.sines)
 	_=mode(&g.scene,{sh.DEPTH_WRITE,.Both,false})
@@ -91,7 +93,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	g:=game(data)
 	if g.ready {return .None}
 	prepare_flares(g) or_return
-	shadow_modes(g)
+	shadow_modes(g) or_return
 	g.beam=register_material(g,"$whiteimage",-4,true) or_return
 	s:=&g.scene
 	reserve(&g.entities,1023);reserve(&g.lights,32)
@@ -160,6 +162,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 		}
 		p^=sh.implicit(m.name,lm,mip)
 	}
+	if g.scene.settings.vertex_light && lm!= -4 do vertex_lighting(p,lm)
 	register(&g.scene,p,&m.group,false)
 	material_fog(&g.scene,&m.group)
 	append(&g.materials,m)

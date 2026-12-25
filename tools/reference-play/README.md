@@ -9,6 +9,15 @@ sh tools/reference-play/check.sh "$REFERENCE" "$GAME"
 
 The test opens a temporary home, runs the menu and local q3dm1 with a recording renderer, moves forward, restarts the level during 300 active frames, plays the recording through the end marker and quits. The tracking allocator panics on invalid frees and the test fails on outstanding allocations. The fixture uses 16 ms frames and 50 ms timedemo steps.
 
+The harness checks that the first snapshot runs and clears `activeAction`,
+that the demo file contains data before `stoprecord` and that a failed
+writer stops a second recording while the player stays in the match.
+It forces the writer's error state through the queue limit, without
+filling a disk. It freezes normal playback with `cl_freezeDemo`, then
+checks that timed playback reaches the end and prints its timing summary.
+The summary includes elapsed time, frames per second and frame time
+minimum, average, maximum and standard deviation in milliseconds.
+
 Each sequenced datagram through frame 300 gets two records, the client state and the bytes. The harness supplies C with the observed server IDs, feed, acknowledgments, command ring, reliable strings, qport, snapshot flags and message numbers. C runs CL_FirstSnapshot for the active transition and CL_WritePacket with its own outgoing history and network channel. The connected and primed transitions are inferred from the first packet and gamestate message number. This checks serialization and state at send time. It excludes the connectionless handshake and teardown and does not independently measure real-time input or server scheduling. The state file is a local, native-layout test fixture for this run only.
 
 ## Frame order
@@ -91,7 +100,13 @@ Run `build/play-test "$GAME" "$home" "$home/trace" bots` with a fresh temporary 
 
 The startup check keeps a pending resize from the logo through the first intro draw. Both movies must advance and cover the live viewport. The UI sets ui_cdkeychecked when it opens the prompt. An early menu activation followed by vid_restart could therefore dismiss the prompt on the old startup path. The host reads the first 16 bytes of a loose q3key under baseq3 or the unique mod directory, checking home before the installation. Valid UI entries are saved immediately in the home directory. Tests shadow installed keys with empty fixtures and exercise storage using synthetic data.
 
-Each configuration file executes separately. Both +safe and +cvar_restart skip the saved settings and autoexec on initial startup. The check changes games with game_restart, writes a named .cfg, rejects another extension and returns through the original UI's fs_game and vid_restart sequence.
+Each configuration file executes separately. Both `+safe` and `+cvar_restart` skip the saved settings and autoexec on initial startup. They disable automatic profile writes for the session. The startup test compares each saved profile byte for byte after shutdown. Explicit `writeconfig` still works. The check changes games with game_restart, writes a named .cfg, rejects another extension and returns through the original UI's fs_game and vid_restart sequence.
+
+Separate temporary profiles select sound on and off before the first
+device open. The dummy driver check exercises the mute policy and focus
+across a sound restart. Both `s_muteWhenUnfocused` and
+`s_muteWhenMinimized` default to zero. Actual window events and audible
+output require an interactive check.
 
 An independent 2048-byte qkey lives at the root of the client home. The remote test checks cl_guid with the server address prefix and with cl_guidServerUniq disabled. com_protocol defaults to 71 and com_legacyprotocol to 68. The latter controls the compatibility value exposed to mods and browser filtering. Set it to zero to expose the modern protocol alone. These settings do not implement the older network packet format.
 
@@ -102,6 +117,11 @@ Run `sh tools/reference-play/campaign.sh "$GAME"` with the same binary. The scri
 Every match uses a one-minute timelimit and no fraglimit after the game loads its arena defaults. The test sets sv_fps to 5, pauses bot AI, disables forced respawns and sends the normal kill command once per bot after its delayed spawn. The game calculates the results and the UI updates the progress variables. This tests progression and persistence. It does not measure bot difficulty or verify rendered pixels.
 
 ## Client commands
+
+Use `s_info` for the output state and mix rate, `s_list` for loaded effects
+and `s_stop` to silence current playback. Use `condump logs/session` to
+save visible text and scrollback as `logs/session.txt` under the current
+game in the home directory. Only relative text file names are accepted.
 
 Use `clientinfo`, `configstrings`, `showip`, `fs_openedList` and `fs_referencedList` to inspect the client. The userinfo display omits passwords, keys and the GUID. `model` sets both body and head. Tab completes player names after `sayto` and commands and variables after `rcon`. The rcon test uses a synthetic credential on loopback and checks that a quoted argument reaches the server parser intact. The original rcon protocol sends its password in cleartext.
 

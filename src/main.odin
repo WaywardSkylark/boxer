@@ -44,7 +44,7 @@ send :: proc(host: rawptr,to: net.Address,data: []byte) {
 }
 log :: proc(host: rawptr,text: string) { fmt.print(text) }
 
-startup :: proc(s: ^sv.Server,args: []string) -> core.Kind {
+startup :: proc(s: ^sv.Server,args: []string, commands:bool) -> core.Kind {
     con := &s.console
     for i := 0; i<len(args); {
         cmd := args[i]
@@ -57,7 +57,7 @@ startup :: proc(s: ^sv.Server,args: []string) -> core.Kind {
             if var := c.find(con,args[first]); var != nil && var.flags&c.ROM != 0 do continue
             _,err := c.set(con,args[first],v,.Engine)
             if err != .None do return err
-        } else if strings.has_prefix(cmd,"+") {
+        } else if commands && strings.has_prefix(cmd,"+") && !c.same(cmd,"+safe") && !c.same(cmd,"+cvar_restart") {
             text := strings.join(args[first-1:i]," ")
             defer delete(text)
             c.add(con,text[1:])
@@ -78,7 +78,7 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
     defer sv.destroy(s)
     s.log = log
     sv.dedicated(s) or_return
-    startup(s,args) or_return
+    startup(s,args,false) or_return
     base,home := sv.value(s,"fs_basepath"),sv.value(s,"fs_homepath")
     files.init(&fs,&e.errors,home)
     fs.dedicated = true
@@ -88,6 +88,24 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
         files.add_game(&fs,base,game) or_return
         if home != "" do files.add_game(&fs,home,game) or_return
     }
+    // Shared startup scripts contain client-only key bindings.
+    for name in ([]string{"bind","unbind","unbindall"}) {
+        c.register(&s.console,name,proc(_: ^c.Console,_: []string)->core.Kind { return .None })
+    }
+    safe:=false
+    for arg in args {
+        if c.same(arg,"+safe") || c.same(arg,"+cvar_restart") do safe=true
+    }
+    for cfg in ([]string{"default.cfg","q3config.cfg","autoexec.cfg"}) {
+        if safe && cfg=="q3config.cfg" do continue
+        if text,ok:=sv.read_script(s,cfg); ok {
+            if !c.insert(&s.console,text) do return core.raise_error(&e.errors,.Drop,"Startup config too large")
+            c.execute(&s.console) or_return
+        }
+        if e.errors.pending!=.None do return e.errors.pending
+    }
+    // Explicit settings win. Queue map and other commands only once.
+    startup(s,args,true) or_return
     socket: net.Socket
     addr,ok := net.parse(sv.value(s,"net_ip"),sv.number(s,"net_port"))
     if !ok || !net.open(&socket,addr) do return core.raise_error(&e.errors,.Fatal,"Cannot bind UDP socket")
@@ -112,7 +130,13 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
             fmt.eprintln("Server dropped:",string(e.errors.message[:e.errors.length]))
         }
         if s.quit do break
-        time.sleep(10*time.Millisecond)
+        spent:=int(time.tick_since(start)/time.Millisecond)-now
+        if delay:=sv.wait_msec(s,spent); delay>0 {
+            // No map means step does not drain UDP. A queued datagram
+            // would keep the socket readable and spin the idle server.
+            if s.game==nil { time.sleep(time.Duration(delay)*time.Millisecond) }
+            else { net.wait_readable(&socket,delay,stdin_active) }
+        }
     }
     fmt.println("Shutting down")
     return sv.shutdown(s)

@@ -2,6 +2,7 @@
 package server
 
 import "core:fmt"
+import ip "core:net"
 import p "../protocol"
 import "../core"
 import net "../net"
@@ -85,6 +86,7 @@ transmit :: proc(s: ^Server,cl: ^Client,m: ^p.Message) {
     for {
         data,status := p.transmit(&cl.channel,m.data[:p.size(m)],buf[:])
         if status == .Rejected do return
+        cl.last_size=len(data)
         send(s,cl.address,data)
         if status == .Complete do return
     }
@@ -120,9 +122,10 @@ send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
     m := p.Message{data=buf[:]}
     if !snapshot(s,cl,&m,snap,old) do return drop(s,cl,"Snapshot overflow")
     transmit(s,cl,&m)
-    delay := (p.size(&m)+48)*1000/max(1000,cl.rate)
-    cl.delayed = delay > cl.interval
-    cl.next_snapshot = s.now+max(delay,cl.interval)
+    interval:=int(f32(cl.interval)*c_scale(s))
+    delay:=rate_delay(s,cl)
+    cl.delayed=delay>interval
+    cl.next_snapshot=s.now+max(delay,interval)
     return .None
 }
 
@@ -164,10 +167,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
     if msec < 0 do return bad(s,"negative server frame time")
     if msec > CLOCK_LIMIT-s.now || s.clock > CLOCK_LIMIT || s.serial > CLOCK_LIMIT do return roll_clock(s)
-    fps := number(s,"sv_fps")
-    if fps < 1 do fps = 10
-    scale := c_scale(s)
-    tick := max(1,int(f32(1000/fps)*scale))
+    tick:=frame_msec(s)
     s.level.residual += msec
     if s.level.restart_at != 0 && s.level.time >= s.level.restart_at {
         s.level.restart_at = 0
@@ -204,4 +204,15 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
         if cl.state != .Connected && s.now >= cl.next_snapshot do send_snapshot(s,&cl) or_return
     }
     return .None
+}
+
+// Apply the byte budget to the last datagram, including its UDP/IP headers.
+rate_delay :: proc(s:^Server,cl:^Client)->int {
+    if cl.address.address==nil || (number(s,"sv_lanForceRate")!=0 && net.local_address(cl.address)) do return 0
+    rate:=max(1000,cl.rate)
+    if high:=number(s,"sv_maxRate"); high!=0 do rate=min(rate,max(high,1000))
+    if low:=number(s,"sv_minRate"); low!=0 do rate=max(rate,max(low,1000))
+    _,v6:=cl.address.address.(ip.IP6_Address)
+    header:=v6 ? 48 : 28
+    return (cl.last_size+header)*1000/max(1,int(f64(rate)*f64(c_scale(s))))
 }

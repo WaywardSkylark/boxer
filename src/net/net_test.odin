@@ -20,6 +20,7 @@ udp :: proc(t: ^testing.T) {
     _,_,empty := receive(&b,buf[:])
     testing.expect(t,!empty)
     testing.expect(t,send(&a,b.local,transmute([]byte)string("ping")))
+    testing.expect(t,wait_readable(&b,1000))
     for _ in 0..<100 {
         from,data,received := receive(&b,buf[:])
         if received {

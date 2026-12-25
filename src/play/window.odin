@@ -18,8 +18,11 @@ Display :: struct {
     pad:Pad,
     gpu:render.Renderer,
     scene:ms.Game,
+    textures:render.Texture_Settings,
+    shot:Screenshot,
     paste:string,
     watched:int,
+    updates,shown:int,
     resize_at:int,
     relative,alt_enter:bool,
 }
@@ -29,7 +32,7 @@ display :: proc(p:^Program,window:bool)->core.Kind {
     p.display=new(Display)
     d:=p.display
     d.scene.files=&p.fs
-    d.scene.config={width=960,height=600,window_aspect=1.6,color_bits=32,depth_bits=24,stencil_bits=8,max_texture_size=4096}
+    d.scene.config={width=960,height=600,window_aspect=1.6,color_bits=32,depth_bits=24,stencil_bits=8,max_texture_size=4096,device_supports_gamma=1}
     p.upload=video_frame
     if !window do return .None
     if !sdl.Init({.VIDEO,.GAMEPAD}) do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
@@ -214,12 +217,23 @@ begin_level :: proc(p:^Program)->core.Kind {
     if d!=nil {
         render.shutdown(&d.gpu)
         apply_mode(p) or_return
-        d.watched=0
+        d.watched,d.updates,d.shown=0,0,0
+        if m.update_screen==nil do m.update_screen=loading_screen
         m.render=ms.calls(&d.scene)
     }
     sync_dimensions(p)
     r:=&m.render
     if r.begin_level!=nil do r.begin_level(r.data,&m.config) or_return
+    if d!=nil {
+        level_settings(p)
+        live_settings(p) or_return
+        if d.window!=nil {
+            render.start(&d.gpu,&p.engine.errors,d.window,number(p,"r_swapInterval")!=0,number(p,"r_validation")!=0,d.textures) or_return
+            render.set_gamma(&d.gpu,sh.value(&p.shell,"r_gamma"))
+            render.device_config(&d.gpu,&d.scene.config)
+            m.config=d.scene.config
+        }
+    }
     return load_overlay(p)
 }
 
@@ -227,29 +241,40 @@ end_level :: proc(p:^Program)->core.Kind {
     d,r:=p.display,&p.modules.media.render
     if r.end_level!=nil do r.end_level(r.data) or_return
     if d!=nil && d.window!=nil {
-        render.start(&d.gpu,&p.engine.errors,d.window,number(p,"r_swapInterval")!=0,number(p,"r_validation")!=0) or_return
         update_wall_movies(p)
         render.attach_map(&d.gpu,&d.scene.scene,&p.fs) or_return
         render.sync_video(&d.gpu,&d.scene) or_return
+        if d.updates>0 && number(p,"developer")!=0 {
+            c.say(&p.shell.console,"Loading screen: %d presented, %d updates\n",d.shown,d.updates)
+        }
     }
     return .None
 }
 
-begin_frame :: proc(p:^Program) {
+begin_frame :: proc(p:^Program)->core.Kind {
     d:=p.display
-    if d==nil do return
+    if d==nil do return .None
+    live_settings(p) or_return
     ms.begin_frame(&d.scene,i32(p.real))
     update_wall_movies(p)
+    return .None
 }
 
 // Prime registered video maps during load and pick up late registrations.
 update_wall_movies :: proc(p:^Program) {
     d:=p.display
+    if number(p,"r_inGameVideo")==0 {
+        if d.watched!=0 {
+            for v,i in p.movies {if v!=nil && v.flags&16!=0 do close_movie(p,i)}
+            d.watched=0
+        }
+        return
+    }
     sources:=d.scene.scene.sources
     for d.watched<len(sources) {
         src:=sources[d.watched]
         d.watched+=1
-        if src.video && number(p,"r_inGameVideo")!=0 do open_movie(p,src.name,{},2|8|16)
+        if src.video do open_movie(p,src.name,{},2|8|16)
     }
     for movie,i in p.movies {
         if movie!=nil && movie.flags&16!=0 do advance_movie(p,i)
@@ -261,13 +286,49 @@ present :: proc(p:^Program)->core.Kind {
     if p.draw!=nil do p.draw(p) or_return
     d:=p.display
     if d!=nil && d.window!=nil {
+        d.gpu.capture=d.shot.pending
         drawn:=render.game_frame(&d.gpu,&d.scene) or_return
+        if drawn && d.shot.pending do save_shot(p)
         if !drawn do sdl.Delay(8)
         if c.find(&p.shell.console,"r_fullscreen").modified {
             apply_mode(p) or_return
             size(d)
             if d.scene.config.fullscreen!=p.modules.media.config.fullscreen do d.resize_at=p.wall+200
         }
+    }
+    return .None
+}
+
+// Pump the native queue even on a minimized window. Leave input and
+// commands queued until the outer frame can safely change sessions.
+loading_screen :: proc(host:rawptr,call:^sh.Media_Call)->i32 {
+    p:=cast(^Program)host
+    d:=p.display
+    if d==nil || d.scene.loading || p.engine.errors.pending!=.None do return 0
+    if d.window!=nil do sdl.PumpEvents()
+    if d.scene.ready do return 0
+    // The enclosing VM call checks the engine's error latch on return.
+    _=loading_view(p,call.ui)
+    return 0
+}
+
+loading_view :: proc(p:^Program,ui:bool)->core.Kind {
+    d,h:=p.display,&p.modules
+    g:=&d.scene
+    ms.begin_loading(g,i32(p.real))
+    defer g.loading=false
+    if ui {
+        sh.invoke(&h.ui.image,5,p.shell.realtime) or_return
+    } else {
+        // CG_DrawActiveFrame draws the levelshot, progress text and icons
+        // while CG_Init has a loading string. Do not run the client loop.
+        sh.invoke(&h.cg.image,3,p.clock.time,0,i32(p.client.playback)) or_return
+    }
+    if len(g.scene.batches)==0 do return .None
+    d.updates+=1
+    if d.window!=nil {
+        drawn:=render.loading_frame(&d.gpu,g) or_return
+        if drawn do d.shown+=1
     }
     return .None
 }

@@ -102,7 +102,11 @@ The client may submit different movers and area visibility from the viewer.
 Each view produces Vulkan, OpenGL and absolute-difference PNGs outside
 the tree. MAE and RMSE are measured over 8-bit RGB channels without scaling
 or alignment. The within-eight percentage counts a pixel only when all
-three differences are at most eight. The reference runs with software
+three differences are at most eight. Each comparison requires two 960 × 600
+captures, at least 98.5% of pixels within eight and MAE at most 1.0.
+These limits allow some margin beyond the mirror scene (98.99%, 0.576).
+Inspect the saved difference image for localized errors even on a pass.
+Run `python3 reference/test_difference.py` to check the comparison itself. The reference runs with software
 OpenGL, hardware gamma disabled and multitexture disabled to expose
 individual passes.
 
@@ -221,7 +225,8 @@ the entity axes for lighting and the world coordinates for fog.
 The client supplies blob marks for shadow mode 1. Mode 2 extrudes lit
 silhouette edges 512 units into a stencil volume and darkens affected
 pixels. Depth-only devices skip stencil shadows. Mode 3 projects onto
-the plane supplied by the client. A portal or mirror renders one extra
+the plane supplied by the client using the registered `projectionShadow`
+material. A portal or mirror renders one extra
 view before the main view. Its exit plane clips the scene and mirrors
 reverse the cull modes. Flares are optional and test submitted
 depth-writing triangles on the CPU. They can differ from a depth-buffer
@@ -231,6 +236,14 @@ read through holes in alpha-tested textures.
 and returns a handle for stretched pictures. A matching videoMap uses
 that same slot. The 16 slots each accept up to 512 × 512 pixels and cache
 up to eight resolutions. The map-only viewer uses the poster frame.
+
+Use `VIEW_CASES=settings` with `views.sh` to compare graphics controls
+through the client settings path. A subset such as `VIEW_CASES="shadow3 gamma"`
+also captures the matching controls. Each setting must change both pictures.
+Among pixels changed in either picture, at most 3% may differ between
+renderers by more than 8 in any channel. The gamma check applies a power
+of 1/1.6 to each channel of the finished GL1 control, since GL1 with
+hardware gamma disabled brightens only textures.
 
 Set VIEW_CASES to `player items menu portal mirror` before running
 `views.sh` to submit the same fixed entities through both renderer

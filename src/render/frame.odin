@@ -42,6 +42,8 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 		else { vk.CmdDraw(cmd, 6, 1, 36, 0) }
 	}
 	vk.CmdEndRenderPass(cmd)
+	if t.gamma.pass!=0 do gamma_draw(r,cmd,a)
+	if r.capture && t.can_capture do capture_frame(t,cmd,a.color.handle)
 	if r.timing_pool != 0 {
 		vk.CmdWriteTimestamp(cmd, {.BOTTOM_OF_PIPE}, r.timing_pool, 1)
 	} else if r.window == nil {
@@ -121,6 +123,9 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 	f := &r.frames[r.next]
 	index := t.index
 	a := &t.attachments[index]
+	if r.capture && t.can_capture && t.readback.mapped==nil {
+		mapped_buffer(r,&t.readback,vk.DeviceSize(t.size.width)*vk.DeviceSize(t.size.height)*4,{.TRANSFER_DST}) or_return
+	}
 	begin(r, f) or_return
 	record(r, f.cmd, a, draws)
 	submit(r, f, a.finished, t.ready[r.next]) or_return
@@ -129,6 +134,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		info := vk.PresentInfoKHR{sType = .PRESENT_INFO_KHR, swapchainCount = 1, pSwapchains = &t.swapchain,
 			pImageIndices = &index, waitSemaphoreCount = 1, pWaitSemaphores = &a.finished}
 		result := vk.QueuePresentKHR(r.present_queue, &info)
+		if r.capture && t.can_capture do wait(r,f) or_return
 		if result == .SUBOPTIMAL_KHR || result == .ERROR_OUT_OF_DATE_KHR {
 			r.dirty = true
 			return result == .SUBOPTIMAL_KHR, .None

@@ -11,7 +11,7 @@ import net "../net"
 
 dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
-        {"bot_enable","1",c.LATCH},{"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath","",c.INIT},
+        {"bot_enable","1",c.LATCH},{"dedicated","1",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
         {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.INIT},
         {"net_port","27960",c.INIT},{"sv_mapChecksum","",c.ROM},
     }) {
@@ -192,4 +192,15 @@ step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
     if socket != nil do poll(s,socket) or_return
     if s.quit || s.game == nil do return .None
     return advance(s,msec)
+}
+
+frame_msec :: proc(s:^Server)->int {
+    fps:=number(s,"sv_fps")
+    if fps<1 do fps=10
+    return max(1,int(f32(1000/fps)*c_scale(s)))
+}
+
+wait_msec :: proc(s:^Server,spent:int)->int {
+    if s.game==nil do return 50
+    return clamp(frame_msec(s)-s.level.residual-spent,0,100)
 }

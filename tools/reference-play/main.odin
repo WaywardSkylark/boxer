@@ -6,12 +6,14 @@ import "core:mem"
 import "core:os"
 import "core:strings"
 import "../../src/play"
+import "../../src/files"
 import "../../src/core"
 import c "../../src/console"
 import sh "../../src/shell"
 
 stream:^os.File
 calls,images:int
+timing_line,write_warning:bool
 
 save :: proc(ptr:rawptr,n:int) {
     wrote,err:=os.write_ptr(stream,ptr,n)
@@ -45,7 +47,12 @@ run :: proc(p:^play.Program)->core.Kind {
     fixture:=strings.concatenate({dir,"/q3key"})
     defer delete(fixture)
     if f,e:=os.open(fixture,{.Write,.Create,.Excl}); e==nil { os.close(f) } else if e!=os.General_Error.Exist { return play.fail(p,"Missing key fixture") }
-    p.log=proc(msg:string){fmt.eprint(msg)}
+    p.log=proc(msg:string){
+        if strings.contains(msg," frames ") && strings.contains(msg," seconds ") &&
+           strings.contains(msg," fps ") && strings.has_suffix(msg," ms\n") { timing_line=true }
+        if strings.contains(msg,"Demo recording stopped") do write_warning=true
+        fmt.eprint(msg)
+    }
     if len(os.args)>4 && os.args[4]=="scene" do play.display(p,false) or_return
     p.upload=proc(p: ^play.Program,slot:int,name:string,w,h:int,data:[]byte)->(i32,core.Kind) {
         assert(slot>=0 && slot<16 && w*h>0 && len(data)==4*w*h)
@@ -57,6 +64,7 @@ run :: proc(p:^play.Program)->core.Kind {
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480},
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
+    if len(os.args)>5 && os.args[4]=="audio" do return audio_settings(p,media)
     if len(os.args)>5 && os.args[4]=="configs" do return configs(p,media)
     if len(os.args)>4 && os.args[4]=="campaign" { p.trace=nil; return campaign(p,media) }
     if len(os.args)>4 && os.args[4]=="bots" { p.trace=nil; return bots(p,media) }
@@ -66,7 +74,7 @@ run :: proc(p:^play.Program)->core.Kind {
         return remote(p,media,os.args[1],os.args[2],os.args[5])
     }
     args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_port","0","+set","net_ip","127.0.0.1",
-        "+set","g_log","","+set","com_introplayed","1","+map","q3dm1"}
+        "+set","activeAction","set first_snapshot yes\n","+set","g_log","","+set","com_introplayed","1","+map","q3dm1"}
     play.init(p,args,os.args[2],media) or_return
     con:=&p.shell.console
     for _ in 0..<80 {
@@ -80,15 +88,47 @@ run :: proc(p:^play.Program)->core.Kind {
         if i==120 do c.add(con,"map_restart 0\n")
         play.frame(p,16) or_return
         if p.client.state!=.Active do return play.fail(p,"Lost active client")
+        if i==0 && (play.get(p,"activeAction")!="" || play.get(p,"first_snapshot")!="yes") {
+            return play.fail(p,"First snapshot action did not run and clear")
+        }
     }
     if p.audio.count==0 || p.audio.cursor<=0 do return play.fail(p,"No sound submitted")
     p.trace=nil
-    c.add(con,"stoprecord\nset timedemo 1\ndemo loop\n")
+    path:=strings.concatenate({dir,"/demos/loop.dm_71"})
+    defer delete(path)
+    f,err:=os.open(path,{.Read})
+    if err!=nil do return play.fail(p,"Missing live recording")
+    size,stat_err:=os.file_size(f)
+    os.close(f)
+    if stat_err!=nil || size<=8 do return play.fail(p,"Demo was buffered until stoprecord")
+    play.stop_record(p)
+    play.record(p,"broken") or_return
+    // Force the same sticky writer failure as a disk error, then deliver packets.
+    large:=make([]byte,256*1024+1)
+    defer delete(large)
+    if p.demo_stream==nil || files.append_bytes(p.demo_stream,large) do return play.fail(p,"Writer failure setup")
+    for _ in 0..<30 {
+        play.frame(p,16) or_return
+        if p.client.recording==nil do break
+    }
+    if !write_warning || p.client.state!=.Active || p.demo_stream!=nil || p.client.recording!=nil {
+        return play.fail(p,"Demo failure did not stop only the recording")
+    }
+    c.add(con,"set cl_freezeDemo 1\ndemo loop\n")
+    for _ in 0..<10 {
+        play.frame(p,16) or_return
+        if p.clock.active do break
+    }
+    stamp:=p.clock.time
+    play.frame(p,80) or_return
+    if !p.clock.active || p.clock.time!=stamp do return play.fail(p,"Frozen demo advanced")
+    c.add(con,"set cl_freezeDemo 0\nset timedemo 1\n")
     for _ in 0..<500 {
         play.frame(p,16) or_return
         if !p.client.playback do break
     }
     fmt.eprintln("Packets",p.packets,"media calls",calls,"demo frames",p.played,p.client.demo_status)
+    if !timing_line do return play.fail(p,"Missing timedemo results")
     if p.client.demo_status!=.End || p.played<80 || calls==0 do return play.fail(p,"Playback incomplete")
     c.add(con,"snd_restart\ncinematic idlogo.RoQ\n")
     for _ in 0..<500 {

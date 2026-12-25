@@ -42,6 +42,7 @@ Console :: struct {
 	queue: [128*1024]byte,
 	used, wait: int,
 	host: rawptr,
+	changed: proc(host:rawptr,v:^Var),
 	read: proc(host: rawptr, name: string) -> (string, bool),
 	print: proc(host: rawptr, text: string),
 	forward: proc(host: rawptr, line: string, args: []string),
@@ -209,6 +210,7 @@ get :: proc(c: ^Console, name, value: string, bits: u32) -> (^Var, engine.Kind) 
 	v.next = c.first
 	if c.first != nil do c.first.prev = v
 	c.first = v
+	if c.changed!=nil do c.changed(c.host,v)
 	c.modified |= bits
 	return v,.None
 }
@@ -243,6 +245,7 @@ change :: proc(c: ^Console, v: ^Var, value: string, force: bool, spelling := "")
 	}
 	assign(v,value)
 	clear_latch(v)
+	if c.changed!=nil do c.changed(c.host,v)
 }
 
 Source :: enum { Console, Engine, Restricted }

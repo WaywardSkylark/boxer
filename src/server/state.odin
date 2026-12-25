@@ -2,6 +2,7 @@
 package server
 
 import "core:fmt"
+import "core:time"
 import "../core"
 import net "../net"
 import p "../protocol"
@@ -31,7 +32,7 @@ Client :: struct {
     assembly: [p.MAX_MESSAGE]byte,
     number: int,
     userinfo, name: string,
-    connected, last_packet, timeouts, next_snapshot, interval, rate, next_command: int,
+    connected, last_packet, timeouts, next_snapshot, last_size, interval, rate, next_command: int,
     pure, delayed, dropping: bool,
     ping, old_time: i32,
     last: p.Command,
@@ -56,6 +57,8 @@ Server :: struct {
     program: ^Game,
     bsp: Map,
     serial, clock: i32,
+    started:time.Tick,
+    milliseconds:proc()->i32,
     frame_number, last_reset: u64,
     engine: ^core.Engine,
     fs: ^files.System,
@@ -122,14 +125,17 @@ forward :: proc(host: rawptr,line: string,args: []string) {
     if handled == 0 && err == .None do c.say(&s.console,"Unknown command %s\n",args[0])
 }
 
+admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}
+
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
     s.engine,s.fs = e,fs
+    s.started=time.tick_now()
     s.clients = make([]Client,capacity)
     con := &s.console
     c.init(con,&e.errors)
     con.host,con.print,con.read,con.forward = s,output,read_script,forward
-    for name in ([]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}) do c.register(con,name,admin)
+    for name in admin_names do c.register(con,name,admin)
     buf: [32]byte
     defaults := [?]struct{name,initial:string, bits:u32}{
         {"sv_maxclients",fmt.bprint(buf[:],capacity),c.SERVERINFO|c.LATCH},
@@ -139,7 +145,8 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_serverid","0",c.SYSTEMINFO|c.ROM},{"sv_pure","1",c.SYSTEMINFO|c.LATCH},
         {"g_gametype","0",c.SERVERINFO|c.LATCH},{"sv_fps","20",0},{"sv_timeout","200",0},
         {"sv_zombietime","2",0},{"sv_reconnectlimit","3",0},{"sv_floodProtect","1",c.SERVERINFO},
-        {"sv_minPing","0",c.SERVERINFO},{"sv_maxPing","0",c.SERVERINFO},
+        {"sv_minRate","0",c.ARCHIVE|c.SERVERINFO},{"sv_maxRate","0",c.ARCHIVE|c.SERVERINFO},
+        {"sv_lanForceRate","1",c.ARCHIVE},{"sv_minPing","0",c.SERVERINFO},{"sv_maxPing","0",c.SERVERINFO},
         {"rconPassword","",0},{"timescale","1",0},{"sv_running","1",c.ROM},
         {"sv_paks","",c.ROM|c.SYSTEMINFO},{"sv_pakNames","",c.ROM|c.SYSTEMINFO},
         {"sv_referencedPaks","",c.ROM|c.SYSTEMINFO},{"sv_referencedPakNames","",c.ROM|c.SYSTEMINFO},

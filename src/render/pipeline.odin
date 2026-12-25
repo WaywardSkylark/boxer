@@ -11,13 +11,16 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	binding := vk.DescriptorSetLayoutBinding{descriptorType = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1, stageFlags = {.FRAGMENT}}
 	set := vk.DescriptorSetLayoutCreateInfo{sType = .DESCRIPTOR_SET_LAYOUT_CREATE_INFO, bindingCount = 1, pBindings = &binding}
 	check(r, vk.CreateDescriptorSetLayout(r.device, &set, nil, &r.set_layout), "CreateDescriptorSetLayout") or_return
-	push := vk.PushConstantRange{stageFlags = {.VERTEX}, size = 68}
+	push := [2]vk.PushConstantRange{{stageFlags={.VERTEX},size=68},{stageFlags={.FRAGMENT},offset=68,size=4}}
 	sets := [2]vk.DescriptorSetLayout{r.set_layout, r.set_layout}
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 2,
-		pSetLayouts = &sets[0], pushConstantRangeCount = 1, pPushConstantRanges = &push}
+		pSetLayouts = &sets[0], pushConstantRangeCount = 2, pPushConstantRanges = &push[0]}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
-	sampler := vk.SamplerCreateInfo{sType = .SAMPLER_CREATE_INFO, minFilter = .LINEAR, magFilter = .LINEAR,
-		mipmapMode = .NEAREST, maxLod = vk.LOD_CLAMP_NONE}
+	return create_samplers(r)
+}
+
+create_samplers :: proc(r:^Renderer) -> engine.Kind {
+	sampler:=sampler_info(r.textures,r.properties.limits.maxSamplerAnisotropy)
 	check(r, vk.CreateSampler(r.device, &sampler, nil, &r.sampler), "CreateSampler") or_return
 	sampler.addressModeU,sampler.addressModeV=.CLAMP_TO_EDGE,.CLAMP_TO_EDGE
 	return check(r,vk.CreateSampler(r.device,&sampler,nil,&r.edge),"Clamp sampler")
@@ -37,6 +40,7 @@ grow_pool :: proc(r: ^Renderer) -> engine.Kind {
 create_pass :: proc(r: ^Renderer) -> engine.Kind {
 	t := &r.target
 	final := r.window != nil ? vk.ImageLayout.PRESENT_SRC_KHR : vk.ImageLayout.TRANSFER_SRC_OPTIMAL
+	if t.gamma.pass!=0 do final=.SHADER_READ_ONLY_OPTIMAL
 	desc := [2]vk.AttachmentDescription{
 		{format = t.format, samples = {._1}, loadOp = .CLEAR, storeOp = .STORE,
 		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = final},
@@ -55,8 +59,12 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 		{srcSubpass = 0, dstSubpass = vk.SUBPASS_EXTERNAL, srcStageMask = {.COLOR_ATTACHMENT_OUTPUT},
 		 srcAccessMask = {.COLOR_ATTACHMENT_WRITE}, dstStageMask = {.TRANSFER}, dstAccessMask = {.TRANSFER_READ}},
 	}
+	if t.gamma.pass!=0 {
+		deps[1].dstStageMask={.FRAGMENT_SHADER}
+		deps[1].dstAccessMask={.SHADER_READ}
+	}
 	info := vk.RenderPassCreateInfo{sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 2, pAttachments = &desc[0],
-		subpassCount = 1, pSubpasses = &sub, dependencyCount = r.window == nil ? 2 : 1, pDependencies = &deps[0]}
+		subpassCount = 1, pSubpasses = &sub, dependencyCount = r.window == nil || t.gamma.pass!=0 ? 2 : 1, pDependencies = &deps[0]}
 	return check(r, vk.CreateRenderPass(r.device, &info, nil, &t.pass), "CreateRenderPass")
 }
 
@@ -114,7 +122,7 @@ blend_factor :: proc(n:u32,src:bool) -> vk.BlendFactor {
 	return .ONE
 }
 
-graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline) -> engine.Kind {
+graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline,post:=false) -> engine.Kind {
 	stages := [2]vk.PipelineShaderStageCreateInfo{
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.VERTEX}, module = vert, pName = "main"},
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
@@ -138,7 +146,10 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		{0, 0, .R32G32B32_SFLOAT, 0}, {1, 0, .R32G32_SFLOAT, 12},
 		{2, 0, .R8G8B8A8_UNORM, 20},
 	}
-	if r.level.scene != nil {
+	if post {
+		depth.depthTestEnable,depth.depthWriteEnable=false,false
+		attachment.blendEnable=false
+	} else if r.level.scene != nil {
 		vertex.vertexBindingDescriptionCount, vertex.pVertexBindingDescriptions = 1, &binding
 		vertex.vertexAttributeDescriptionCount, vertex.pVertexAttributeDescriptions = 3, &attrs[0]
 		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : .LESS_OR_EQUAL
@@ -175,7 +186,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 	info := vk.GraphicsPipelineCreateInfo{sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = &stages[0],
 		pVertexInputState = &vertex, pInputAssemblyState = &assembly, pViewportState = &viewport, pRasterizationState = &raster,
 		pMultisampleState = &multisample, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
-		layout = r.layout, renderPass = r.target.pass, basePipelineIndex = -1}
+		layout = r.layout, renderPass = post ? r.target.gamma.pass : r.target.pass, basePipelineIndex = -1}
 	return check(r, vk.CreateGraphicsPipelines(r.device, r.cache, 1, &info, nil, dst), "CreateGraphicsPipelines")
 }
 

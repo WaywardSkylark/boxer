@@ -2,6 +2,7 @@
 package shell
 
 import "core:strings"
+import "core:time"
 import c "../console"
 import "../core"
 import "../files"
@@ -19,6 +20,8 @@ Module :: struct {
 
 Modules :: struct {
     shell:^Shell,
+    started_at:time.Tick,
+    replay_clock:bool,
     fs:^files.System,
     runtime:vm.Runtime,
     ui,cg:Module,
@@ -41,6 +44,7 @@ Modules :: struct {
 }
 
 attach :: proc(h:^Modules,s:^Shell,e:^core.Engine,fs:^files.System,media:Media) {
+    h.started_at=time.tick_now()
     h.shell,h.fs,h.runtime.engine,h.media=s,fs,e,media
     s.modules=h
     s.module_key=proc(s:^Shell,key:int,down:bool) {

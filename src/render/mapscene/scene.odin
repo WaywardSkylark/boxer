@@ -21,6 +21,7 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
 Scene :: struct {
+	settings:Settings,
 	stitches:int,
 	dropped:u64,
 	grid: Light_Grid,
@@ -137,6 +138,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	s.grid=grid_for_world(w)
 	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
+	if !game_owned do s.settings=defaults
 	if !game_owned do sh.load(&s.library,files) or_return
 	_ = mode(s,{sh.DEPTH_WRITE,.Both,false})
 	read_fogs(s)
@@ -193,7 +195,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			v := p.origin-surf.axes[0]
 			p.radius = math.sqrt(world.dot(v,v))
 			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm)
-			subdivide(g,p)
+			subdivide(g,p,s.settings.subdivisions)
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
@@ -310,7 +312,7 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 	for id in s.order {
 		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
-	if s.has_sky {
+	if s.has_sky && !s.settings.fast_sky {
 		base:=i32(len(s.output))
 		first:=u32(len(s.indices))
 		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
@@ -320,7 +322,7 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false})
 		}
 	}
-	draw_clouds(s,c)
+	if !s.settings.fast_sky do draw_clouds(s,c)
 	for id in s.order {
 		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}

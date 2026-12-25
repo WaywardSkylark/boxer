@@ -54,6 +54,7 @@ group :: proc(s:^Scene,shader,lm,fog:int) -> int {
 	} else {
 		g.program=sh.implicit(name,lm)
 	}
+	if s.settings.vertex_light do vertex_lighting(&g.program,lm)
 	register(s,&g.program,&g,lm>=0)
 	if g.program.sort<=3 {
 		for &id,k in g.light_modes do id=mode(s,{sh.EQUAL|u32(0x23-k),g.program.cull,g.program.offset})

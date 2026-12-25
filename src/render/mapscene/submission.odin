@@ -14,6 +14,7 @@ Span :: struct {
 	camera:Camera,
 	x,y,width,height:i32,
 	clear_depth:bool,
+	flash:int, // zero means no colour clear, 1..256 encode grey 0..255
 }
 
 clear_scene :: proc(data:rawptr) -> engine.Kind {
@@ -39,6 +40,7 @@ add_entity :: proc(data:rawptr,e:^api.Entity) -> engine.Kind {
 }
 add_light :: proc(data:rawptr,origin:Vec,intensity:f32,color:Vec,additive:bool) -> engine.Kind {
 	g:=game(data)
+	if g.scene.settings.no_lights {return .None}
 	if len(g.lights)>=cap(g.lights) {overflow(&g.scene)} else if intensity>0 {append(&g.lights,Light{origin,intensity,color,additive})}
 	return .None
 }
@@ -108,7 +110,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	t:=s.time-m.offset
 	if input!=nil do t-=input.entity.shader_time
 	if p.clamp_time>0 do t=min(t,p.clamp_time)
-	for &d in p.deforms[:p.deform_count] do deform(s.scratch[:],&d,c,t)
+	for &d in p.deforms[:p.deform_count] do deform(s.scratch[:],&d,c,t,input)
 	for &stage,i in p.stages[:p.count] {
 		pass:=&m.group.passes[i]
 		image:=pass.pictures[animation(&stage,t)]
@@ -199,7 +201,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	base:=&l.models[0]
 	frame,_,_:=md3.frames(base,e)
 	dist:=world.dot(c.forward,e.origin)-world.dot(c.forward,c.eye)
-	level:=md3.lod(base.frames[frame].bounds,l.count,dist,math.sqrt(world.dot(c.planes[2]-c.forward,c.planes[2]-c.forward)),5,0)
+	level:=md3.lod(base.frames[frame].bounds,l.count,dist,math.sqrt(world.dot(c.planes[2]-c.forward,c.planes[2]-c.forward)),s.settings.lod_scale,s.settings.lod_bias)
 	model:=&l.models[level]
 	a,b,t:=md3.frames(model,e)
 	if !mesh_visible(c,e,&model.frames[a],&model.frames[b]) {return}
@@ -214,17 +216,42 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	if e.custom_skin>0 && int(e.custom_skin)<=len(g.skins) do custom=&g.skins[e.custom_skin-1].skin
 	for &surface in model.surfaces {
 		m:=material(g,md3.select_shader(&surface,e,custom))
-		first:=len(s.indices)
 		if m==nil {continue}
-		if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
-		non_zero_resize(&s.scratch,len(surface.uv))
-		for &v,j in s.scratch {
-			v=Vertex{uv=surface.uv[j],color=255}
-			v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
+		caster:=!no_world && fog<0 && m.group.program.sort==3
+		projection:^Material
+		if caster && g.shadows==3 && e.renderfx&api.RF_SHADOW_PLANE!=0 {
+			projection=material(g,g.projection)
 		}
-		non_zero_resize(&s.indices,first+len(surface.indices))
-		for index,j in surface.indices do s.indices[first+j]=u32(index)
-		if !hidden do submit(g,&obj,m,&inputs,first,true,fog)
-		if !no_world && fog<0 && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
+		// Deforms can change both vertices and indices. Start each draw from
+		// the original mesh, including shadows of hidden first-person models.
+		for pass,i in ([2]^Material{m,projection}) {
+			if pass==nil || (i==0 && hidden) {continue}
+			first:=len(s.indices)
+			if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
+			non_zero_resize(&s.scratch,len(surface.uv))
+			for &v,j in s.scratch {
+				v=Vertex{uv=surface.uv[j],color=255}
+				v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
+			}
+			non_zero_resize(&s.indices,first+len(surface.indices))
+			for index,j in surface.indices do s.indices[first+j]=u32(index)
+			submit(g,&obj,pass,&inputs,first,true,fog)
+			if caster && g.shadows==2 && i==0 do stencil_shadow(g,&inputs,first)
+		}
 	}
+}
+
+// Only stretch pictures are accepted during an update from registration.
+LOADING_VERTICES :: 16384
+LOADING_INDICES :: 24576
+
+begin_loading :: proc(g:^Game,time_ms:i32) {
+	g.loading=true
+	s:=&g.scene
+	reserve(&s.spans,1)
+	reserve(&s.output,LOADING_VERTICES)
+	reserve(&s.indices,LOADING_INDICES)
+	reserve(&s.scratch,128)
+	reserve(&s.batches,4096)
+	begin_frame(g,time_ms)
 }

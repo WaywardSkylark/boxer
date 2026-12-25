@@ -37,6 +37,7 @@ mode_list :: proc(con:^c.Console,_:[]string)->core.Kind {
 }
 
 mode_settings :: proc(con:^c.Console)->core.Kind {
+    graphics_settings(con) or_return
     for pair in ([][2]string{{"r_mode","-2"},{"r_customwidth","1600"},{"r_customheight","1024"},{"r_customPixelAspect","1"}}) {
         c.get(con,pair[0],pair[1],c.ARCHIVE|c.LATCH) or_return
     }

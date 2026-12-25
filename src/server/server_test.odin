@@ -2,6 +2,7 @@
 package server
 
 import "core:testing"
+import "core:strings"
 import "core:fmt"
 import "../core"
 import net "../net"
@@ -221,4 +222,94 @@ bot_clock :: proc(t: ^testing.T) {
     testing.expect(t,advance(s,40)==.None && stamp==1056)
     testing.expect(t,advance(s,8)==.None && stamp==1064)
     testing.expect(t,bot_frame(s)==.None && stamp==1050)
+}
+
+@(test)
+protected_roots :: proc(t:^testing.T) {
+    e: core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    dedicated(s)
+    for key in ([]string{"fs_basepath","fs_homepath"}) {
+        c.set(&s.console,key,"startup",.Engine)
+        _,err:=c.set(&s.console,key,"guest",.Restricted)
+        testing.expect(t,err==.Drop && value(s,key)=="startup")
+        e.errors={}
+    }
+}
+
+@(test)
+public_players :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,3)
+    defer destroy(s)
+    cap:Capture
+    s.send,s.host=capture,&cap
+    c.set(&s.console,"sv_privateClients","1",.Engine)
+    for &cl,i in s.clients {
+        cl.state=.Active
+        cl.history=make([]Snapshot,32)
+        cl.bot=i!=0
+    }
+    buf:[256]byte
+    for n in 0..<2 {
+        query(s,{},net.packet(buf[:],"getinfo test"))
+        wire:=string(cap.data[:cap.n])
+        info:=wire[strings.index_byte(wire,10)+1:]
+        testing.expect(t,field(info,"clients")=="2" && c.integer(field(info,"g_humanplayers"))==i32(n))
+        s.clients[2].bot=false
+    }
+}
+
+@(test)
+delivery_limits :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    cl:=&s.clients[0]
+    cl.state=.Active
+    cl.history=make([]Snapshot,32)
+    cl.rate,cl.interval=1000,50
+    cl.sequence=1
+    cl.channel.outgoing=1
+    cl.reliable[1]=strings.repeat("x",800)
+    for host,i in ([]string{"localhost","192.168.1.8","192.168.1.8","203.0.113.1","203.0.113.1"}) {
+        cl.address,_=net.parse(host)
+        if i==2 do c.set(&s.console,"sv_lanForceRate","0",.Engine)
+        if i==3 do c.set(&s.console,"sv_minRate","90000",.Engine)
+        if i==4 {
+            c.set(&s.console,"sv_minRate","0",.Engine)
+            c.set(&s.console,"sv_maxRate","1000",.Engine)
+            cl.rate=90000
+        }
+        testing.expect(t,send_snapshot(s,cl)==.None)
+        testing.expect(t,(cl.next_snapshot>50)==(i==2 || i==4))
+    }
+    client_command(s,cl,"userinfo \"\\snaps\\100\"")
+    testing.expect(t,cl.interval==50)
+}
+
+@(test)
+tick_deadline :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    s.game=s
+    defer s.game=nil
+    s.level.residual=47
+    testing.expect(t,wait_msec(s,1)==2 && wait_msec(s,4)==0)
+    c.set(&s.console,"sv_fps","40",.Engine)
+    s.level.residual=0
+    testing.expect(t,wait_msec(s,0)==25)
+    c.add(&s.console,"wait 20\nstatus\n")
+    c.execute(&s.console)
+    testing.expect(t,wait_msec(s,0)==25)
 }

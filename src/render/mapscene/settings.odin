@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena tr_shader.c. Copyright (C) 1999-2005 Id Software, Inc.
+package mapscene
+
+import engine "../../core"
+import sh "../script"
+
+Settings :: struct {
+	subdivisions, lod_scale:f32,
+	lod_bias:int,
+	fast_sky, no_lights, vertex_light, no_world:bool,
+}
+
+// The viewer can construct a Scene directly, without a client console.
+defaults :: Settings{subdivisions=4,lod_scale=5}
+
+effects :: proc(g:^Game,shadows:int,flares:bool) -> engine.Kind {
+	if g.shadows!=shadows {
+		g.shadows=shadows
+		if g.ready do shadow_modes(g) or_return
+	}
+	if g.flares!=flares {
+		g.flares=flares
+		if g.ready && flares && g.fade==nil do prepare_flares(g) or_return
+	}
+	if g.portals do update_mirrors(g)
+	if len(g.scene.modes)>len(g.reverse) {return bad(g,"Level mode limit")}
+	return .None
+}
+
+// GL1 VertexLightingCollapse chooses the least modified diffuse texture.
+vertex_lighting :: proc(p:^sh.Shader,lm:int) {
+	if p.count<2 {return}
+	a,b:=&p.stages[0],&p.stages[1]
+	if p.sort==3 {
+		best,score:=0,-1000
+		for &v,i in p.stages[:p.count] {
+			rank:=0
+			if v.lightmap do rank-=100
+			if v.tc!=.Texture do rank-=5
+			if v.mod_count!=0 do rank-=5
+			if v.rgb!=.Identity && v.rgb!=.Identity_Lighting do rank-=3
+			if rank>score {score,best=rank,i}
+		}
+		state:=(a.state &~ 255)|sh.DEPTH_WRITE
+		a^=p.stages[best]
+		a.state=state
+		a.rgb=lm== -1 ? .Diffuse : .Exact
+		a.alpha=.Skip
+	} else {
+		if a.lightmap do a^=b^
+		if a.rgb==.Inverse_Entity || b.rgb==.Inverse_Entity ||
+		   (a.rgb==.Wave && b.rgb==.Wave && ((a.rgb_wave.fn==.Saw && b.rgb_wave.fn==.Inverse) ||
+		                                     (a.rgb_wave.fn==.Inverse && b.rgb_wave.fn==.Saw))) {
+			a.rgb=.Identity_Lighting
+		}
+	}
+	p.count=1
+}

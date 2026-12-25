@@ -234,3 +234,36 @@ whole_file_lifetime :: proc(t: ^testing.T) {
 	testing.expect(t, free_file(&s, &b) == .None && s.borrows == 0)
 	for bank in e.hunk.ends do testing.expect(t, bank.temp == bank.permanent)
 }
+
+@(test)
+bounded_append :: proc(t:^testing.T) {
+    root,err:=os.make_directory_temp("","append-*",context.allocator)
+    if err!=nil { testing.expect(t,false); return }
+    defer delete(root)
+    defer os.remove_all(root)
+    e:engine.Errors
+    fs:System
+    init(&fs,&e,root)
+    defer destroy(&fs)
+    for bad in ([]string{"../outside","baseq3/data.pk3","baseq3/test.so"}) {
+        testing.expect(t,open_append(&fs,bad)==nil)
+    }
+    name:="baseq3/nested/out.log"
+    path:=strings.concatenate({root,"/",name})
+    defer delete(path)
+    for i in 0..<3 {
+        a:=open_append(&fs,name,i==2)
+        testing.expect(t,a!=nil)
+        if a==nil do return
+        for _ in 0..<100 do testing.expect(t,append_bytes(a,transmute([]byte)string("ab")))
+        testing.expect(t,append_bytes(a,transmute([]byte)string("!"),true))
+        testing.expect(t,close_append(a))
+        data,read_err:=os.read_entire_file(path,context.allocator)
+        defer delete(data)
+        testing.expect(t,read_err==nil && len(data)==(i==1 ? 402 : 201) && data[200]=='!')
+    }
+    a:=open_append(&fs,name)
+    big:=make([]byte,256*1024+1)
+    defer delete(big)
+    testing.expect(t,!append_bytes(a,big) && !close_append(a) && e.pending==.None)
+}

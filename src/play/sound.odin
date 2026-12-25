@@ -2,6 +2,8 @@
 package play
 
 import "core:strings"
+import c "../console"
+import "../core"
 import sh "../shell"
 import s "../sound"
 import "../sound/output"
@@ -47,7 +49,16 @@ open_audio :: proc(a:^Audio,device:bool) {
     close_audio(a)
     s.init(&a.mixer)
     a.cursor=0
-    a.focused=true
+    set_device(a,device)
+}
+
+// The mixer can accept registrations from config commands before SDL opens.
+set_device :: proc(a:^Audio,device:bool) {
+    if device==a.enabled do return
+    if !device {
+        output.close(&a.device)
+        sdl.QuitSubSystem(sdl.INIT_AUDIO)
+    }
     a.enabled=device && sdl.InitSubSystem(sdl.INIT_AUDIO)
     if a.enabled do output.open(&a.device,a.mixer.rate)
 }
@@ -127,11 +138,51 @@ sound_call :: proc(host:rawptr,b:^sh.Media_Call)->i32 {
     return 0
 }
 
+mute_audio :: proc(p:^Program,minimized:bool)->bool {
+    return (minimized && number(p,"s_muteWhenMinimized")!=0) ||
+           (!p.audio.focused && number(p,"s_muteWhenUnfocused")!=0)
+}
+
 pump :: proc(p:^Program) {
     a:=&p.audio
     if !a.enabled do return
+    // Leave the mixer and track cursors in place until play resumes.
+    if number(p,"sv_paused")!=0 {
+        if a.device.stream!=nil && a.device.started {
+            sdl.ClearAudioStream(a.device.stream)
+            a.device.started=false
+        }
+        return
+    }
     a.mixer.master=clamp(sh.value(&p.shell,"s_volume"),0,1)
     a.mixer.music=clamp(sh.value(&p.shell,"s_musicvolume"),0,1)
     a.mixer.doppler=number(p,"s_doppler")!=0
-    output.pump(&a.device,&a.mixer,&a.cursor,a.focused,&a.track)
+    d:=p.display
+    minimized:=d!=nil && d.window!=nil && .MINIMIZED in sdl.GetWindowFlags(d.window)
+    muted:=mute_audio(p,minimized)
+    if muted!=(number(p,"s_muted")!=0) do c.set(&p.shell.console,"s_muted",muted ? "1" : "0",.Engine)
+    output.pump(&a.device,&a.mixer,&a.cursor,!muted,&a.track)
+}
+
+sound_command :: proc(con:^c.Console,args:[]string)->core.Kind {
+    a:=&owner(con.host).audio
+    switch {
+    case c.same(args[0],"s_stop"):
+        stop_music(a)
+        s.stop_all(&a.mixer)
+        if a.device.stream!=nil do sdl.ClearAudioStream(a.device.stream)
+        a.device.started=false
+    case c.same(args[0],"s_info"):
+        c.say(con,"Sound output: %s, stereo, %d Hz, %d effects\n",
+            a.device.stream==nil ? "closed" : "open",a.mixer.rate,a.count)
+    case c.same(args[0],"s_list"):
+        total:=0
+        for i in 1..=a.count {
+            size:=len(a.effects[i].pcm)*size_of(i16)
+            total+=size
+            c.say(con,"%8d %s\n",size,a.names[i])
+        }
+        c.say(con,"%d bytes of sound effects\n",total)
+    }
+    return .None
 }

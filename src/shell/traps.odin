@@ -3,6 +3,7 @@
 package shell
 
 import "core:math"
+import "core:time"
 import c "../console"
 import "../client"
 import "../core"
@@ -52,7 +53,9 @@ dispatch :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
         msg:=string_at(m,x) or_return
         if op==1 do return 0,fault(h,msg)
         c.say(con,"%s",msg)
-    case 2: return s.realtime,.None
+    case 2:
+        if h.replay_clock do return s.realtime,.None
+        return i32(time.tick_since(h.started_at)/time.Millisecond),.None
     case 3:
         dst:=ptr(m,x,c.VM_Var,true) or_return
         name:=string_at(m,y) or_return

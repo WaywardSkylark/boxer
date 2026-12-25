@@ -8,6 +8,7 @@ import "../files"
 
 Handle :: struct {
     path: string,
+    stream:^files.Append_Stream,
     data: [dynamic]byte,
     pos: int,
     mode: i32,
@@ -15,6 +16,7 @@ Handle :: struct {
 }
 
 close_file :: proc(h: ^Handle) {
+    if h.stream!=nil do files.close_append(h.stream)
     delete(h.path)
     delete(h.data)
     h^ = {}
@@ -52,6 +54,13 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
             if !files.safe_path(game) || len(game)+1+len(name) >= 256 do return -1,.None
             h.path = strings.concatenate({game,"/",name})
         }
+        if z>=2 {
+            h.stream=files.open_append(fs,h.path)
+            if h.stream==nil { close_file(h); return -1,.None }
+            h.used,h.mode=true,z
+            dst^=i32(index)
+            return 0,.None
+        }
         if z != 1 {
             f,ok := files.open(fs,name)
             if ok {
@@ -85,6 +94,12 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         if h.mode != 0 do return 0,core.raise_error(errors,.Drop,"file not open for reading")
         h.pos += copy(buffer,h.data[h.pos:])
     case 12:
+        // A failed log is nonfatal. Keep its handle until the game closes
+        // it so later writes cannot refer to a different file.
+        if h.stream!=nil {
+            if !files.append_bytes(h.stream,buffer,h.mode==3) do return -1,.None
+            return 0,.None
+        }
         src := buffer
         if h.mode == 0 || len(src) > (64<<20)-h.pos do return 0,core.raise_error(errors,.Drop,"invalid file write")
         if h.pos+len(src) > len(h.data) do resize(&h.data,h.pos+len(src))
@@ -92,6 +107,7 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         return 0,files.write_home(fs,h.path,h.data[:])
     case 13: close_file(h)
     case 45:
+        if h.stream!=nil do return -1,.None
         pos := int(y)
         switch z {
         case 0: pos += h.pos

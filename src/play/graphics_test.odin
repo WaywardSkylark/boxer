@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import "core:os"
+import "core:testing"
+import c "../console"
+import "../files"
+import "../render"
+import "../render/api"
+import ms "../render/mapscene"
+import "../render/md3"
+import sh "../render/script"
+import "../world"
+
+@(test)
+graphics_controls :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    files.init(&p.fs,&p.engine.errors,"")
+    defer files.destroy(&p.fs)
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    d:=p.display
+    g:=&d.scene
+    s:=&g.scene
+    restart:=proc(p:^Program) {
+        g:=&p.display.scene
+        assert(mode_settings(&p.shell.console)==.None)
+        assert(ms.begin_level(g,&p.modules.media.config)==.None)
+        level_settings(p)
+        assert(live_settings(p)==.None)
+        assert(ms.end_level(g)==.None)
+    }
+    restart(p)
+    testing.expect(t,p.modules.media.config.device_supports_gamma==1 && d.gpu.gamma==1)
+    testing.expect(t,s.settings==ms.defaults && g.shadows==1 && !g.flares)
+    testing.expect(t,render.sampler_info(d.textures,8).mipmapMode==.LINEAR)
+
+    data:[8*8*4]byte
+    mip:=proc(d:^Display,data:[]byte)->int {
+        return render.picture_base({8,8,data},true,d.textures.picmip).width
+    }
+    curve:=proc(s:^ms.Scene)->int {
+        grid:=new(ms.Grid)
+        defer free(grid)
+        for i in 0..<3 {
+            for j in 0..<3 do grid[i][j].pos={f32(j*64),f32(i*64),j==1 ? 64 : 0}
+        }
+        patch:=ms.Patch{width=3,height=3}
+        ms.subdivide(grid,&patch,s.settings.subdivisions)
+        return patch.width
+    }
+    fine:=curve(s)
+    for v in ([][2]string{{"r_picmip","2"},{"r_subdivisions","20"},{"r_vertexLight","1"},
+                          {"r_ext_texture_filter_anisotropic","1"},{"r_ext_max_anisotropy","8"}}) {
+        c.set(con,v[0],v[1])
+    }
+    testing.expect(t,mip(d,data[:])==4 && !s.settings.vertex_light)
+    w:=world.World{nodes=[]world.Node{{children={-1,-1}}},planes=[]world.Plane{{}},leaves=[]world.Leaf{{cluster= -1}}}
+    s.w=&w
+    s.has_sky=true
+    resize(&s.vertices,24)
+    camera:ms.Camera
+    ms.draw_world(s,&camera)
+    testing.expect(t,len(s.batches)==6)
+    ms.add_light(g,{},100,1,false)
+    testing.expect(t,len(g.lights)==1)
+    for v in ([][2]string{{"r_fastsky","1"},{"r_dynamiclight","0"},{"cg_shadows","2"},{"r_flares","1"},
+                          {"r_lodbias","1"},{"r_gamma","2"},{"r_textureMode","GL_LINEAR_MIPMAP_NEAREST"}}) {
+        c.set(con,v[0],v[1])
+    }
+    testing.expect(t,begin_frame(p)==.None)
+    ms.draw_world(s,&camera)
+    ms.add_light(g,{},100,1,false)
+    testing.expect(t,len(s.batches)==0 && len(g.lights)==0)
+    testing.expect(t,s.modes[g.shadow_mode[0]].state==ms.STENCIL_ADD && len(g.fade)==32)
+    testing.expect(t,d.gpu.gamma==2 && render.sampler_info(d.textures,8).mipmapMode==.NEAREST)
+    testing.expect(t,md3.lod({{-1,-1,-1},{1,1,1}},3,10,1,s.settings.lod_scale,s.settings.lod_bias)==1)
+    c.set(con,"cg_shadows","3")
+    c.set(con,"r_flares","0")
+    testing.expect(t,begin_frame(p)==.None && g.projection==0 && g.shadow_mode[0]== -1 && !g.flares)
+    restart(p)
+    testing.expect(t,mip(d,data[:])==2 && curve(s)<fine)
+    testing.expect(t,g.projection==0 && g.shadow_mode[0]== -1 && s.settings.vertex_light)
+    sampler:=render.sampler_info(d.textures,4)
+    testing.expect(t,bool(sampler.anisotropyEnable) && sampler.maxAnisotropy==4)
+    prog:=sh.implicit("wall",0)
+    ms.vertex_lighting(&prog,0)
+    testing.expect(t,prog.count==1 && prog.stages[0].rgb==.Exact && prog.stages[0].images[0]=="wall")
+    for time in ([]i32{0,511}) {
+        ms.begin_frame(g,time)
+        r:=api.Refdef{width=640,height=480,fov_x=90,fov_y=75,flags=api.RDF_HYPERSPACE|api.RDF_NOWORLDMODEL,time=time}
+        testing.expect(t,ms.render_scene(g,&r)==.None && len(s.spans)==1 && s.spans[0].flash==1+int(time&255))
+    }
+}
+
+@(test)
+numbered_shots :: proc(t:^testing.T) {
+    path,err:=os.make_directory_temp("","shots-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(path)
+    defer os.remove_all(path)
+    p:=new(Program)
+    defer free(p)
+    c.init(&p.shell.console,&p.engine.errors)
+    defer c.destroy(&p.shell.console)
+    files.init(&p.fs,&p.engine.errors,path)
+    defer files.destroy(&p.fs)
+    buf:[512]byte
+    shot:Screenshot
+    name:=shot_path(p,&shot,buf[:])
+    testing.expect(t,name=="baseq3/screenshots/shot0000.tga")
+    testing.expect(t,files.try_write_home(&p.fs,name,[]byte{1}))
+    testing.expect(t,shot_path(p,&shot,buf[:])=="baseq3/screenshots/shot0001.tga")
+    shot.jpg=true
+    testing.expect(t,shot_path(p,&shot,buf[:])=="baseq3/screenshots/shot0000.jpg")
+}

@@ -2,6 +2,7 @@
 package server
 
 import "core:strings"
+import "core:time"
 import "core:mem"
 import "core:c/libc"
 import "core:math"
@@ -57,7 +58,9 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
         text := guest_string(m,x) or_return
         if op == 1 do return 0,bad(s,text)
         output(s,text)
-    case 2: return i32(s.now),.None
+    case 2:
+        if s.milliseconds!=nil do return s.milliseconds(),.None
+        return i32(time.tick_since(s.started)/time.Millisecond),.None
     case 3:
         dst := pointer(m,x,c.VM_Var,true) or_return
         name := guest_string(m,y) or_return
@@ -110,7 +113,7 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
         if op == 20 do return 0,put_text(m,y,z,cl.userinfo)
         if op == 21 {
             text := guest_string(m,y) or_return
-            if !userinfo(cl,text,false) do return 0,bad(s,"bad game userinfo")
+            if !userinfo(s,cl,text,false) do return 0,bad(s,"bad game userinfo")
         } else {
             cmd := pointer(m,y,p.Command) or_return
             cmd^ = cl.last

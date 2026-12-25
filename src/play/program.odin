@@ -34,15 +34,16 @@ Program :: struct {
     real,wall,last_send:int,
     sent:[32]struct{time,command:i32},
     quit,ready,initialized,restarting,need_cd:bool,
+    safe_start:bool,
     mounted:string,
     script,address:string,
     key:[16]byte,
     demo:[dynamic]byte,
     remaining:[]byte,
     recorder:cl.Recorder,
-    recorded:[dynamic]byte,
-    recording:string,
+    demo_stream:^files.Append_Stream,
     frames,played,packets:int,
+    benchmark:Demo_Timing,
     events,draw:proc(^Program)->core.Kind,
     trace:proc(^Program,[]byte),
     log:proc(string),
@@ -116,7 +117,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     pad_settings(con) or_return
     c.register(con,"in_restart",restart_input)
     for v in ([]struct{name,val:string,bits:u32}{
-        {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath",home,c.INIT},
+        {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath",home,c.INIT|c.PROTECTED},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
         {"com_introplayed","0",c.ARCHIVE},{"bot_enable","1",c.LATCH},
         {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
@@ -128,6 +129,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"r_fullscreen","1",c.ARCHIVE},{"in_nograb","0",c.ARCHIVE},
         {"r_swapInterval","0",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
         {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
+        {"s_muteWhenMinimized","0",c.ARCHIVE},{"s_muteWhenUnfocused","0",c.ARCHIVE},
+        {"s_muted","0",c.ROM},
         {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
         {"cl_guidServerUniq","1",c.ARCHIVE},{"cl_guid","",c.USERINFO|c.ROM},
         {"cl_motd","1",0},{"cl_motdString","",c.ROM},{"activeAction","",c.TEMP},
@@ -162,7 +165,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     p.client.host,p.client.send,p.client.fs=p,send_client,&p.fs
     actual:=media
     if actual.sound==nil {
-        open_audio(&p.audio,number(p,"s_initsound")!=0)
+        p.audio.focused=true
+        open_audio(&p.audio,false)
         actual.sound=sound_call
     }
     actual.host,actual.cinematic=p,movie_call
@@ -175,12 +179,14 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     for name in ([]string{"map","devmap","spmap","spdevmap","map_restart","killserver","connect","disconnect",
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
     c.register(con,"writeconfig",write_command)
+    c.register(con,"condump",dump_console)
+    for name in ([]string{"s_list","s_info","s_stop"}) do c.register(con,name,sound_command)
     c.register(con,"game_restart",command)
-    safe:=false
-    for arg in args do safe=safe || safe_arg(arg)
-    execute_configs(p,safe) or_return
+    for arg in args do p.safe_start=p.safe_start || safe_arg(arg)
+    execute_configs(p,p.safe_start) or_return
     queued:=con.used
     settings(con,args,true) or_return
+    if media.sound==nil do set_device(&p.audio,number(p,"s_initsound")!=0)
     proto:=get(p,"com_legacyprotocol")
     if c.integer(proto)<=0 do proto=get(p,"com_protocol")
     c.set(con,"protocol",proto,.Engine) or_return
@@ -199,10 +205,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         }
     }
     // Let the first frame run startup commands before activating the menu.
-    dirty:=con.modified&c.ARCHIVE
     startup_ui(p,false) or_return
-    // UI registration alone must not overwrite the config skipped in safe mode.
-    if safe && dirty==0 do con.modified &~= c.ARCHIVE
     p.initialized=true
     return .None
 }
@@ -231,7 +234,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 }
 
 leave :: proc(p:^Program)->core.Kind {
-    record_err:=stop_record(p)
+    stop_record(p)
     cl.disconnect(&p.client,"")
     if p.initialized do update_guid(p)
     unload(p)
@@ -243,7 +246,6 @@ leave :: proc(p:^Program)->core.Kind {
     p.client.playback=false
     p.modules.connect_count=0
     p.clock={}
-    if record_err!=.None do return record_err
     if server_err!=.None do return server_err
     c.set(&p.shell.console,"sv_running","0",.Engine) or_return
     return p.engine.errors.pending

@@ -18,6 +18,23 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
     broken = Path(root, "baseq3", "maps", "broken.bsp")
     broken.parent.mkdir(parents=True)
     broken.write_bytes(b"bad")
+    # Each file can change the same value. Startup settings win last.
+    with tempfile.TemporaryDirectory() as profile:
+        home = Path(profile, "baseq3")
+        home.mkdir()
+        for directory, name, marker in ((broken.parent.parent, "default", "defaults"),
+                                        (home, "q3config", "saved"), (home, "autoexec", "auto")):
+            (directory / (name + ".cfg")).write_text(f"echo marker-{marker}\nset limit {marker}\n")
+        for mode in ([], ["+safe"], ["+cvar_restart"]):
+            with start("+set", "fs_homepath", profile, "+set", "limit", "override",
+                       *mode, "+limit", "+quit") as p:
+                out = p.communicate(timeout=15)[0]
+                expected = [b"marker-defaults", b"marker-auto"]
+                if not mode:
+                    expected.insert(1, b"marker-saved")
+                assert [line.strip() for line in out.splitlines() if line.startswith(b"marker-")] == expected, out
+                assert p.returncode == 0 and b"override" in out, out
+    (broken.parent.parent / "default.cfg").unlink()
     with start("+map", "broken") as p:
         try:
             assert b"127.0.0.1" in p.stdout.readline()
@@ -61,6 +78,15 @@ print("program\tterminal\tok")
 if len(sys.argv) == 2:
     import socket
 
+    def server_endpoint(p):
+        # Config scripts can print before the socket opens.
+        for line in p.stdout:
+            if line.startswith(b"Listening on "):
+                assert line.startswith(b"Listening on 127.0.0.1:"), line
+                return ("127.0.0.1", int(line.rsplit(b":", 1)[1]))
+            assert b"Server dropped" not in line, line
+        raise AssertionError("server exited before listening")
+
     cmd = ["build/iodinquake3", "+set", "dedicated", "1", "+set", "fs_basepath", sys.argv[1],
            "+set", "g_log", "", "+set", "net_ip", "127.0.0.1",
            "+set", "net_port", "0", "+map", "q3dm17"]
@@ -68,9 +94,7 @@ if len(sys.argv) == 2:
         try:
             client.bind(("127.0.0.1", 0))
             client.settimeout(15)
-            listening = p.stdout.readline()
-            assert b"127.0.0.1:" in listening, listening
-            endpoint = ("127.0.0.1", int(listening.rsplit(b":", 1)[1]))
+            endpoint = server_endpoint(p)
             p.stdin.write(b"stat")
             p.stdin.flush()
             for name in [b"getinfo", b"getstatus"]:
@@ -94,7 +118,7 @@ if len(sys.argv) == 2:
             try:
                 client.bind(("127.0.0.1", 0))
                 client.settimeout(15)
-                endpoint = ("127.0.0.1", int(p.stdout.readline().rsplit(b":", 1)[1]))
+                endpoint = server_endpoint(p)
                 # The final unterminated command only executes once EOF is seen.
                 p.stdin.write(b"echo input-ended")
                 p.stdin.close()

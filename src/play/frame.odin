@@ -3,7 +3,6 @@
 package play
 
 import "core:fmt"
-import "core:strings"
 import cl "../client"
 import c "../console"
 import "../core"
@@ -41,19 +40,28 @@ set_time :: proc(p:^Program)->core.Kind {
     snap:=x.latest
     if x.state!=.Active || snap==nil do return .None
     if !t.active {
+        if action:=get(p,"activeAction"); action!="" {
+            c.add(&p.shell.console,action)
+            c.set(&p.shell.console,"activeAction","",.Engine) or_return
+        }
         t.active=true
         t.delta,t.time,t.base,t.seq=snap.time-now,snap.time,snap.time,snap.seq
     } else if snap.time<t.last do return fail(p,"Server time went backwards")
     t.last=snap.time
-    t.time=max(t.time,now+t.delta-i32(clamp(number(p,"cl_timeNudge"),-30,30)))
-    if now+t.delta>=snap.time-5 do t.extra=true
+    if !x.playback || number(p,"cl_freezeDemo")==0 {
+        t.time=max(t.time,now+t.delta-i32(clamp(number(p,"cl_timeNudge"),-30,30)))
+        if now+t.delta>=snap.time-5 do t.extra=true
+    }
     if t.seq!=snap.seq && !x.playback {
         adjust(t,snap.time,now,sh.value(&p.shell,"timescale"))
         t.seq=snap.seq
     }
     if x.playback {
         p.played+=1
-        if number(p,"timedemo")!=0 do t.time=t.base+i32(p.played)*50
+        if number(p,"timedemo")!=0 {
+            sample_demo(&p.benchmark)
+            t.time=t.base+i32(p.benchmark.frames)*50
+        }
         for x.playback && x.latest!=nil && t.time>=x.latest.time do demo_message(p) or_return
     }
     return .None
@@ -82,19 +90,7 @@ transmit :: proc(p:^Program)->core.Kind {
     return .None
 }
 
-local_address :: proc(peer:net.Address)->bool {
-    if peer.address==nil do return true
-    buf:[96]byte
-    text:=net.format(peer,buf[:])
-    for prefix in ([]string{"127.","10.","192.168.","[::1]"}) {
-        if strings.has_prefix(text,prefix) do return true
-    }
-    if strings.has_prefix(text,"172.") {
-        n:=c.integer(text[4:])
-        return n>=16 && n<=31
-    }
-    return false
-}
+local_address :: net.local_address
 
 send_commands :: proc(p:^Program,ms:int)->core.Kind {
     x,s:=&p.client,&p.shell
@@ -176,6 +172,24 @@ events :: proc(p:^Program)->core.Kind {
     return c.execute(&p.shell.console)
 }
 
+// The UI requests pause. Only a local player alone with bots can grant it.
+pause_local :: proc(p:^Program)->(bool,core.Kind) {
+    paused:=p.server.game!=nil && p.client.state==.Active && p.client.peer.address==nil &&
+            number(p,"cl_paused")!=0
+    if paused {
+        humans:=0
+        for &cl in p.server.clients {
+            if cl.state>=.Connected && !cl.bot do humans+=1
+        }
+        paused=humans==1
+    }
+    if paused!=(number(p,"sv_paused")!=0) {
+        _,err:=c.set(&p.shell.console,"sv_paused",paused ? "1" : "0",.Engine)
+        return paused,err
+    }
+    return paused,.None
+}
+
 update :: proc(p:^Program,elapsed:int)->core.Kind {
     s,x:=&p.shell,&p.client
     save_config(p) or_return
@@ -187,7 +201,8 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     scale:=sh.value(s,"timescale")
     ms:=clamp(scale==0 ? elapsed : int(f32(elapsed)*scale),1,p.server.game!=nil ? 200 : 5000)
     when FRAME_RECORD>0 do mark(.Other)
-    sv.step(&p.server,nil,ms) or_return
+    paused:=pause_local(p) or_return
+    if !paused do sv.step(&p.server,nil,ms) or_return
     when FRAME_RECORD>0 do mark(.Server)
     events(p) or_return
     when FRAME_RECORD>0 do mark(.Events)
@@ -212,7 +227,14 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     send_commands(p,ms) or_return
     if x.state<.Connected do cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))
-    set_time(p) or_return
+    // Menu animations keep real time. Exclude the pause from game time
+    // and the local connection timeout, including the first resumed frame.
+    if paused {
+        p.clock.delta-=i32(ms)
+        x.last+=ms
+    } else {
+        set_time(p) or_return
+    }
     when FRAME_RECORD>0 do mark(.Other)
     screen(p) or_return
     when FRAME_RECORD>0 do mark(.Draw)
@@ -249,7 +271,7 @@ finish_frame :: proc(p:^Program,err:core.Kind)->core.Kind {
 // key catcher. A connecting UI also needs a refresh before its overlay.
 screen :: proc(p:^Program)->core.Kind {
     h,s,x:=&p.modules,&p.shell,&p.client
-    begin_frame(p)
+    begin_frame(p) or_return
     if !h.ui.started do return .None
     ui:=&h.ui.image
     full:=sh.invoke(ui,6) or_return

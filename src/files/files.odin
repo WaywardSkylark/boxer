@@ -213,6 +213,18 @@ close :: proc(f: ^File) {
 }
 
 open :: proc(fs: ^System, qpath: string) -> (File, bool) {
+	return lookup(fs,qpath,nil)
+}
+
+// A location query follows the same pure and loose path rules without
+// marking the package as referenced by the current game.
+which :: proc(fs:^System,qpath:string)->string {
+	path:string
+	if f,ok:=lookup(fs,qpath,&path);ok do close(&f)
+	return path
+}
+
+lookup :: proc(fs:^System,qpath:string,location:^string)->(File,bool) {
 	name := qpath
 	if len(name) > 0 && (name[0] == '/' || name[0] == '\\') do name = name[1:]
 	if len(name) == 0 || len(name) >= 256 || strings.contains(name, "..") ||
@@ -234,7 +246,7 @@ open :: proc(fs: ^System, qpath: string) -> (File, bool) {
 			i, ok := m.pak.index[string(key[:len(name)])]
 			if !ok { continue }
 			e := m.pak.entries[i]
-			reference(m.pak, name)
+			if location!=nil {location^=m.path} else {reference(m.pak, name)}
 			return {source = m.name, size = e.size, pak = m.pak, entry = e}, true
 		}
 		if !allow_disk { continue }
@@ -249,6 +261,7 @@ open :: proc(fs: ^System, qpath: string) -> (File, bool) {
 			os.close(f)
 			continue
 		}
+		if location!=nil do location^=m.path
 		return {source = "loose", size = int(info.size), loose = f}, true
 	}
 	return {}, false
