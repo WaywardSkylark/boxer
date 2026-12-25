@@ -113,7 +113,8 @@ Inflate, length or CRC errors on a selected member drop the frame.
 Whole-buffer loose reads use the same 256 MiB limit. Loose checksums
 stream larger files. The implementation targets 64-bit Linux and Windows.
 
-Loose lookups also refuse symlink components beneath a mount and
+A game folder and its PK3 files can be symlinks. Loose lookups refuse
+symlink components beneath a mount and
 non-regular files. Use slash-separated relative paths for write_home. There is no root
 argument from a VM or network peer. Absolute, drive, UNC, backslash,
 empty, dot, traversal, control, alternate stream, reserved device and

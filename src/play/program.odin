@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package play
 
+import "core:fmt"
 import "core:strings"
 import cl "../client"
 import c "../console"
@@ -118,7 +119,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     c.register(con,"in_restart",restart_input)
     c.register(con,"padsetup",pad_setup)
     for v in ([]struct{name,val:string,bits:u32}{
-        {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath",home,c.INIT|c.PROTECTED},
+        {"version",core.BUILD,c.ROM},{"dedicated","0",c.ROM},{"fs_basepath",files.default_base(),c.INIT|c.PROTECTED},{"fs_homepath",home,c.INIT|c.PROTECTED},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
         {"com_introplayed","0",c.ARCHIVE},{"bot_enable","1",c.LATCH},
         {"com_maxfps","85",c.ARCHIVE},{"fixedtime","0",c.CHEAT},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
@@ -152,6 +153,12 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     c.get(con,"password","",c.USERINFO) or_return
     settings(con,args,false) or_return
     mount_games(p,get(p,"fs_game")) or_return
+    print(s,core.BUILD+"\n")
+    ui,found:=files.open(&p.fs,"vm/ui.qvm")
+    if !found {
+        return core.raise_error(&p.engine.errors,.Fatal,fmt.tprintf("Quake III Arena was not found in \"%s\".\nCopy this program into the folder which holds baseq3, or start it with +set fs_basepath and that folder.",get(p,"fs_basepath")))
+    }
+    files.close(&ui)
     bind_socket(p) or_return
     sv.init(&p.server,&p.local,&p.mounts,8) or_return
     sv.dedicated(&p.server) or_return

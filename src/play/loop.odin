@@ -104,16 +104,23 @@ run :: proc(args:[]string)->bool {
     p:=new(Program)
     defer free(p)
     defer sdl.Quit()
-    defer destroy(p)
     p.log=proc(msg:string){fmt.print(msg)}
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480}}
     err:=display(p,true)
     if err==.None do err=init(p,args,home,media)
     if err==.None do err=loop(p)
+    text:=""
     if err!=.None {
         for e in ([2]^core.Errors{&p.engine.errors,&p.local.errors}) {
-            if e.pending!=.None do fmt.eprintln(string(e.message[:e.length]))
+            if e.pending!=.None do text=fmt.tprintf("%s%s\n",text,string(e.message[:e.length]))
         }
+    }
+    destroy(p)
+    if err!=.None {
+        fmt.eprint(text)
+        // Started from a file manager there is no terminal to read. The game
+        // window is gone by now, a full-screen one would cover the message.
+        sdl.ShowSimpleMessageBox({.ERROR},"iOdinquake3",fmt.ctprint(text),nil)
     }
     return err==.None
 }

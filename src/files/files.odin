@@ -19,6 +19,14 @@ Mount :: struct {
 	allowed: bool,
 }
 
+// The folder to look for the games in: the current one if it has baseq3,
+// otherwise the program's own.
+default_base :: proc(allocator:=context.temp_allocator) -> string {
+	if os.is_directory("baseq3") do return "."
+	dir,err:=os.get_executable_directory(allocator)
+	return err==nil ? dir : "."
+}
+
 System :: struct {
 	mounts, order: [dynamic]^Mount,
 	roots: [dynamic]string,
@@ -105,7 +113,8 @@ add_game :: proc(fs: ^System, root, game: string) -> engine.Kind {
 		if same(old, root) { known = true }
 	}
 	if !known do append(&fs.roots, strings.clone(root))
-	if info, err := os.lstat(dir, context.allocator); err == nil {
+	// The game folder and its packages may be links, the player placed them.
+	if info, err := os.stat(dir, context.allocator); err == nil {
 		defer os.file_info_delete(info, context.allocator)
 		if info.type != .Directory {
 			return engine.raise_error(fs.errors, .Drop, "Invalid game directory")
@@ -118,7 +127,7 @@ add_game :: proc(fs: ^System, root, game: string) -> engine.Kind {
 		for item in items {
 			if item.type == .Directory && suffix(item.name, ".pk3dir") {
 				mount(fs, item.fullpath, game, item.name, nil, true)
-			} else if item.type == .Regular && suffix(item.name, ".pk3") {
+			} else if suffix(item.name, ".pk3") && os.is_file(item.fullpath) {
 				p := new(Pak)
 				if !open_pak(p, item.fullpath, fs.feed) {
 					free(p)

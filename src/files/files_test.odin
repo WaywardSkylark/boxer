@@ -309,3 +309,34 @@ dedicated_profile :: proc(t:^testing.T) {
 	testing.expect(t,try_write_home(&s,"baseq3/q3config.cfg",[]byte{42}))
 	testing.expect(t,which(&s,"q3config.cfg")==game)
 }
+
+when ODIN_OS==.Linux {
+	@(test)
+	linked_game :: proc(t: ^testing.T) {
+		root,err := os.make_directory_temp("","linked-*",context.allocator)
+		testing.expect(t,err==nil)
+		if err!=nil do return
+		defer delete(root)
+		defer os.remove_all(root)
+		real := strings.concatenate({root,"/real"})
+		defer delete(real)
+		pak := strings.concatenate({root,"/data"})
+		defer delete(pak)
+		linked := strings.concatenate({real,"/pak0.pk3"})
+		defer delete(linked)
+		game := strings.concatenate({root,"/baseq3"})
+		defer delete(game)
+		buf := fixture("vm/ui.qvm",{1},{1},0)
+		defer delete(buf)
+		testing.expect(t,os.make_directory(real)==nil && os.write_entire_file(pak,buf)==nil)
+		testing.expect(t,os.symlink(pak,linked)==nil && os.symlink(real,game)==nil)
+		errors: engine.Errors
+		s: System
+		init(&s,&errors,"")
+		defer destroy(&s)
+		testing.expect(t,add_game(&s,root,"baseq3")==.None)
+		f,ok := open(&s,"vm/ui.qvm")
+		testing.expect(t,ok)
+		if ok do close(&f)
+	}
+}
