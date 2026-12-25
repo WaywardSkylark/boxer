@@ -24,6 +24,8 @@ clear_scene :: proc(data:rawptr) -> engine.Kind {
 }
 
 begin_frame :: proc(g:^Game,time_ms:i32) {
+	g.frame+=1
+	g.view_number=0
 	s:=&g.scene
 	clear(&s.spans);clear(&s.output);clear(&s.indices);clear(&s.batches)
 	s.light_left=LIGHT_VERTICES

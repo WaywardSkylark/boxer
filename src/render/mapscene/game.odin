@@ -37,6 +37,8 @@ Game :: struct {
 	has_volume:bool,
 	flare_shader:api.Handle,
 	fade:[]Flare,
+	frame:u64,
+	view_number:int,
 	models:[dynamic]^Mesh,
 	skins:[dynamic]^Costume,
 	materials:[dynamic]^Material,

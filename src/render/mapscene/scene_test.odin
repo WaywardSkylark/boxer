@@ -250,3 +250,38 @@ plain_world_passes :: proc(t:^testing.T) {
 		testing.expect(t,!plain_stage(dst[:],src[:],&stage,image,4))
 	}
 }
+
+@(test)
+visible_flare_sources :: proc(t:^testing.T) {
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-1}}}
+	w.planes=[]world.Plane{{}}
+	w.leaves=[]world.Leaf{{cluster= -1,bounds={{5,-1,-1},{9,1,1}},surfaces=2}}
+	w.leaf_surfaces=[]i32{1,1}
+	w.surfaces=[]world.Surface{{kind=4},{kind=4}}
+	s:=Scene{w=&w,cluster= -2,faces=[]Face{{picture=FLARE_FACE},{picture=FLARE_FACE}},
+	         lights=[]Light{{origin={7,0,0},radius=50,color=1}}}
+	defer delete(s.visible)
+	defer delete(s.leaf_order)
+	order_leaves(&s,0,[]bool{false})
+	c:=camera({},1)
+	mark(&s,&c)
+	// Only the linked BSP surface, once. No flare for a dynamic light.
+	testing.expect(t,s.flare_head==1 && s.faces[1].next== -1)
+	s.area_mask[0]=1
+	mark(&s,&c)
+	testing.expect(t,s.flare_head== -1)
+
+	g:=Game{fade=make([]Flare,4),frame=1}
+	defer delete(g.fade)
+	main:=flare_for(&g,1,false,100)
+	main.visible=true
+	testing.expect(t,!flare_for(&g,1,true,100).visible)
+	g.view_number=1
+	testing.expect(t,!flare_for(&g,1,false,100).visible)
+	g.view_number=0
+	g.frame+=1
+	testing.expect(t,flare_for(&g,1,false,116).visible)
+	g.frame+=2
+	testing.expect(t,!flare_for(&g,1,false,148).visible)
+}

@@ -46,7 +46,7 @@ capture() {
         lit-base|unlit) series=lit; setting=r_dynamiclight; value=1; if [[ $label == unlit ]]; then value=0; fi ;;
         lod) series=lit; setting=r_lodbias; value=2 ;;
         shadow2|shadow3) series=lit; setting=cg_shadows; value=${label#shadow} ;;
-        flare-base|flares) series=flare; setting=r_flares; value=0; if [[ $label == flares ]]; then value=1; fi ;;
+        flare-base|flares) series=flare; setting=r_flares; value=0; if [[ $label == flares ]]; then value=2; fi ;;
         player|items|menu|portal|mirror)
             map=q3dm17
             if [[ "$label" == mirror || "$label" == portal ]]; then map=q3dm0; fi
@@ -66,6 +66,7 @@ capture() {
         mkdir "$home"
         args=(--job "$series" --setting "$setting" "$value" --validation)
         extra=(+set "$setting" "$value")
+        if [[ $label == flares ]]; then extra=(+set r_flares 1); fi
     fi
     export VIEW_MS=1375
     export VIEW_BGR="$out/$label.bgr"

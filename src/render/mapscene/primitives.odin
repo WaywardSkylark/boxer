@@ -132,6 +132,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.width>2*g.config.width || r.height>2*g.config.height {return bad(g,"View too large")}
 	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
+	g.view_number+=1
 	c:=view_camera(r)
 	if r.flags&api.RDF_HYPERSPACE!=0 {
 		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,1+int(r.time&255)})
@@ -189,7 +190,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
 	// Keep a shader's passes together and preserve submission order on
 	// ties. Sort just this view, leaving HUD and portal spans intact.
 	slice.stable_sort_by(s.batches[first:],proc(a,b:Batch) -> bool {return a.sort<b.sort})
-	if g.flares && !no_world do draw_flares(g,&c,r,first)
+	if g.flares && !no_world && !s.settings.no_world do draw_flares(g,&c,r,first,sub)
 }
 
 // Expand an entity or world text deformation against the 16 by 16 font.

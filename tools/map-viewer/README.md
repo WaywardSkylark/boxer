@@ -228,7 +228,10 @@ pixels. Depth-only devices skip stencil shadows. Mode 3 projects onto
 the plane supplied by the client using the registered `projectionShadow`
 material. A portal or mirror renders one extra
 view before the main view. Its exit plane clips the scene and mirrors
-reverse the cull modes. Flares are optional and test submitted
+reverse the cull modes. As in the original renderer, `r_flares 1` leaves
+both flare sources disabled. Use `r_flares 2` for ioquake3 surface flares
+on visible map surfaces. Dynamic lights never add flares. The optional
+surface flares test submitted
 depth-writing triangles on the CPU. They can differ from a depth-buffer
 read through holes in alpha-tested textures.
 

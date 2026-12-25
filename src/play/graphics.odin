@@ -56,7 +56,9 @@ live_settings :: proc(p:^Program)->core.Kind {
     o.no_world=!sh.enabled(s,"r_drawworld")
     o.lod_bias=number(p,"r_lodbias")
     o.lod_scale=sh.value(s,"r_lodscale")
-    ms.effects(&d.scene,number(p,"cg_shadows"),sh.enabled(s,"r_flares")) or_return
+    // Original GL1 leaves both flare sources disabled even at 1.
+    // Mode 2 explicitly selects ioquake3's surface flares.
+    ms.effects(&d.scene,number(p,"cg_shadows"),number(p,"r_flares")==2) or_return
     d.textures.filter=render.filter_mode(get(p,"r_textureMode"))
     render.set_gamma(&d.gpu,sh.value(s,"r_gamma"))
     if d.gpu.device!=nil {

@@ -60,6 +60,7 @@ Scene :: struct {
 	stamp: u64,
 	sky: [6]int,
 	has_sky: bool,
+	flare_head:int,
 }
 
 destroy :: proc(s: ^Scene) {
@@ -176,8 +177,10 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		m:=owners[i]
 		if (i<start || i>=end) && m==nil && !game_owned {continue}
 		surf := &w.surfaces[i]
-		if w.shaders[surf.shader].flags & NODRAW != 0 || sky_flags[surf.shader] || surf.kind == 4 || surf.vertices == 0 { continue }
+		if w.shaders[surf.shader].flags & NODRAW != 0 { continue }
 		face := &s.faces[i]
+		if surf.kind==4 {face.picture=FLARE_FACE; continue}
+		if sky_flags[surf.shader] || surf.vertices==0 {continue}
 		lm:=lightmap_index(surf)
 		face.picture=group(s,int(surf.shader),lm,int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {
@@ -265,6 +268,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		}
 	}
 	s.stamp += 1
+	s.flare_head= -1
 	for &head in s.heads do head = -1
 	for i in s.visible {
 		l := &w.leaves[i]
@@ -276,8 +280,15 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		if !in_view(c,bounds) { continue }
 		for n in w.leaf_surfaces[l.first_surface:l.first_surface+l.surfaces] {
 			f := &s.faces[n]
-			if f.picture < 0 || f.stamp == s.stamp { continue }
+			if f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
+			if f.picture<0 {
+				if f.picture==FLARE_FACE {
+					f.next=s.flare_head
+					s.flare_head=int(n)
+				}
+				continue
+			}
 			surf := &w.surfaces[n]
 			if surf.kind == 1 && s.groups[f.picture].program.cull==.Front &&
 			   world.dot(c.eye-w.vertices[surf.first_vertex].xyz,surf.axes[2]) < -8 { continue }
