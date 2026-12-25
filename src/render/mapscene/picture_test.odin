@@ -80,3 +80,21 @@ overlay_after_frozen_view :: proc(t:^testing.T) {
 		testing.expect(t,len(s.output)==4 && s.output[0].uv.x==f32(ms)/4000)
 	}
 }
+
+@(test)
+portal_miss_marks_once_per_view :: proc(t:^testing.T) {
+	w:=world.World{nodes=[]world.Node{{children={-1,-1}}},planes=[]world.Plane{{normal={1,0,0}}},
+		leaves=[]world.Leaf{{cluster= -1,area= -1}}}
+	g:=Game{ready=true,portals=true,config={width=640,height=480}}
+	defer shutdown(&g)
+	s:=&g.scene
+	s.w,s.cluster=&w,-2
+	append(&s.leaf_order,0)
+	reserve(&s.spans,2)
+	r:=api.Refdef{width=640,height=480,fov_x=90,fov_y=70,view_axis={{1,0,0},{0,1,0},{0,0,1}}}
+	for i in 1..=2 {
+		r.area_mask[0]=byte(i)
+		testing.expect(t,render_scene(&g,&r)==.None)
+		testing.expect(t,s.stamp==u64(i) && s.area_mask[0]==byte(i))
+	}
+}

@@ -145,6 +145,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,1+int(r.time&255)})
 		return clear_scene(g)
 	}
+	marked:=false
 	if r.flags&api.RDF_NOWORLDMODEL==0 && !s.settings.no_world {
 		if s.w==nil {return bad(g,"Missing world")}
 		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
@@ -153,21 +154,24 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 				if len(s.spans)+2>cap(s.spans) {return bad(g,"View limit")}
 				first:=len(s.batches)
 				s.pvs_origin=&sub.pvs
-				draw_view(g,r,sub.camera,true)
+				draw_view(g,r,sub.camera,true,false)
 				s.pvs_origin=nil
 				if sub.camera.mirror {
 					for &b in s.batches[first:] do b.mode=g.reverse[b.mode]
 				}
 				if len(s.output)>(s.max_vertices-262144)/2+262144 || len(s.indices)>(s.max_indices-524288)/2+524288 ||
 				   len(s.batches)>cap(s.batches)-(len(s.groups)*41+16) {return bad(g,"Portal view budget")}
+			} else {
+				// Only a subview overwrites the main view's marks.
+				marked=true
 			}
 		}
 	}
-	draw_view(g,r,c,false)
+	draw_view(g,r,c,false,marked)
 	return clear_scene(g)
 }
 
-draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
+draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	s:=&g.scene
 	c:=camera_value
 	g.view=&c
@@ -180,7 +184,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
 	if !no_world {
 		s.area_mask=r.area_mask
 		s.lights=g.lights[:]
-		if !s.settings.no_world do draw_world(s,&c)
+		if !s.settings.no_world do draw_world(s,&c,marked)
 	}
 	for &e in g.entities {
 		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}

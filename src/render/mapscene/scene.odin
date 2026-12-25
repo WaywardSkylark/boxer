@@ -348,8 +348,8 @@ collect :: proc(s:^Scene,c:^Camera) {
 	draw_world(s,c)
 }
 
-draw_world :: proc(s:^Scene,c:^Camera) {
-	mark(s,c)
+draw_world :: proc(s:^Scene,c:^Camera,marked:=false) {
+	if !marked do mark(s,c)
 	for id in s.order {
 		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
