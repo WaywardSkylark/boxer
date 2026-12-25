@@ -149,3 +149,27 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 	vk.UpdateDescriptorSets(r.device, 1, &write, 0, nil)
 	return
 }
+
+// GL1 rounds dimensions down before applying picmip. Both source rows
+// and columns are at or ahead of the destination, so reuse the pixel buffer.
+round_picture :: proc(p:^Pixels) {
+	w,h:=1,1
+	for 2*w<=p.width do w*=2
+	for 2*h<=p.height do h*=2
+	if w==p.width && h==p.height {return}
+	step:=(p.width<<16)/w
+	for y in 0..<h {
+		a:=4*p.width*((4*y+1)*p.height/(4*h))
+		b:=4*p.width*((4*y+3)*p.height/(4*h))
+		for x in 0..<w {
+			l:=4*((x*step+(step>>2))>>16)
+			r:=4*((x*step+3*(step>>2))>>16)
+			for k in 0..<4 {
+				sum:=int(p.rgba[a+l+k])+int(p.rgba[a+r+k])+int(p.rgba[b+l+k])+int(p.rgba[b+r+k])
+				p.rgba[4*(y*w+x)+k]=byte(sum>>2)
+			}
+		}
+	}
+	p.width,p.height=w,h
+	p.rgba=p.rgba[:4*w*h]
+}
