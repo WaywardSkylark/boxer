@@ -37,11 +37,12 @@ connect :: proc(p:^Program,address:string,peer:net.Address)->core.Kind {
     s.console.modified &~= c.USERINFO
     sh.set_catcher(s,0)
     s.disconnected=false
+    begin_level(p) or_return
     sh.start_ui(h,false) or_return
     core.mark(&p.engine.hunk)
     p.last_send=p.real-1000
     p.sent={}
-    return .None
+    return end_level(p)
 }
 
 load_game :: proc(p:^Program,restart:=false)->core.Kind {
@@ -55,9 +56,11 @@ load_game :: proc(p:^Program,restart:=false)->core.Kind {
         s.weapon,s.zoom=0,1
     }
     sh.set_catcher(s,0)
+    begin_level(p) or_return
     sh.start_ui(h,true) or_return
     core.mark(&p.engine.hunk)
     sh.start_cgame(h) or_return
+    end_level(p) or_return
     if !x.playback {
         if s.server.pure && !cl.send_pure(x) do return fail(p,"Pure command overflow")
         if !restart {
@@ -115,6 +118,8 @@ demo_message :: proc(p:^Program)->core.Kind {
 
 command :: proc(con:^c.Console,args:[]string)->core.Kind {
     p:=owner(con.host)
+    // An immediate UI command can still have a live stack in the hunk.
+    if p.modules.runtime.depth!=0 do return fail(p,"Cannot change session inside a module call")
     srv,x:=&p.server,&p.client
     cmd:=args[0]
     arg:=len(args)>1 ? args[1] : ""

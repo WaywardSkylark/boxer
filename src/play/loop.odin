@@ -2,6 +2,7 @@
 package play
 
 import "core:fmt"
+import sdl "vendor:sdl3"
 import "core:os"
 import "core:strings"
 import "core:time"
@@ -36,6 +37,7 @@ loop :: proc(p:^Program)->core.Kind {
     start:=time.tick_now()
     previous,bias:=0,0
     for !p.quit && sync.atomic_load(&sv.interrupted)==0 {
+        free_all(context.temp_allocator)
         delay:=interval(p)
         now:=int(time.tick_since(start)/time.Millisecond)
         for now-previous<delay-bias {
@@ -58,10 +60,12 @@ run :: proc(args:[]string)->bool {
     }
     p:=new(Program)
     defer free(p)
+    defer sdl.Quit()
     defer destroy(p)
     p.log=proc(msg:string){fmt.print(msg)}
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480}}
-    err:=init(p,args,home,media)
+    err:=display(p,true)
+    if err==.None do err=init(p,args,home,media)
     if err==.None do err=loop(p)
     if err!=.None {
         for e in ([2]^core.Errors{&p.engine.errors,&p.local.errors}) {

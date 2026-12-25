@@ -163,7 +163,7 @@ interval :: proc(p:^Program)->int {
 }
 
 update :: proc(p:^Program,elapsed:int)->core.Kind {
-    s,h,x:=&p.shell,&p.modules,&p.client
+    s,x:=&p.shell,&p.client
     save_config(p) or_return
     p.wall+=elapsed
     events(p) or_return
@@ -180,15 +180,7 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))
     set_time(p) or_return
-    if p.fullscreen!=0 {
-        draw_movie(p,p.fullscreen-1) or_return
-    } else {
-        sh.draw_frame(h,p.clock.time,s.realtime) or_return
-    }
-    if x.state!=.Offline && x.state<.Active && h.ui.started {
-        sh.invoke(&h.ui.image,9,i32(x.state==.Primed)) or_return
-    }
-    if p.draw!=nil do p.draw(p) or_return
+    screen(p) or_return
     pump(p)
     if p.fullscreen!=0 && advance_movie(p,p.fullscreen-1)==2 do end_movie(p) or_return
     p.frames+=1
@@ -207,4 +199,26 @@ frame :: proc(p:^Program,elapsed:int)->core.Kind {
     if core.finish_frame(e,p.wall)==.Fatal do return .Fatal
     c.set(&p.shell.console,"com_errorMessage",msg,.Engine) or_return
     return menu(p)
+}
+
+// SCR_DrawScreenField uses the UI's fullscreen flag independently of the
+// key catcher. A connecting UI also needs a refresh before its overlay.
+screen :: proc(p:^Program)->core.Kind {
+    h,s,x:=&p.modules,&p.shell,&p.client
+    begin_frame(p)
+    if !h.ui.started do return .None
+    ui:=&h.ui.image
+    full:=sh.invoke(ui,6) or_return
+    if p.fullscreen!=0 {
+        draw_movie(p,p.fullscreen-1) or_return
+    } else if full==0 {
+        if x.state==.Offline do sh.invoke(ui,7,1) or_return
+        if h.cg.started do sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
+        if x.state!=.Offline && x.state<.Active {
+            sh.invoke(ui,5,s.realtime) or_return
+            sh.invoke(ui,9,i32(x.state==.Primed)) or_return
+        }
+    }
+    if s.catcher&2!=0 do sh.invoke(ui,5,s.realtime) or_return
+    return present(p)
 }

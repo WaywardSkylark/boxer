@@ -38,9 +38,11 @@ resource :: proc(_:rawptr,_:string)->(i32,core.Kind){return 1,.None}
 
 run :: proc(p:^play.Program)->core.Kind {
     p.log=proc(msg:string){fmt.eprint(msg)}
-    p.upload=proc(_: ^play.Program,slot:int,_:string,w,h:int,data:[]byte)->(i32,core.Kind) {
+    if len(os.args)>4 do play.display(p,false) or_return
+    p.upload=proc(p: ^play.Program,slot:int,name:string,w,h:int,data:[]byte)->(i32,core.Kind) {
         assert(slot>=0 && slot<16 && w*h>0 && len(data)==4*w*h)
         images+=1
+        if p.display!=nil do return play.video_frame(p,slot,name,w,h,data)
         return 1,.None
     }
     p.trace=trace

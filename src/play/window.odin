@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import "core:strings"
+import sdl "vendor:sdl3"
+import "../core"
+import c "../console"
+import "../render"
+import ms "../render/mapscene"
+import sh "../shell"
+import input "../shell/sdl"
+import "../sound/output"
+
+Display :: struct {
+    window:^sdl.Window,
+    gpu:render.Renderer,
+    scene:ms.Game,
+    paste:string,
+    watched:int,
+    resize_at:int,
+    relative:bool,
+}
+
+// CPU scene submission also runs in the headless integration check.
+display :: proc(p:^Program,window:bool)->core.Kind {
+    p.display=new(Display)
+    d:=p.display
+    d.scene.files=&p.fs
+    d.scene.config={width=960,height=600,window_aspect=1.6,color_bits=32,depth_bits=24,stencil_bits=8,max_texture_size=4096}
+    p.upload=video_frame
+    if !window do return .None
+    if !sdl.Init({.VIDEO,.GAMEPAD}) do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
+    d.window=sdl.CreateWindow("iOdinquake3",960,600,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
+    if d.window==nil do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
+    _=sdl.StartTextInput(d.window)
+    p.events=window_events
+    p.shell.clipboard=clipboard
+    return .None
+}
+
+close_display :: proc(p:^Program) {
+    d:=p.display
+    if d==nil do return
+    render.shutdown(&d.gpu)
+    ms.shutdown(&d.scene)
+    if d.window!=nil do sdl.DestroyWindow(d.window)
+    delete(d.paste)
+    free(d)
+    p.display=nil
+}
+
+clipboard :: proc(s:^sh.Shell)->string {
+    d:=owner(s).display
+    text:=sdl.GetClipboardText()
+    if text==nil do return ""
+    defer sdl.free(text)
+    delete(d.paste)
+    d.paste=strings.clone(string(cast(cstring)text))
+    return d.paste
+}
+
+size :: proc(d:^Display) {
+    if d.window==nil do return
+    w,h:i32
+    if sdl.GetWindowSizeInPixels(d.window,&w,&h) && w>0 && h>0 {
+        d.scene.config.width,d.scene.config.height=w,h
+        d.scene.config.window_aspect=f32(w)/f32(h)
+    }
+}
+
+window_events :: proc(p:^Program)->core.Kind {
+    d:=p.display
+    ev:sdl.Event
+    for sdl.PollEvent(&ev) {
+        #partial switch ev.type {
+        case .QUIT,.WINDOW_CLOSE_REQUESTED:
+            p.quit=true
+            return save_config(p)
+        case .WINDOW_FOCUS_LOST: p.audio.focused=false
+        case .WINDOW_FOCUS_GAINED: p.audio.focused=true
+        case .AUDIO_DEVICE_REMOVED: output.lost(&p.audio.device,ev.adevice.which)
+        case .KEY_DOWN,.MOUSE_BUTTON_DOWN:
+            if p.fullscreen!=0 { end_movie(p) or_return; continue }
+            if ev.type==.KEY_DOWN && ev.key.repeat && p.shell.catcher==0 do continue
+        case .WINDOW_PIXEL_SIZE_CHANGED,.WINDOW_RESTORED,.WINDOW_ENTER_FULLSCREEN,.WINDOW_LEAVE_FULLSCREEN:
+            d.gpu.dirty=true
+            size(d)
+            // The modules cache glconfig. Re-register once the resize settles.
+            if ev.type==.WINDOW_PIXEL_SIZE_CHANGED && p.modules.ui.started &&
+               (p.modules.media.config.width!=d.scene.config.width || p.modules.media.config.height!=d.scene.config.height) {
+                d.resize_at=p.wall+200
+            }
+        }
+        input.event(&p.shell,&ev,i32(p.wall)) or_return
+    }
+    if d.resize_at!=0 && p.wall>=d.resize_at {
+        d.resize_at=0
+        c.add(&p.shell.console,"vid_restart\n")
+    }
+    relative:=p.audio.focused && p.shell.catcher&1==0
+    if relative!=d.relative && sdl.SetWindowRelativeMouseMode(d.window,relative) do d.relative=relative
+    return .None
+}
+
+video_frame :: proc(p:^Program,id:int,name:string,w,h:int,rgba:[]byte)->(i32,core.Kind) {
+    return ms.video_frame(&p.display.scene,id,name,w,h,rgba)
+}
+
+begin_level :: proc(p:^Program)->core.Kind {
+    d,m:=p.display,&p.modules.media
+    if d!=nil {
+        render.shutdown(&d.gpu)
+        size(d)
+        d.watched=0
+        m.render=ms.calls(&d.scene)
+    }
+    r:=&m.render
+    if r.begin_level!=nil do r.begin_level(r.data,&m.config) or_return
+    sh.console_width(&p.shell,max(1,int(m.config.width)/8-2))
+    return load_overlay(p)
+}
+
+end_level :: proc(p:^Program)->core.Kind {
+    d,r:=p.display,&p.modules.media.render
+    if r.end_level!=nil do r.end_level(r.data) or_return
+    if d!=nil && d.window!=nil {
+        render.start(&d.gpu,&p.engine.errors,d.window,number(p,"r_swapInterval")!=0,number(p,"r_validation")!=0) or_return
+        render.attach_map(&d.gpu,&d.scene.scene,&p.fs) or_return
+    }
+    return .None
+}
+
+begin_frame :: proc(p:^Program) {
+    d:=p.display
+    if d==nil do return
+    ms.begin_frame(&d.scene,i32(p.real))
+    sources:=d.scene.scene.sources
+    for d.watched<len(sources) {
+        src:=sources[d.watched]
+        d.watched+=1
+        if src.video do open_movie(p,src.name,{},2|8|16)
+    }
+    for movie,i in p.movies {
+        if movie!=nil && movie.flags&16!=0 do advance_movie(p,i)
+    }
+}
+
+present :: proc(p:^Program)->core.Kind {
+    overlay(p) or_return
+    if p.draw!=nil do p.draw(p) or_return
+    d:=p.display
+    if d!=nil && d.window!=nil {
+        drawn:=render.game_frame(&d.gpu,&d.scene) or_return
+        if !drawn do sdl.Delay(8)
+    }
+    return .None
+}

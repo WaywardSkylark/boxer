@@ -13,6 +13,8 @@ import "../world"
 
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
+    display:^Display,
+    overlay:Overlay,
     search:Search,
     audio:Audio,
     movies:[16]^Movie,
@@ -106,7 +108,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",0},
         {"com_protocol","71",c.ROM},{"protocol","71",c.ROM},{"sv_running","0",c.ROM},
-        {"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
+        {"r_swapInterval","1",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
         {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
         {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
         {"cl_running","1",c.ROM},{"com_buildScript","0",0},{"cl_paused","0",c.ROM},
@@ -177,24 +179,27 @@ unload :: proc(p:^Program) {
 
 menu :: proc(p:^Program)->core.Kind {
     p.shell.disconnected=true
+    begin_level(p) or_return
     sh.start_ui(&p.modules,false) or_return
     core.mark(&p.engine.hunk)
     sh.invoke(&p.modules.ui.image,7,1) or_return
-    return .None
+    return end_level(p)
 }
 
 leave :: proc(p:^Program)->core.Kind {
-    stop_record(p) or_return
+    record_err:=stop_record(p)
     cl.disconnect(&p.client,"")
     unload(p)
     sh.restore_settings(&p.shell)
-    sv.shutdown(&p.server) or_return
+    server_err:=sv.shutdown(&p.server)
     p.to_client,p.to_server={},{}
     delete(p.demo)
     p.demo,p.remaining=nil,nil
     p.client.playback=false
     p.modules.connect_count=0
     p.clock={}
+    if record_err!=.None do return record_err
+    if server_err!=.None do return server_err
     c.set(&p.shell.console,"sv_running","0",.Engine) or_return
     return p.engine.errors.pending
 }
@@ -202,6 +207,7 @@ leave :: proc(p:^Program)->core.Kind {
 destroy :: proc(p:^Program) {
     if p.modules.shell!=nil do leave(p)
     if p.modules.shell!=nil do sh.shutdown(&p.modules)
+    close_display(p)
     close_audio(&p.audio)
     sh.destroy(&p.shell)
     sv.destroy(&p.server)
