@@ -125,6 +125,8 @@ forward :: proc(host: rawptr,line: string,args: []string) {
     if handled == 0 && err == .None do c.say(&s.console,"Unknown command %s\n",args[0])
 }
 
+admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}
+
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
     s.engine,s.fs = e,fs
@@ -133,7 +135,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
     con := &s.console
     c.init(con,&e.errors)
     con.host,con.print,con.read,con.forward = s,output,read_script,forward
-    for name in ([]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}) do c.register(con,name,admin)
+    for name in admin_names do c.register(con,name,admin)
     buf: [32]byte
     defaults := [?]struct{name,initial:string, bits:u32}{
         {"sv_maxclients",fmt.bprint(buf[:],capacity),c.SERVERINFO|c.LATCH},

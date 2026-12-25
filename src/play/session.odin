@@ -23,12 +23,20 @@ game_command :: proc(h:^sh.Modules,args:[]string)->bool {
     return err!=.None || handled!=0
 }
 
+server_setting :: proc(name:string)->bool {
+    for prefix in ([]string{"g_","sv_","bot_"}) {
+        if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do return true
+    }
+    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale"}) {
+        if c.same(name,key) do return true
+    }
+    return false
+}
+
 sync_server :: proc(p:^Program)->core.Kind {
     con:=&p.server.console
     for v:=p.shell.console.first;v!=nil;v=v.next {
-        if !(strings.has_prefix(v.name,"g_") || strings.has_prefix(v.name,"sv_") ||
-             strings.has_prefix(v.name,"bot_") || v.name=="fs_game" || c.same(v.name,"rconPassword") || v.name=="fraglimit" ||
-             v.name=="capturelimit" || v.name=="timelimit") { continue }
+        if !server_setting(v.name) && !c.same(v.name,"fs_game") do continue
         if old:=c.find(con,v.name); old!=nil && old.flags&c.ROM!=0 do continue
         c.set(con,v.name,v.latched ? v.pending : v.value,.Engine) or_return
     }

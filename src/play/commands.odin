@@ -11,8 +11,24 @@ import "../core"
 import "../files"
 import net "../net"
 import sh "../shell"
+import sv "../server"
 
 client_commands :: proc(con:^c.Console)->core.Kind {
+    // Only the local console gets these handlers. Network player text
+    // stays in server.client_command and goes to the game module.
+    for name in sv.admin_names {
+        c.register(con,name,proc(local:^c.Console,args:[]string)->core.Kind {
+            p:=owner(local.host)
+            if p.server.game==nil { c.say(local,"Server is not running.\n"); return .None }
+            return sv.admin(&p.server.console,args)
+        })
+    }
+    con.changed=proc(host:rawptr,v:^c.Var) {
+        p:=owner(host)
+        if p.server.game==nil || !server_setting(v.name) || v.flags&(c.ROM|c.SERVER_CREATED)!=0 do return
+        // Use console permissions, including the server's own latch rules.
+        c.set(&p.server.console,v.name,v.value,.Console)
+    }
     for name in ([]string{"clientinfo","configstrings","model","showip","fs_openedList","fs_referencedList","sayto"}) {
         c.register(con,name,client_command)
     }

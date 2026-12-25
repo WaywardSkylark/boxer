@@ -2,6 +2,9 @@
 package main
 
 import "core:os"
+import "core:strings"
+import "core:fmt"
+import sv "../../src/server"
 import c "../../src/console"
 import "../../src/core"
 import "../../src/play"
@@ -60,7 +63,8 @@ bots :: proc(p:^play.Program,media:sh.Media)->core.Kind {
         }
         if !ready do return play.fail(p,"Local bot check failed")
     }
-    return pause_menu(p)
+    pause_menu(p) or_return
+    return host_console(p)
 }
 
 // Open and close the stock UI through the same key path as SDL.
@@ -99,4 +103,38 @@ pause_menu :: proc(p:^play.Program)->core.Kind {
         return .None
     }
     return play.fail(p,"No spare client slot")
+}
+
+status_seen:bool
+
+host_console :: proc(p:^play.Program)->core.Kind {
+    previous:=p.log
+    defer p.log=previous
+    p.log=proc(text:string) { if strings.contains(text,"map: q3dm1") do status_seen=true }
+    con,s:=&p.shell.console,&p.server
+    c.add(con,"status\nset FragLimit 17\nset dmflags 4\nset timescale 0.5\n")
+    play.frame(p,50) or_return
+    if !status_seen || sv.number(s,"fraglimit")!=17 || sv.number(s,"dmflags")!=4 || sv.value(s,"timescale")!=play.get(p,"timescale") {
+        fmt.eprintln("status, fraglimit, dmflags, timescale",status_seen,sv.value(s,"fraglimit"),sv.value(s,"dmflags"),sv.value(s,"timescale"),play.get(p,"timescale"))
+        return play.fail(p,"Local server console did not receive host commands")
+    }
+    // A stock match protects timescale. Only an accepted change propagates.
+    c.set(con,"timescale","0.5",.Engine) or_return
+    if sv.value(s,"timescale")!="0.5" do return play.fail(p,"Server timescale stale")
+    for &cl in s.clients {
+        if cl.bot || cl.state!=.Active do continue
+        cl.next_command=0
+        sv.client_command(s,&cl,"kick allbots") or_return
+        if cl.next_command<=s.now do return play.fail(p,"Player command did not run")
+    }
+    count:=0
+    for &cl in s.clients {
+        if cl.bot && cl.state==.Active do count+=1
+    }
+    if count==0 do return play.fail(p,"Player command reached admin handler")
+    c.execute_line(con,"kick allbots") or_return
+    for &cl in s.clients {
+        if cl.bot && cl.state==.Active do return play.fail(p,"Host kick failed")
+    }
+    return .None
 }
