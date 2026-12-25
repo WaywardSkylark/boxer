@@ -472,5 +472,18 @@ The AVI readback applies the resulting table once. The harness checks
 that 64 maps to 128 at gamma 1 with one overbright bit. No display ramp
 is installed. The viewer submits the same controls through client setup
 and logs unimplemented controls. It does no brightness compensation.
-The usual error limits still apply and all views run after a comparison
+All views run after a comparison
 failure. See `tools/map-viewer/build/last-views` for the output folder.
+
+Only the 1920×1080 lava camera uses a different limit. Require 96.5%
+of pixels within eight levels per RGB channel and mean absolute error
+at most 1.4. The other views still require 98.5% and 1.0. The lava
+camera measured 97.11% and 1.217 on menu-best, 96.93% and 1.319 on
+max before the mip filter change.
+
+The surface fills much of the screen with a 128×128 JPEG using 4:2:0
+chroma. GL1's bundled JPEG 9f uses a 16×16 inverse transform for chroma.
+Odin interpolates subsampled rows. On the source lavahell image, JPEG
+9f and libjpeg-turbo agreed on every Y value, but the mean absolute Cb
+and Cr differences were 2.61 and 2.51. The largest RGB differences from
+Odin were 28, 11 and 43 for JPEG 9f and 3, 2 and 3 for libjpeg-turbo.
