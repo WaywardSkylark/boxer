@@ -115,6 +115,7 @@ inspect :: proc(a: ^App) -> engine.Kind {
 	}
 	c := scene.camera(a.view,1.6)
 	scene.collect(&a.level,&c)
+	fmt.println("stitched",a.level.stitches,"LoD cracks")
 	fmt.printf("%s: %d vertices, %d/%d pictures, leaf %d, cluster %d, %d draws, %d triangles\n",
 		a.o.name,len(a.level.vertices),count,len(a.level.sources),a.level.leaf,a.level.cluster,
 		len(a.level.batches),triangles(a))

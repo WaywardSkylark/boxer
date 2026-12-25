@@ -21,6 +21,7 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
 Scene :: struct {
+	stitches:int,
 	dropped:u64,
 	grid: Light_Grid,
 	spans: [dynamic]Span,
@@ -216,6 +217,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			return engine.raise_error(files.errors,.Drop,"Map geometry budget exceeded")
 		}
 	}
+	if !stitch(s) {return engine.raise_error(files.errors,.Drop,"Stitched geometry budget exceeded")}
 	s.heads = make([]int,len(s.groups))
 	s.max_vertices+=LIGHT_VERTICES
 	s.max_indices+=LIGHT_VERTICES
