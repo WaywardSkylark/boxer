@@ -8,6 +8,7 @@ import "core:strings"
 import world "../../world"
 import "../api"
 import "../md3"
+import sh "../script"
 
 Light :: struct { origin:Vec, radius:f32, color:Vec, additive:bool }
 Light_Grid :: struct {
@@ -87,7 +88,11 @@ entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> In
 	l:api.Lighting
 	ok:bool
 	if !no_world do l,ok=sample_light(&s.grid,&s.sines,point)
-	if !ok {l={ambient=150,directed=150,direction=unit({0.45,0.3,0.9})}}
+	if !ok {
+		dir:=s.sun
+		if (dir==Vec{}) do dir=unit({0.45,0.3,0.9})
+		l={ambient=150,directed=150,direction=dir}
+	}
 	for &a in l.ambient do a=min(a+32,255)
 	dir:=l.direction*math.sqrt(world.dot(l.directed,l.directed))
 	for light in lights {
@@ -160,4 +165,13 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil) {
 			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false})
 		}
 	}
+}
+
+// R_SetupEntityLighting uses the map sun even for HUD models which
+// bypass the light grid. The last explicit sun overrides the default.
+set_sun :: proc(s:^Scene,p:^sh.Shader) {
+	if !p.has_sun {return}
+	a:=f32(f64(p.sun[4]/180)*math.PI)
+	b:=f32(f64(p.sun[5]/180)*math.PI)
+	s.sun={math.cos(a)*math.cos(b),math.sin(a)*math.cos(b),math.sin(b)}
 }

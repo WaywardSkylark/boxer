@@ -61,15 +61,17 @@ leaf_cluster_and_area :: proc(t: ^testing.T) {
 	w.flood = []i32{0,1}
 	s := Scene{w=&w,cluster= -2,faces=[]Face{{},{}},heads=[]int{0}}
 	defer delete(s.visible)
+	defer delete(s.leaf_order)
+	order_leaves(&s,0,[]bool{false,false})
 	c := camera(View{eye={1,0,0}},1)
 	mark(&s,&c)
 	testing.expect(t,s.leaf == 0 && len(s.visible) == 1)
 	c = camera({},1)
 	mark(&s,&c)
-	testing.expect(t,s.leaf == 1 && s.heads[0] == 1)
+	testing.expect(t,s.leaf == 1 && s.heads[0] == 0 && s.faces[0].next==1)
 	w.flood[1] = 0
 	mark(&s,&c)
-	testing.expect(t,s.faces[1].next == 0 && s.faces[0].next == -1)
+	testing.expect(t,s.faces[0].next == 1 && s.faces[1].next == -1)
 }
 
 @(test)
@@ -162,4 +164,52 @@ triangle_vertex_light :: proc(t:^testing.T) {
 	testing.expect(t,shade(&p,&p.stages[0],&v,&c,0)==v.color)
 	surf.kind=1
 	testing.expect(t,lightmap_index(&surf)== -1)
+}
+
+@(test)
+reversed_curve_seam :: proc(t:^testing.T) {
+	s:Scene
+	defer destroy(&s)
+	s.faces=make([]Face,2)
+	append(&s.groups,Group{fog_mode= -1})
+	s.groups[0].program.count=1
+	for &f,i in s.faces {
+		f.grid=new(Patch)
+		f.grid.width=3-i
+		f.grid.height=2
+		f.start=u32(len(s.vertices))
+		f.count=u32(f.grid.width*2)
+		for y in 0..<2 {
+			for x in 0..<f.grid.width {
+				u:=i==0 ? x : 2-2*x
+				append(&s.vertices,Vertex{pos={f32(u),f32(y+i),f32(int(i==0 && x==1))},uv={f32(u),0}})
+			}
+		}
+	}
+	s.faces[0].grid.errors[0][1]=0.5
+	testing.expect(t,stitch(&s))
+	testing.expect(t,s.stitches==1 && len(s.vertices)==12 && s.max_indices==6 && s.max_vertices==2)
+	testing.expect(t,s.vertices[7].pos==s.vertices[4].pos && s.vertices[7].uv.x==1)
+	testing.expect(t,s.vertices[10].pos.z==0 && s.faces[1].grid.errors[0][1]==0.5)
+	for d in ([2]f32{100,1000}) {
+		for f in s.faces {
+			clear(&s.indices)
+			patch_indices(f.grid,0,{d,0,0},{1,0,0},&s.indices)
+			testing.expect(t,len(s.indices)==(d==100 ? 12 : 6))
+		}
+	}
+}
+
+@(test)
+cross_axis_lod :: proc(t:^testing.T) {
+	a:=Patch{width=3,height=2}
+	b:=Patch{width=2,height=3}
+	va,vb:[6]Vertex
+	for &v,i in va do v.pos={f32(i%3),f32(i/3),0}
+	for &v,i in vb do v.pos={f32(i/2),f32(i%2+1),0}
+	one,two:=Seam{grid=&a,points=va[:]},Seam{grid=&b,points=vb[:]}
+	edges(&one);edges(&two)
+	a.errors[0][1]=0.125
+	testing.expect(t,share_errors(&one,&two) && b.errors[1][1]==0.125)
+	testing.expect(t,!stitch_pair(&one,&two))
 }

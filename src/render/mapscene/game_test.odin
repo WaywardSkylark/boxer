@@ -5,6 +5,8 @@ import "core:testing"
 import engine "../../core"
 import fs "../../files"
 import "../api"
+import "../md3"
+import sh "../script"
 
 @(test)
 scene_calls :: proc(t:^testing.T) {
@@ -136,4 +138,44 @@ scratch_images :: proc(t:^testing.T) {
 	testing.expect(t,id==next && len(g.materials)==1 && g.video[15].pixels[0]==1)
 	_,bad_slot:=video_frame(&g,16,"",1,1,rgba[:4])
 	testing.expect(t,bad_slot==.Drop)
+}
+
+@(test)
+hud_sun :: proc(t:^testing.T) {
+	s:Scene
+	e:=api.Entity{axis={{1,0,0},{0,1,0},{0,0,1}}}
+	p:sh.Shader
+	testing.expect(t,sh.parse("{ q3map_sun 1 1 1 80 90 0\n { map sky } }",&p))
+	set_sun(&s,&p)
+	input:=entity_inputs(&s,&e,nil,true)
+	testing.expect(t,input.light.direction.y>0.9999 && input.light.ambient.x==182 && input.light.directed.y==150)
+}
+
+@(test)
+hud_white :: proc(t:^testing.T) {
+	s:Scene
+	defer destroy(&s)
+	g:Group
+	p:=&g.program
+	testing.expect(t,sh.parse("{ { map *white blendfunc blend rgbgen vertex } }",p))
+	sh.finish(p)
+	register(&s,p,&g,false)
+	testing.expect(t,g.passes[0].pictures[0]==WHITE && len(s.sources)==0)
+	v:=Vertex{color={0,255,0,255}}
+	c:Camera
+	testing.expect(t,shade(p,&p.stages[0],&v,&c,0)==v.color)
+}
+
+@(test)
+model_frustum :: proc(t:^testing.T) {
+	c:=camera({},1)
+	e:=api.Entity{origin={10,13,0},axis={{1,0,0},{0,1,0},{0,0,1}}}
+	a:=md3.Frame{bounds={{-1,-1,-1},{1,1,1}}}
+	b:=md3.Frame{bounds={{-1,-4,-1},{1,1,1}}}
+	testing.expect(t,!mesh_visible(&c,&e,&a,&a))
+	testing.expect(t,mesh_visible(&c,&e,&a,&b))
+	e.axis[1].y=4
+	testing.expect(t,mesh_visible(&c,&e,&a,&a))
+	e.origin={1,0,0}
+	testing.expect(t,mesh_visible(&c,&e,&a,&a))
 }

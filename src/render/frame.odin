@@ -23,6 +23,10 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	area := vk.Rect2D{extent = t.size}
 	info := vk.RenderPassBeginInfo{sType = .RENDER_PASS_BEGIN_INFO, renderPass = t.pass, framebuffer = a.framebuffer,
 		renderArea = area, clearValueCount = 2, pClearValues = &clear[0]}
+	if r.timing_pool != 0 {
+		vk.CmdResetQueryPool(cmd, r.timing_pool, 0, 2)
+		vk.CmdWriteTimestamp(cmd, {.TOP_OF_PIPE}, r.timing_pool, 0)
+	}
 	vk.CmdBeginRenderPass(cmd, &info, .INLINE)
 	if r.level.scene==nil do vk.CmdBindPipeline(cmd, .GRAPHICS, t.pipeline)
 	vp := vk.Viewport{width = f32(t.size.width), height = f32(t.size.height), maxDepth = 1}
@@ -38,7 +42,9 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 		else { vk.CmdDraw(cmd, 6, 1, 36, 0) }
 	}
 	vk.CmdEndRenderPass(cmd)
-	if r.window == nil {
+	if r.timing_pool != 0 {
+		vk.CmdWriteTimestamp(cmd, {.BOTTOM_OF_PIPE}, r.timing_pool, 1)
+	} else if r.window == nil {
 		copy_info := vk.BufferImageCopy{imageSubresource = {aspectMask = {.COLOR}, layerCount = 1},
 			imageExtent = {t.size.width, t.size.height, 1}}
 		vk.CmdCopyImageToBuffer(cmd, a.color.handle, .TRANSFER_SRC_OPTIMAL, t.readback.handle, 1, &copy_info)
@@ -107,4 +113,21 @@ save_png :: proc(r: ^Renderer, path: string) -> engine.Kind {
 	}
 	if png.save_to_file(path, &img) != nil { return fail(r, "Cannot write PNG") }
 	return .None
+}
+
+// A timed offscreen frame waits for completion as usual, skipping readback.
+// Window submissions overlap and cannot share this pair of queries.
+time_offscreen :: proc(r: ^Renderer) -> engine.Kind {
+	if r.window != nil || r.timestamp_bits == 0 { return fail(r, "Offscreen timestamps unavailable") }
+	if r.timing_pool != 0 { return .None }
+	info := vk.QueryPoolCreateInfo{sType = .QUERY_POOL_CREATE_INFO, queryType = .TIMESTAMP, queryCount = 2}
+	return check(r, vk.CreateQueryPool(r.device, &info, nil, &r.timing_pool), "CreateQueryPool")
+}
+
+gpu_ms :: proc(r: ^Renderer) -> (ms: f64, kind: engine.Kind) {
+	if r.timing_pool == 0 { return 0, fail(r, "Frame timer disabled") }
+	t: [2]u64
+	check(r, vk.GetQueryPoolResults(r.device, r.timing_pool, 0, 2, size_of(t), &t, 8, {._64}), "Frame timestamps") or_return
+	mask := max(u64) >> (64-r.timestamp_bits)
+	return f64((t[1]-t[0]) & mask)*f64(r.properties.limits.timestampPeriod)/1e6, .None
 }

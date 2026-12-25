@@ -92,6 +92,7 @@ parse :: proc(body:string,s:^Shader) -> bool {
 		}
 		switch k {
 		case "q3map_sun","q3map_sunext":
+			s.has_sun=true
 			for &x in s.sun do x=num(&c)
 			skip_line(&c)
 		case "deformvertexes":deform(&c,s)

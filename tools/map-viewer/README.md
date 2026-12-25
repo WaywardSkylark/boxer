@@ -55,11 +55,14 @@ test set.
 
 * The static world uses plane faces, triangle soups and quadratic grids.
   Subdivision uses four units of error and curve detail 250. Adjacent
-  grids are not stitched, so small cracks can appear at seams.
+  grids in a common LOD group share error thresholds. Where one grid
+  lacks a midpoint, subdivision inserts a row or column and recomputes
+  the normals. The tests cover reversed edges, perpendicular grid axes
+  and the near and far choices of indices.
 * The camera uses a fixed far plane of 262144 instead of a far plane
   derived from visible bounds. Leaf clusters, area connectivity and
-  frustum restrict submission. Area portals start closed. Coplanar
-  surfaces may draw in a different order because batches share pictures.
+  frustum restrict submission. Area portals start closed. Faces within
+  a batch follow the BSP child and leaf surface order.
 * For windowed defaults, map overbright is 2, display overbright is 0,
   gamma and intensity are 1 and picmip is 1. The base picture multiplies
   a lightmap or vertex light. Differences can arise from image resizing,
@@ -168,8 +171,8 @@ The final Vulkan comparisons used the same eight saved OpenGL images.
 To reuse a capture, run `python3 reference/difference.py BASE REF.png`
 from this directory with BASE pointing at the Vulkan PNG without its
 extension. All eight reference logs reported zero stitched LOD cracks.
-No open curve seam appeared in the comparisons, so stitching remains
-untested.
+Those views exercise shared LOD selection. Midpoint insertion is covered
+by a synthetic pair of grids with different tessellation.
 
 ## Shader records
 
@@ -262,3 +265,117 @@ These are Vulkan checks without an OpenGL image oracle.
 All three runtime checks passed under validation. The stencil and
 projection checks submitted five and six shadow batches respectively.
 The fog view submitted a fog pass for the weapon. No draws were dropped.
+
+## Whole demo frames
+
+On Linux, set REF, IOQ_BIN and Q3_ROOT as for the fixed views. Use a
+Vulkan device with graphics timestamps, the validation layer, a GL
+compatibility context with timer queries, SDL2 and GL headers, and Pillow.
+From the repository root run
+
+```sh
+mkdir -p tools/map-viewer/build
+odin build tools/map-viewer/frames -o:speed -out:tools/map-viewer/build/frames
+bash tools/map-viewer/frames.sh
+```
+
+The script makes a private home for each of q3dm1, q3dm17 and ojfc-16,
+records turning, firing and moving in ioquake3, then plays that recording
+with timedemo. The proxy forwards the game’s renderer calls to renderergl1.
+It saves each frame containing a world view through EndFrame, including
+additional views, weapon, effects, icons and HUD. A clipped quad with the default shader flushes the final
+HUD batch before AVI readback. Without this switch the GL capture left
+out the last text, including the score or pickup name. Both sides draw 960 × 600 with picmip 1, no hardware gamma
+and separate lightmap passes. Compare the printed GL and Vulkan device
+names before interpreting the timings. A software GL fallback invalidates
+a comparison with hardware Vulkan.
+
+The replay uses the recorded view definitions, scene submissions and 2D
+commands, resolving handles by registration name. It tests rendering
+independently of client prediction and VM execution. The call stream is
+a local, native-ABI test fixture. Use only streams produced here. This
+path covers ordinary single-view matches without cinematic uploads or
+renderer restarts. No demo, stream or image belongs in the repository.
+
+The first replay enables validation. Frame 5 and every tenth frame
+thereafter produce an RGB pair and an absolute difference image. The
+comparison covers every pixel with no cropping or brightness adjustment.
+The second replay disables validation and image copies. A timing pair
+requires the same frame index, after five warm-up frames, excluding
+captures and frames with asset registrations. CPU is the submitting
+thread's clock. On GL it sums time inside forwarded draw calls and frame
+boundaries. On Vulkan it includes decoding the in-memory commands, scene
+assembly, submission and completion. GPU is GL_TIME_ELAPSED around the
+GL backend at EndFrame or top-to-bottom Vulkan timestamps around the
+render pass. These intervals include stalls and can overlap CPU work.
+Elapsed time includes waiting for completion on each frame. It excludes
+game simulation, recording I/O, PNG encoding and timing query retrieval.
+GL also performs the offscreen swap. These are serialized frame costs.
+
+The output directory is printed and saved in
+`tools/map-viewer/build/last-frames`. Set REPLAY to that directory to
+repeat the Vulkan passes against the saved reference. MAPS selects a
+space-separated subset. Set DEMO_DIR to the earlier output directory
+to run both renderers from those same demo files in a new directory.
+For a CPU-only check, set CAPTURE_ONLY=1 and run
+`tools/map-viewer/build/frames "$Q3_ROOT" "$out/q3dm1" inspect` with
+`out` set to the printed directory.
+
+### Diagnosing the frame differences
+
+The original proxy missed the last GL text batch. All image comparisons
+below use the corrected capture. The same demo files can have slightly
+different frame counts across new recordings. Each pair uses the exact
+same renderer calls from one playback.
+
+* The score background and lagometer sample the built-in `*white` image.
+  Treating it as a filename sampled the fallback grid at the UV origin.
+  Green was 160 instead of 255 and the blue channel missed by up to 49.
+* The status head uses a separate view without a world model. Its ambient
+  and directed amounts were correct. The light direction comes from the
+  map's sun even in this view. The previous fixed direction changed the
+  light across the face and helmet.
+* In frame 35, forcing both renderers to linear sampling at base level
+  reduced the number of pixels exceeding eight on the q3dm1 tower from
+  435 to 226. The column texture has non-power-of-two dimensions. GL
+  resamples it down to powers of two before picmip. Vulkan now uses
+  the same four samples and truncation.
+* On q3dm17 the base-level check left 3,500 of the original 3,520 trim
+  errors. At pixel (110,167), two faces with the same material and
+  depth have different UVs. Prepending faces to a batch reversed the
+  winner. The renderer now restores the order of the BSP traversal.
+* The GL logs and Vulkan loader both counted zero midpoint insertions
+  on these three maps. None of those differences was a curve crack.
+
+Before optimization, a CPU-only replay of 42 q3dm17 frames took 1.414 ms
+per frame to prepare the scene. Models used 0.696 ms and world geometry
+0.649 ms, including 0.103 ms in visibility and 0.059 ms in light projection.
+Sorting used 0.027 ms. The renderer now checks the combined bounds of
+both animation frames before transforming vertices and fills contiguous
+ranges of vertex and index buffers. A separate experiment caching more
+Vulkan commands showed no clear gain and was reverted.
+
+### Corrected capture baseline
+
+These figures precede the HUD, model and geometry fixes above. Each
+row uses 34 paired frames and four 960 × 600 image pairs from one demo.
+Validation ran separately without diagnostics. The three timing columns
+give medians in milliseconds, GL first and Vulkan second. The last column
+is the range across shots of the fraction of pixels with all RGB channels
+within eight levels.
+
+| Map | CPU | GPU | Elapsed | Within eight |
+| --- | ---: | ---: | ---: | ---: |
+| q3dm1 | 1.584 / 1.894 | 2.135 / 2.508 | 3.452 / 3.275 | 99.32–99.53% |
+| q3dm17 | 1.353 / 2.050 | 0.769 / 0.876 | 2.508 / 2.832 | 98.67–99.45% |
+| ojfc-16 | 1.978 / 2.266 | 1.447 / 1.455 | 3.568 / 3.205 | 99.28–99.52% |
+
+### CPU image regression
+
+Set `INSPECT_ONLY=1` when running `frames.sh` to replay the client calls,
+load every registered source, apply power-of-two resampling and picmip,
+and generate all levels without Vulkan. Set `REPLAY` to an existing
+capture for a fully CPU-only run. This exercises the same working slice
+through resampling and reduction, including the change of row stride.
+The regression run covered 307 pictures and 2,171 levels on q3dm1,
+278 and 1,917 on q3dm17, and 172 and 1,103 on ojfc-16.

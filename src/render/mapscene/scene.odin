@@ -21,8 +21,10 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
 Scene :: struct {
+	stitches:int,
 	dropped:u64,
 	grid: Light_Grid,
+	sun: Vec,
 	spans: [dynamic]Span,
 	area_mask:[32]byte,
 	pvs_origin:^Vec,
@@ -52,6 +54,7 @@ Scene :: struct {
 	max_indices, tile_count: int,
 	heads: []int,
 	visible: [dynamic]int,
+	leaf_order: [dynamic]int,
 	cluster, leaf: int,
 	stamp: u64,
 	sky: [6]int,
@@ -79,6 +82,7 @@ destroy :: proc(s: ^Scene) {
 	delete(s.batches)
 	delete(s.heads)
 	delete(s.visible)
+	delete(s.leaf_order)
 	s^ = {}
 }
 
@@ -151,6 +155,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		name:=world.name(shader.name[:])
 		mat:sh.Shader
 		if body,ok:=sh.lookup(&s.library,name);ok do _=sh.parse(body,&mat)
+		set_sun(s,&mat)
 		sky_flags[id]=mat.sky
 		if mat.sky && !have_sky {
 			add_sky(s,&mat)
@@ -216,15 +221,30 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			return engine.raise_error(files.errors,.Drop,"Map geometry budget exceeded")
 		}
 	}
+	if !stitch(s) {return engine.raise_error(files.errors,.Drop,"Stitched geometry budget exceeded")}
 	s.heads = make([]int,len(s.groups))
 	s.max_vertices+=LIGHT_VERTICES
 	s.max_indices+=LIGHT_VERTICES
 	reserve(&s.visible,len(w.leaves))
+	seen:=make([]bool,len(w.leaves))
+	defer delete(seen)
+	order_leaves(s,0,seen)
 	reserve(&s.scratch,max(128,len(s.vertices)))
 	reserve(&s.batches,len(s.groups)*41+16)
 	reserve(&s.output,s.max_vertices)
 	reserve(&s.indices,s.max_indices)
 	return .None
+}
+
+// R_RecursiveWorldNode visits child zero first regardless of eye position.
+// The loader checks node indices and limits the depth of this tree.
+order_leaves :: proc(s:^Scene,node:i32,seen:[]bool) {
+	if node<0 {
+		i:=int(-1-node)
+		if !seen[i] {append(&s.leaf_order,i);seen[i]=true}
+		return
+	}
+	for child in s.w.nodes[node].children do order_leaves(s,child,seen)
 }
 
 mark :: proc(s: ^Scene, c: ^Camera) {
@@ -235,15 +255,14 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		s.cluster = int(here.cluster)
 		clear(&s.visible)
 		pvs := world.cluster_pvs(w,s.cluster)
-		for &l,i in w.leaves {
-			k := int(l.cluster)
+		for i in s.leaf_order {
+			k := int(w.leaves[i].cluster)
 			if s.cluster >= 0 && (k<0 || k>=w.clusters || pvs[k/8] & (1<<uint(k%8)) == 0) { continue }
 			append(&s.visible,i)
 		}
 	}
 	s.stamp += 1
 	for &head in s.heads do head = -1
-	mark_inline(s,c)
 	for i in s.visible {
 		l := &w.leaves[i]
 		if l.area>=0 && l.area<256 && s.area_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
@@ -261,6 +280,19 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			   world.dot(c.eye-w.vertices[surf.first_vertex].xyz,surf.axes[2]) < -8 { continue }
 			f.next = s.heads[f.picture]
 			s.heads[f.picture] = int(n)
+		}
+	}
+	mark_inline(s,c)
+	// Restore submission order within a material. Equal-depth faces
+	// can have different UVs and the last one wins the depth test.
+	for &head in s.heads {
+		i:=head
+		head= -1
+		for i>=0 {
+			next:=s.faces[i].next
+			s.faces[i].next=head
+			head=i
+			i=next
 		}
 	}
 }

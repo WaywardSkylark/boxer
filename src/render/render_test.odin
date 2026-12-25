@@ -114,3 +114,27 @@ movie_poster :: proc(t:^testing.T) {
 	_,bad:=first_frame(data[:32])
 	testing.expect(t,!bad)
 }
+
+@(test)
+round_before_picmip :: proc(t:^testing.T) {
+	data:[3*5*4]byte
+	for &x,i in data do x=byte(i)
+	p:=Pixels{3,5,data[:]}
+	round_picture(&p)
+	testing.expect(t,p.width==2 && p.height==4 && len(p.rgba)==32)
+	// Source column pairs (0,1), (1,2) and row pairs (0,0),
+	// (1,2), (2,3), (4,4) include both in-place and separated reads.
+	for first,y in ([4]int{2,20,32,50}) {
+		for i in 0..<8 do testing.expect(t,p.rgba[y*8+i]==byte(first+i))
+	}
+}
+
+@(test)
+picmip_uses_rounded_dimensions :: proc(t:^testing.T) {
+	data:=make([]byte,66*640*4)
+	defer delete(data)
+	for &b in data do b=137
+	base:=picture_base({66,640,data},true,true)
+	testing.expect(t,base.width==32 && base.height==256 && len(base.rgba)==32*256*4)
+	testing.expect(t,base.rgba[len(base.rgba)-1]==137)
+}

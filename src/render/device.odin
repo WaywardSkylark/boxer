@@ -27,6 +27,8 @@ Renderer :: struct {
 	memory: vk.PhysicalDeviceMemoryProperties,
 	depth_format: vk.Format,
 	graphics, present: u32,
+	timestamp_bits: u32,
+	timing_pool: vk.QueryPool,
 	queue, present_queue: vk.Queue,
 	pool: vk.CommandPool,
 	frames: [FRAME_COUNT]Frame,
@@ -166,6 +168,7 @@ create_device :: proc(r: ^Renderer) -> engine.Kind {
 			best = score
 			r.graphics, r.present, r.depth_format = g, w, depth
 			r.physical, r.properties = p, props
+			r.timestamp_bits = families[g].timestampValidBits
 		}
 	}
 	if best < 0 { return fail(r, "No compatible Vulkan 1.2 graphics queue and depth format") }
@@ -213,6 +216,7 @@ shutdown :: proc(r: ^Renderer) {
 	d := r.device
 	if d != nil {
 		_ = vk.DeviceWaitIdle(d)
+		if r.timing_pool != 0 do vk.DestroyQueryPool(d, r.timing_pool, nil)
 		vk.DestroyCommandPool(d, r.pool, nil)
 		for frame in r.frames do release_frame(d, frame)
 		for slot in r.upload.slots do release_frame(d, slot)
