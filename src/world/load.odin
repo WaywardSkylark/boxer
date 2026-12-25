@@ -274,25 +274,32 @@ tree :: proc(w: ^World, seen: []bool, n: i32, depth: int) -> bool {
 }
 
 check_surfaces :: proc(w: ^World) -> string {
-	for v in w.vertices {
-		if !finite(v.xyz) || !finite(v.normal) || !texture_pair(v.st) ||
-		   !texture_pair(v.light) { return "BSP vertex" }
+	for &v in w.vertices {
+		if !finite(v.xyz) || !finite(v.normal) { return "BSP vertex" }
+		// Some map compilers leave NaN here. Quake III loads those maps.
+		if !texture_pair(v.st) do v.st={}
+		if !texture_pair(v.light) do v.light={}
 	}
 	for &f in w.fogs {
 		_,ok:=name(f.name[:])
-		if !ok || !valid(f.brush,len(w.brushes)) || f.visible < -1 ||
-		   int(f.visible)>=len(w.brushes[f.brush].sides) { return "BSP fog" }
+		if !ok || !valid(f.brush,len(w.brushes)) { return "BSP fog" }
+		if !valid(f.visible,len(w.brushes[f.brush].sides)) do f.visible= -1
 	}
-	for s in w.surfaces {
+	for &s in w.surfaces {
+		// Fields the surface kind does not use can hold anything in maps from
+		// other compilers. Quake III never reads them.
+		if s.kind==2 || s.kind==4 do s.first_index,s.indices=0,0
+		if !finite(s.origin) do s.origin={}
+		for &v in s.axes {
+			if !finite(v) do v={}
+		}
+		// Without its lightmap a surface keeps its vertex light.
+		if int(s.lightmap)>=len(w.lightmaps) do s.lightmap= -3
 		if !valid(s.shader,len(w.shaders)) || s.fog < -1 || int(s.fog)>=len(w.fogs) ||
 		   s.kind<1 || s.kind>4 || !span(s.first_vertex,s.vertices,len(w.vertices)) ||
 		   !span(s.first_index,s.indices,len(w.indices)) || s.indices%3!=0 { return "BSP surface" }
 		if s.kind==2 && (s.columns<3 || s.columns>129 || s.rows<3 || s.rows>129 ||
 		   s.columns%2==0 || s.rows%2==0 || s.rows*s.columns!=s.vertices || s.vertices>1024) { return "BSP patch" }
-		if int(s.lightmap)>=len(w.lightmaps) || !finite(s.origin) { return "BSP lightmap" }
-		for v in s.axes {
-			if !finite(v) { return "BSP surface axis" }
-		}
 		for index in w.indices[s.first_index:s.first_index+s.indices] {
 			if !valid(index,int(s.vertices)) { return "BSP triangle index" }
 		}

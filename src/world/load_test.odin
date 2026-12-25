@@ -231,3 +231,30 @@ terminated_names :: proc(t:^testing.T) {
 	e={}
 	testing.expect(t,load(&w,data,&e)==.None)
 }
+
+// Values left by other map compilers in fields Quake III never reads.
+@(test)
+foreign_maps :: proc(t:^testing.T) {
+	nan:=transmute(f32)u32(0x7fc00000)
+	w:World
+	w.shaders=make([]Shader,1)
+	w.vertices=make([]Vertex,9)
+	w.indices=make([]i32,3)
+	w.surfaces=make([]Surface,2)
+	w.brushes=make([]Brush,1)
+	w.fogs=make([]Fog,1)
+	defer {delete(w.shaders);delete(w.vertices);delete(w.indices);delete(w.surfaces);delete(w.brushes);delete(w.fogs)}
+	w.vertices[0].light={nan,1}
+	w.fogs[0].visible= -1880496
+	w.surfaces[0]=Surface{kind=2,fog= -1,vertices=9,columns=3,rows=3,first_index=99,indices=6,lightmap=4,origin={nan,0,0}}
+	w.surfaces[1]=Surface{kind=1,fog= -1,vertices=9,indices=3,lightmap= -1,axes={2={0,0,1}}}
+	testing.expect_value(t,check_surfaces(&w),"")
+	testing.expect(t,w.vertices[0].light=={} && w.fogs[0].visible== -1)
+	testing.expect(t,w.surfaces[0].indices==0 && w.surfaces[0].lightmap== -3 && w.surfaces[0].origin=={})
+	testing.expect(t,w.surfaces[1].axes[2]==Vec{0,0,1})
+	w.indices[1]=9
+	testing.expect_value(t,check_surfaces(&w),"BSP triangle index")
+	w.indices[1]=0
+	w.vertices[0].xyz.x=nan
+	testing.expect_value(t,check_surfaces(&w),"BSP vertex")
+}
