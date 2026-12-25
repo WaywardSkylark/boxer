@@ -1,10 +1,11 @@
 # iOdinquake3 | Engine roadmap
 
-**Revised plan · 24 December 2026 · Work has not started**
+The engine runs the original game modules in an Odin client and server.
+See [build and play](../README.md#build-and-play), [version 1 scope](scope.md)
+and [verification](verification.md) for current requirements and checks.
 
-Write the ioquake3 engine in Odin and run Quake III Arena on it, unmodified. This is a project of its own. Our games come later, and each one starts from its own copy of the finished engine.
-
-**Done means:** Quake III plays on the Odin engine, alone against bots and online with normal ioquake3 players and servers. None of the engine's own C code is left.
+The stages below record the original goals and acceptance criteria. They
+do not imply every comparison has passed on every system.
 
 Checked against ioquake3 commit `2d3151f65e23f5959020ba030d68db546b6729f5` (15 December 2026). Line counts are from that commit and are rounded.
 
@@ -15,34 +16,30 @@ Checked against ioquake3 commit `2d3151f65e23f5959020ba030d68db546b6729f5` (15 D
 | Starting point | A new Odin program from the first day. ioquake3 stays beside it, unchanged, as the reference to compare with |
 | Game code | Quake III's own compiled game files (QVM) run as they are. Movement, weapons, menus and bot behaviour are not ported |
 | Renderer | Vulkan 1.2 from the first picture. No OpenGL in our engine |
-| Borrowed C code | Only the bot library, until stage 7 |
-| Outside libraries | May stay in C. In practice only the window library should be needed |
+| Engine code | Odin, including the bot library. Only comparison tools use ioquake3 C |
+| External dependencies | SDL3 and platform libraries, with Vulkan for graphics. See [notices](../NOTICE.md) |
 | File types | Read in Odin, for Quake III now and for our own games later |
 | Compatibility | Quake III's maps, models, settings, recordings and network protocol (71) stay exactly as they are |
-| Systems | Linux x86-64 and Windows x64, both tested from stage 2 |
+| Systems | Linux x86-64 and Windows x64 |
 | Licence | GPL-2.0-or-later. Ported files keep the original copyright notice |
 
 **Why start in Odin.** The other way is to keep the C program and swap pieces inside it. The central code (files, settings, commands, memory, errors) shares so much state that every swap needs an adapter, which is then thrown away. A separate program avoids that, and the original stays playable for comparing.
 
-**What it costs.** Our engine can't be played on until stage 4, so stages 2 and 3 depend on their comparisons.
-
-**Why Vulkan 1.2.** It is what both test computers support today: the Linux one has 1.3 features, the Windows one has 1.2 with its present driver. Newer features may be used where they are found, never required. Vulkan checks our code with its validation layers, which OpenGL has no equal to. ioquake3 keeps drawing with OpenGL, in its own program, and is what we compare pictures with.
+Vulkan 1.2 is the graphics baseline. The reference renderer runs separately for image comparisons.
 
 ### File types in Quake III
 
 | Type | How it is read |
 |---|---|
-| pk3 archives | Odin's core library unpacks them; the search order is ours to write |
+| pk3 archives | Engine package search and ZIP reader with Deflate support |
 | jpg, tga, png | Odin's core library |
 | wav | Small reader of our own |
-| bsp maps, md3 models | Written here. OdinRay already has a tested Odin md3 reader to start from |
+| bsp maps, md3 models | Engine map and model readers |
 | qvm game files, roq videos, aas bot maps | Written in stages 3, 6 and 7 |
 
 Decoding a jpg can differ by a shade between libraries, so picture comparisons need a small tolerance.
 
-### Left out of the first version
-
-Team Arena, voice chat, OpenGL, Ogg and Opus sound, video recording, HTTP downloads, macOS and browsers. Quake III needs none of them. Any of them can be added later.
+See [version 1 scope](scope.md) for format and feature limits.
 
 ## Stages
 
@@ -58,7 +55,7 @@ Team Arena, voice chat, OpenGL, Ogg and Opus sound, video recording, HTTP downlo
 
 **Stages 4 and 5 run side by side.** The renderer needs only the files from stage 2 and the maps from 3.1, so it does not wait for the server.
 
-Each stage is a point where we can stop, look and decide. Dates come after stage 2, from how long the work really took.
+The comparisons under `tools` exercise individual stages independently.
 
 ### Stage 1 | Reference
 
@@ -82,7 +79,7 @@ Each stage is a point where we can stop, look and decide. Dates come after stage
 ### Stage 4 | Server
 
 - **4.1 Server loop.** Joining, leaving, map changes, votes, restarts, and what each player can see.
-- **4.2 Game calls.** Everything the game file asks of the engine. Bots may use the borrowed library or be off.
+- **4.2 Game calls.** Everything the game file asks of the engine. Bot calls use the library in stage 7.
 - **4.3 Play test.** Normal ioquake3 clients, with the default pure setting on. Repeat with delayed and lost packets, using ioquake3's own test settings. *Pass:* a whole match, a map change and a reconnect.
 
 ### Stage 5 | Vulkan renderer
@@ -105,7 +102,7 @@ Each stage is a point where we can stop, look and decide. Dates come after stage
 
 - **7.1 Bot library.** Finding paths, goals, weapons and chat, from Quake III's own aas files.
 - **7.2 Single player.** Every tier, start to finish.
-- **7.3 Close-out.** Remove the last borrowed code. Clean builds on both systems, notices, and a list of what is left out.
+- **7.3 Close-out.** Check [engine dependencies and clean builds](verification.md), [notices](../NOTICE.md) and [scope](scope.md).
 
 ## After the engine | Our games
 
@@ -135,7 +132,3 @@ Each stage is a point where we can stop, look and decide. Dates come after stage
 4. **Say what was run.** Passed, failed, blocked and not run are four different things.
 5. **No Quake III data in the project,** and no results that contain it. Tests make their own small files; checks against the real game run only where it is installed.
 6. **Keep the project public-ready.** Facts about the program only. Who does what stays on the task board.
-
-## To start
-
-Begin with 1.1. When it passes, 1.2, 1.3 and 2.1 can run side by side. 2.2 to 2.4 follow once 2.1 is decided.

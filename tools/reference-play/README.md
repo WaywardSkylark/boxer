@@ -105,13 +105,4 @@ Every match uses a one-minute timelimit and no fraglimit after the game loads it
 
 Use `clientinfo`, `configstrings`, `showip`, `fs_openedList` and `fs_referencedList` to inspect the client. The userinfo display omits passwords, keys and the GUID. `model` sets both body and head. Tab completes player names after `sayto` and commands and variables after `rcon`. The rcon test uses a synthetic credential on loopback and checks that a quoted argument reaches the server parser intact. The original rcon protocol sends its password in cleartext.
 
-## Remaining startup and frame differences
-
-Suggested order for the client program, based on the reference Com_Init, CL_Init and CL_Frame. Optional features depend on the C build.
-
-| Order | C entry point | Work remaining |
-| --- | --- | --- |
-| 4 | CL_Init, CL_Frame | Complete download settings and optional HTTP setup, service transfers, and continue drawing and mixing while disconnected for downloads. |
-| 5 | CL_Init, CL_Frame | Add automatic demo recording, demo name completion, timedemo logging and AVI commands with fixed-rate capture. |
-| 7 | Com_Init, CL_Frame | Add event journaling, PID and abnormal-exit handling, logging, diagnostics, timing graphs and optional command pipe input. |
-| 8 | CL_Init, CL_Frame | Add optional voice capture and Mumble integration. |
+See [version 1 scope](../../docs/scope.md) for remaining differences in startup, recording, downloads and voice support.

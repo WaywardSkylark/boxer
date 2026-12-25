@@ -16,6 +16,8 @@ static int tree(node_t *n, int *next) {
     return (*next)++;
 }
 static void tables(void) {
+    puts("// SPDX-License-Identifier: GPL-2.0-or-later");
+    puts("// Portions adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.");
     puts("package protocol\n\n// From MSG_initHuffman via reference-protocol tables.\n@(private)\n@(rodata)\nCODES := [256]struct {bits: u16, width: int} {");
     for(int i=0;i<256;i++) {
         byte buf[4]={0};
