@@ -180,11 +180,9 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		m:=owners[i]
 		if (i<start || i>=end) && m==nil && !game_owned {continue}
 		surf := &w.surfaces[i]
-		if w.shaders[surf.shader].flags & NODRAW != 0 { continue }
 		face := &s.faces[i]
-		if surf.kind==4 {face.picture=FLARE_FACE; continue}
-		if surf.vertices==0 {continue}
-		if sky_flags[surf.shader] {
+		// Some maps mark the sky boundary NODRAW as well as SKY.
+		if sky_flags[surf.shader] && surf.vertices>0 {
 			// Sky geometry is not emitted as an ordinary face. Retain its
 			// bounds for each view, including a portal's separate PVS.
 			verts:=w.vertices[surf.first_vertex:surf.first_vertex+surf.vertices]
@@ -199,6 +197,9 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			append(&s.sky_bounds,b)
 			continue
 		}
+		if w.shaders[surf.shader].flags & NODRAW != 0 {continue}
+		if surf.kind==4 {face.picture=FLARE_FACE; continue}
+		if surf.vertices==0 {continue}
 		lm:=lightmap_index(surf)
 		face.picture=group(s,int(surf.shader),lm,int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {

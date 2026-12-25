@@ -299,7 +299,7 @@ sky_visibility_per_view :: proc(t:^testing.T) {
 	w.leaf_surfaces=[]i32{0}
 	w.surfaces=[]world.Surface{{kind=1,vertices=3}}
 	w.vertices=[]world.Vertex{{xyz={-15,-5,-5}},{xyz={-15,5,-5}},{xyz={-15,0,5}}}
-	w.shaders=[]world.Shader{{flags=SKY}}
+	w.shaders=[]world.Shader{{flags=SKY|NODRAW}}
 	copy(w.shaders[0].name[:],"skybox")
 	w.models=[]world.Model{{surfaces=1}}
 	w.visibility=[]byte{1,2}
