@@ -133,7 +133,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 			}
 			s.output[base+j]={pos,uv,color}
 		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order})
 	}
 	if inline_lights do project_lights(s,&m.group,first,count,input.entity)
 	if extra {
@@ -144,7 +144,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
 			s.output[base+j]={pos,fog_uv(f,g.view,pos),f.color}
 		}
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon,m.group.shader_order})
 	}
 }
 

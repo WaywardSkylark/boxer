@@ -8,6 +8,7 @@ import sh "../script"
 Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
 Pass :: struct { mode:int, pictures:[8]int }
 Group :: struct {
+	shader_order:u16,
 	light_modes:[2]int,
 	shader,fog,fog_mode:int,
 	program: sh.Shader,
@@ -25,6 +26,13 @@ mode :: proc(s:^Scene,m:Mode) -> int {
 }
 
 register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
+	// SortNewShader inserts after equal classes. Number transparent
+	// groups once, including late registration. The level caps are
+	// 4096 world groups and 16384 materials. Leave opaque ties alone.
+	if program.sort>3 && g.shader_order==0 {
+		s.last_shader_order+=1
+		g.shader_order=s.last_shader_order
+	}
 	set_sun(s,program)
 	for &p,i in program.stages[:program.count] {
 		pass:=&g.passes[i]
@@ -143,13 +151,13 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 				dst[j]={v.pos,uv,color}
 			}
 		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order})
 	}
 	project_lights(s,g,first,count)
 	if g.fog_mode>=0 {
 		fog:=&s.fogs[g.fog]
 		base:=len(s.output)
 		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order})
 	}
 }

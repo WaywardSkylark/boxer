@@ -20,7 +20,7 @@ Face :: struct {
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16 }
 Scene :: struct {
 	settings:Settings,
 	stitches:int,
@@ -44,6 +44,7 @@ Scene :: struct {
 	lookup:map[[3]int]int,
 	modes:[dynamic]Mode,
 	order:[dynamic]int,
+	last_shader_order:u16,
 	output:[dynamic]Draw_Vertex,
 	scratch:[dynamic]Vertex,
 	max_vertices:int,
@@ -353,7 +354,7 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 		for pic,i in s.sky {
 			k:=u32(4*i)
 			append(&s.indices,k,k+1,k+2,k+2,k+3,k)
-			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false})
+			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false,0})
 		}
 	}
 	if s.sky_visible do draw_clouds(s,c)

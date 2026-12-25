@@ -246,3 +246,65 @@ overbright_hud_and_video :: proc(t:^testing.T) {
 	_=draw_stretch_pic(&g,0,0,640,480,0,0,1,1,movie)
 	testing.expect(t,g.scene.output[4].color==[4]byte{127,127,127,255})
 }
+
+@(test)
+crossing_translucent_sprites :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files,config={width=640,height=480}}
+	defer shutdown(&g)
+	cfg:api.Config
+	testing.expect(t,begin_level(&g,&cfg)==.None)
+	s:=&g.scene
+	data:[dynamic]byte
+	append(&data,`smoke {
+		{ map *white blendFunc blend rgbGen vertex alphaGen vertex }
+	}
+	glow {
+		{ map *white blendFunc blend rgbGen vertex alphaGen vertex }
+	}
+	twopass {
+		{ map *white blendFunc blend rgbGen vertex }
+		{ map *white blendFunc add rgbGen vertex }
+	}`)
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	smoke,_:=register_shader(&g,"smoke")
+	glow,_:=register_shader(&g,"glow")
+	testing.expect(t,smoke>0 && glow>smoke && end_level(&g)==.None)
+	r:=api.Refdef{width=640,height=480,view_axis={{1,0,0},{0,1,0},{0,0,1}},flags=api.RDF_NOWORLDMODEL,fov_x=90,fov_y=70}
+	begin_frame(&g,100)
+	// Reverse submission order. The center ray hits both quads.
+	e:=api.Entity{kind=.Sprite,origin={100,1,0},radius=8,custom_shader=glow,shader_rgba={0,0,255,128}}
+	_=add_entity(&g,&e)
+	e.origin={101,-1,0}
+	e.custom_shader=smoke
+	e.shader_rgba={255,0,0,128}
+	_=add_entity(&g,&e)
+	testing.expect(t,render_scene(&g,&r)==.None && len(s.batches)==2)
+	center:[3]int
+	for b in s.batches {
+		testing.expect(t,b.picture==WHITE && s.modes[b.mode].state&255==0x65 && b.sort==9)
+		color:=s.output[b.base].color
+		a:=int(color[3])
+		for &x,k in center do x=(int(color[k])*a+x*(255-a)+127)/255
+	}
+	// The first registered layer contributes through the second.
+	testing.expect(t,center==[3]int{64,0,128})
+
+	begin_frame(&g,116)
+	late,status:=register_shader(&g,"twopass")
+	testing.expect(t,status==.None && late>glow)
+	e.custom_shader=late
+	_=add_entity(&g,&e)
+	e.custom_shader=smoke
+	_=add_entity(&g,&e)
+	testing.expect(t,render_scene(&g,&r)==.None && len(s.batches)==3)
+	if len(s.batches)!=3 {return}
+	a,b,c:=s.batches[0],s.batches[1],s.batches[2]
+	testing.expect(t,a.shader_order<b.shader_order && b.shader_order==c.shader_order)
+	testing.expect(t,b.first==c.first && b.first!=a.first)
+	testing.expect(t,s.modes[b.mode].state&255==0x65 && s.modes[c.mode].state&255==0x22)
+}

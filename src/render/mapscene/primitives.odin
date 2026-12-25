@@ -187,9 +187,12 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub:bool) {
 		if e.kind!=.Model && e.renderfx&(sub ? api.RF_FIRST_PERSON : api.RF_THIRD_PERSON)==0 do effect(g,&c,&e)
 	}
 	first:=s.spans[len(s.spans)-1].first
-	// Keep a shader's passes together and preserve submission order on
-	// ties. Sort just this view, leaving HUD and portal spans intact.
-	slice.stable_sort_by(s.batches[first:],proc(a,b:Batch) -> bool {return a.sort<b.sort})
+	// Within a transparent class the earlier shader draws first. Its
+	// stages, including fog, share one key and keep submission order.
+	slice.stable_sort_by(s.batches[first:],proc(a,b:Batch) -> bool {
+		if a.sort!=b.sort {return a.sort<b.sort}
+		return a.shader_order<b.shader_order
+	})
 	if g.flares && !no_world && !s.settings.no_world do draw_flares(g,&c,r,first,sub)
 }
 
