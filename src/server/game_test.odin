@@ -124,6 +124,28 @@ log_reopen :: proc(t:^testing.T) {
     data,read_err:=os.read_entire_file(path,context.allocator)
     defer delete(data)
     testing.expect(t,read_err==nil && string(data)=="abcabc")
+
+    // A full log queue is nonfatal. Warn only once through subsequent
+    // writes and shutdown, even when the worker reports failure at close.
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,&fs,1)
+    defer destroy(s)
+    warnings:int
+    s.host=&warnings
+    s.log=proc(host:rawptr,text:string) {
+        if strings.contains(text,"games.log") do (cast(^int)host)^+=1
+    }
+    file_service(s,g,&m,trap_args(10,64,4,2))
+    stream:=g.handles[1].stream
+    testing.expect(t,stream!=nil)
+    if stream==nil do return
+    big:=make([]byte,256*1024+1)
+    defer delete(big)
+    testing.expect(t,!files.append_bytes(stream,big))
+    for _ in 0..<2 do file_service(s,g,&m,trap_args(12,128,3,1))
+    close_file(&g.handles[1])
+    testing.expect(t,warnings==1 && e.errors.pending==.None)
 }
 
 @(test)

@@ -3,31 +3,39 @@ package server
 
 import "core:strings"
 import "../core"
+import c "../console"
 import "../vm"
 import "../files"
 
 Handle :: struct {
     path: string,
     stream:^files.Append_Stream,
+    log_console:^c.Console,
     data: [dynamic]byte,
     pos: int,
     mode: i32,
     used: bool,
 }
 
+log_failure :: proc(h:^Handle) {
+    if h.log_console==nil do return
+    c.say(h.log_console,"Stopped logging to %s: write failed.\n",h.path)
+    h.log_console=nil
+}
+
 close_file :: proc(h: ^Handle) {
-    if h.stream!=nil do files.close_append(h.stream)
+    if h.stream!=nil && !files.close_append(h.stream) do log_failure(h)
     delete(h.path)
     delete(h.data)
     h^ = {}
 }
 
 file_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Kind) {
-    return vm_files(s.fs,value(s,"fs_game"),g.handles[:],m,a)
+    return vm_files(s.fs,value(s,"fs_game"),g.handles[:],m,a,&s.console)
 }
 
 // Shared by qagame, cgame and UI. Each VM owns its handle table.
-vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16]i32) -> (answer:i32,failure:core.Kind) {
+vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16]i32,log_console:^c.Console=nil) -> (answer:i32,failure:core.Kind) {
     errors:=&m.runtime.engine.errors
     if fs == nil do return 0,core.raise_error(errors,.Drop,"game files unavailable")
     op,x,y,z := a[0],a[1],a[2],a[3]
@@ -57,6 +65,7 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         if z>=2 {
             h.stream=files.open_append(fs,h.path)
             if h.stream==nil { close_file(h); return -1,.None }
+            h.log_console=log_console
             h.used,h.mode=true,z
             dst^=i32(index)
             return 0,.None
@@ -97,7 +106,10 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         // A failed log is nonfatal. Keep its handle until the game closes
         // it so later writes cannot refer to a different file.
         if h.stream!=nil {
-            if !files.append_bytes(h.stream,buffer,h.mode==3) do return -1,.None
+            if !files.append_bytes(h.stream,buffer,h.mode==3) {
+                log_failure(h)
+                return -1,.None
+            }
             return 0,.None
         }
         src := buffer
