@@ -258,3 +258,24 @@ foreign_maps :: proc(t:^testing.T) {
 	w.vertices[0].xyz.x=nan
 	testing.expect_value(t,check_surfaces(&w),"BSP vertex")
 }
+
+@(test)
+portal_lifetime :: proc(t:^testing.T) {
+	data:=fixture()
+	defer delete(data)
+	e:engine.Errors
+	w:World
+	defer destroy(&w)
+	testing.expect(t,load(&w,data,&e)==.None)
+	for _ in 0..<2 do testing.expect(t,adjust_portal(&w,0,1,true,&e)==.None)
+	reset_portals(&w)
+	row:[1]byte
+	testing.expect(t,write_area_bits(&w,row[:],0)==1 && row[0]==1)
+	// Portal views accumulate into one snapshot. Area -1 admits every room.
+	testing.expect(t,write_area_bits(&w,row[:],1)==1 && row[0]==3)
+	testing.expect(t,write_area_bits(&w,row[:],-1)==1 && row[0]==255)
+	testing.expect(t,adjust_portal(&w,1,0,true,&e)==.None)
+	testing.expect(t,adjust_portal(&w,0,1,false,&e)==.None)
+	connected,_:=areas_connected(&w,0,1,&e)
+	testing.expect(t,!connected)
+}

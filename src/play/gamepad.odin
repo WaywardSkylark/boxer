@@ -85,12 +85,18 @@ axis_binding :: proc(s:^sh.Shell,key:int)->(axis:int,sign:i32) {
     return 0,0
 }
 
+// A focus or catcher change can release the shell key before SDL reports
+// the physical release. Do not send a second minus command or count it twice.
+pad_key :: proc(s:^sh.Shell,key:int,pressed:bool,now:i32) {
+    if pressed || s.down[key] do sh.key_event(s,key,pressed,now)
+}
+
 pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
     pad,s,now:=&p.display.pad,&p.shell,i32(p.wall)
     first:=sh.key_number("PAD0_A")
     for pressed,i in buttons {
         if pressed!=pad.buttons[i] {
-            sh.key_event(s,first+i+(i>=15 ? 10 : 0),pressed,now)
+            pad_key(s,first+i+(i>=15 ? 10 : 0),pressed,now)
         }
     }
     pad.buttons=buttons
@@ -118,7 +124,7 @@ pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
     // Release the old direction first when a stick crosses the origin.
     for down in ([2]bool{false,true}) {
         for held,i in directions {
-            if held==down && held!=pad.directions[i] do sh.key_event(s,base+i,held,now)
+            if held==down && held!=pad.directions[i] do pad_key(s,base+i,held,now)
         }
     }
     pad.directions=directions

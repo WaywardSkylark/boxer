@@ -45,6 +45,7 @@ dispatch :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
     op,x,y,z:=a[0],a[1],a[2],a[3]
     if is_media(ui,op) do return media_call(h,m,ui,a)
     if ui {
+        if op==36 do x=i32(engine_key(h,int(x)))
         op=ui_common(op)
         if op<0 do return ui_service(h,m,a)
     }
@@ -172,11 +173,25 @@ ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Ki
         dst:=vm.span(m,z,int(a[4])) or_return
         if dir=="$modlist" do return i32(files.mod_list(h.fs,dst)),.None
         return i32(files.file_list(h.fs,dir,ext,dst)),.None
-    case 33: return 0,put(m,y,z,key_name(int(x)))
-    case 34: return 0,put(m,y,z,x>=0 && x<KEY_COUNT ? s.bindings[x] : "")
+    case 33:
+        key:=engine_key(h,int(x))
+        // Two labels and " or " must fit the stock 32-byte name buffer.
+        if h.ui.stock_modes && key>=PAD_FIRST && key<PAD_FIRST+len(PAD_LABELS) {
+            return 0,put(m,y,z,PAD_LABELS[key-PAD_FIRST])
+        }
+        return 0,put(m,y,z,key_name(key))
+    case 34:
+        if h.ui.stock_modes && x==0 do scan_pad_keys(h)
+        key:=engine_key(h,int(x))
+        return 0,put(m,y,z,key>=0 && key<KEY_COUNT ? s.bindings[key] : "")
     case 35:
         cmd:=string_at(m,y) or_return
-        bind_key(s,int(x),cmd)
+        key:=engine_key(h,int(x))
+        // A console bind can claim a borrowed JOY slot while Controls is
+        // still open. Ignore the stale write until the next binding scan.
+        i:=int(x)-JOY_FIRST
+        if h.ui.stock_modes && i>=0 && i<len(h.ui.pad_keys) && h.ui.pad_keys[i]!=0 && key==int(x) do return 0,.None
+        bind_key(s,key,cmd)
     case 37: return i32(s.overwrite),.None
     case 38: s.overwrite=x!=0
     case 39: clear_keys(s)

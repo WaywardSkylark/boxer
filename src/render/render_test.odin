@@ -244,3 +244,15 @@ wrapped_mips :: proc(t:^testing.T) {
 		testing.expect(t,len(p.rgba)==8 && p.rgba[0]==0 && p.rgba[7]==7)
 	}
 }
+
+@(test)
+sky_depth_range :: proc(t:^testing.T) {
+	vp:=vk.Viewport{maxDepth=1}
+	testing.expect(t,set_depth_range(&vp,true,false))
+	testing.expect(t,vp.minDepth==1 && vp.maxDepth==1)
+	testing.expect(t,!set_depth_range(&vp,true,false))
+	testing.expect(t,set_depth_range(&vp,false,true))
+	testing.expect(t,vp.minDepth==0 && vp.maxDepth==0.3)
+	testing.expect(t,set_depth_range(&vp,false,false))
+	testing.expect(t,vp.minDepth==0 && vp.maxDepth==1)
+}

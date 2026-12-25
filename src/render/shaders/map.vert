@@ -8,7 +8,6 @@ layout(location=1) out vec4 color;
 layout(location=2) flat out uint test;
 void main() {
     gl_Position = camera.mvp * vec4(position,1);
-    if ((camera.options & 8u) != 0u) gl_Position.z = gl_Position.w;
     uv = texture_uv;
     color = vertex_color;
     test = camera.options & 7u;

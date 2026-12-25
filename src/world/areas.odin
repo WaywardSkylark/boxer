@@ -53,3 +53,9 @@ write_area_bits :: proc(w:^World,bits:[]byte,a:int)->int {
 	}
 	return n
 }
+
+// Portal references belong to the game entities, even when the BSP is reused.
+reset_portals :: proc(w:^World) {
+	for &n in w.portals do n=0
+	for &a,i in w.flood do a=i32(i)
+}

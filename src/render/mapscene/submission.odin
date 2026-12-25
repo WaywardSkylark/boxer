@@ -194,7 +194,8 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 			}
 			clear(&s.scratch)
 			append(&s.scratch,..s.vertices[f.start:f.start+f.count])
-			tmp:=Material{group=s.groups[f.picture]}
+			group:=brush_shader(&s.groups[f.picture])
+			tmp:=Material{group=group^,offset=group.time_offset}
 			submit(g,&obj,&tmp,&inputs,first,true,int(surf.fog),true)
 		}
 		return

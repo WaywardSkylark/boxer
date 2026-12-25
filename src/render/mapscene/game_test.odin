@@ -4,6 +4,7 @@ package mapscene
 import "core:testing"
 import engine "../../core"
 import fs "../../files"
+import world "../../world"
 import "../api"
 import "../md3"
 import sh "../script"
@@ -307,4 +308,112 @@ crossing_translucent_sprites :: proc(t:^testing.T) {
 	testing.expect(t,a.shader_order<b.shader_order && b.shader_order==c.shader_order)
 	testing.expect(t,b.first==c.first && b.first!=a.first)
 	testing.expect(t,s.modes[b.mode].state&255==0x65 && s.modes[c.mode].state&255==0x22)
+}
+
+@(test)
+missing_outer_sky_keeps_clouds :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	s:Scene
+	defer destroy(&s)
+	data:[dynamic]byte
+	append(&data,"sky { skyparms full 128 -\n { map low\n depthWrite }\n { map high\n blendfunc add }\n}")
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-1}}}
+	w.leaves=[]world.Leaf{{}}
+	w.models=[]world.Model{{}}
+	w.shaders=[]world.Shader{{flags=SKY}}
+	copy(w.shaders[0].name[:],"sky")
+	testing.expect(t,build(&s,&w,&files,true)==.None)
+	testing.expect(t,!s.has_sky && len(s.sources)==2 && len(s.vertices)==0)
+	c:=camera({},1)
+	draw_clouds(&s,&c)
+	testing.expect(t,len(s.batches)==2 && s.batches[0].sky && s.batches[1].sky)
+}
+
+@(test)
+remap_brush_surfaces :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files}
+	defer shutdown(&g)
+	cfg:api.Config
+	_=begin_level(&g,&cfg)
+	s:=&g.scene
+	s.w=&g.bsp
+	shaders:[2]world.Shader
+	copy(shaders[0].name[:],"wall")
+	copy(shaders[1].name[:],"panel")
+	s.w.shaders=shaders[:]
+	s.w.surfaces=[]world.Surface{{indices=3,fog= -1}}
+	s.w.indices=[]i32{0,1,2}
+	s.w.models=[]world.Model{{},{surfaces=1}}
+	mesh:=new(Mesh)
+	mesh.inline_id=1
+	append(&g.models,mesh)
+	src:=group(s,0,-1,-1)
+	dst:=group(s,1,-1,-1)
+	s.faces=make([]Face,1)
+	s.faces[0]=Face{picture=src,next= -1,count=3}
+	resize(&s.vertices,3)
+	reserve(&s.output,64)
+	reserve(&s.indices,64)
+	reserve(&s.scratch,64)
+	reserve(&s.batches,16)
+	c:=camera({},1)
+	e:=api.Entity{kind=.Model,model=1,axis={{1,0,0},{0,1,0},{0,0,1}}}
+	// The brush model also subtracts the entity's own shader clock.
+	s.time=2
+	e.shader_time=1
+	panel:=&s.groups[dst]
+	panel.program.stages[0].animation=2
+	panel.program.stages[0].speed=1
+	panel.passes[0].pictures[1]=WHITE
+	for name,i in ([]string{"panel","wall"}) {
+		testing.expect(t,remap_shader(&g,"WALL",name,"1")==.None)
+		clear(&s.batches)
+		emit(s,&c,&s.groups[src],0)
+		draw_mesh(&g,&c,&e,false,false)
+		want:=s.groups[i==0 ? dst : src].passes[0].pictures[0]
+		testing.expect(t,len(s.batches)==2)
+		for b,j in s.batches do testing.expect(t,b.picture==(i==0 && j==0 ? WHITE : want))
+	}
+	// A destination first registered at runtime can add a lightmap pass.
+	testing.expect(t,remap_shader(&g,"wall.tga","$whiteimage","0")==.None)
+	clear(&s.batches)
+	emit(s,&c,&s.groups[src],0)
+	draw_mesh(&g,&c,&e,false,false)
+	testing.expect(t,len(s.batches)==4)
+	for b,j in s.batches do testing.expect(t,b.picture==(j%2==0 ? ATLAS : WHITE))
+}
+
+@(test)
+remap_beyond_buffers :: proc(t:^testing.T) {
+	w:world.World
+	w.surfaces=[]world.Surface{{indices=3,fog= -1}}
+	w.indices=[]i32{0,1,2}
+	s:=Scene{w=&w,tile_count=1,faces=[]Face{{next= -1,count=3}}}
+	resize(&s.vertices,3)
+	defer {delete(s.vertices);delete(s.output);delete(s.indices);delete(s.scratch);delete(s.batches)}
+	reserve(&s.output,5)
+	reserve(&s.indices,16)
+	reserve(&s.batches,16)
+	wall,panel:=new(Group),new(Group)
+	defer {free(wall);free(panel)}
+	wall.fog,wall.fog_mode,wall.program.count= -1,-1,1
+	panel^=wall^
+	panel.program.count=2
+	c:=camera({},1)
+	emit(&s,&c,wall,0)
+	testing.expect(t,len(s.output)==3 && len(s.batches)==1 && s.dropped==0)
+	clear(&s.output);clear(&s.indices);clear(&s.batches)
+	wall.remap=panel
+	emit(&s,&c,wall,0)
+	testing.expect(t,len(s.output)==0 && cap(s.output)==5 && len(s.indices)==0 && len(s.batches)==0 && s.dropped==1)
 }

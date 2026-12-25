@@ -8,6 +8,7 @@ import c "../console"
 import "../core"
 import "../files"
 import net "../net"
+import cm "../world"
 
 dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
@@ -109,6 +110,7 @@ restart_map :: proc(s: ^Server,delay: i32) -> core.Kind {
         if cl.state == .Primed do cl.old_time = s.level.restart_at
     }
     stop_game(s,true) or_return
+    cm.reset_portals(&s.bsp)
     copy(g.module.memory,g.initial)
     g.seed = s.clock
     initialize_game(s,g,true) or_return

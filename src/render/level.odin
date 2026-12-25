@@ -84,7 +84,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 	level:=l.scene
 	start:=len(l.pictures)
 	if start==len(level.sources) {return .None}
-	grid_id, sky_id := -1,-1
+	grid_id := -1
 	for i in start..<len(level.sources) {
 		if r.window!=nil && (i-start)%32==31 do sdl.PumpEvents()
 		source:=level.sources[i]
@@ -97,16 +97,9 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)
 		if !found {
-			if level.has_sky && i <= level.sky[5] {
-				if sky_id < 0 {
-					sky_id = add_picture(r,Pixels{1,1,[]byte{45,64,92,255}},false) or_return
-				}
-				append(&l.pictures,sky_id)
-			} else {
-				if grid_id < 0 { grid_id = add_picture(r,p) or_return }
-				append(&l.pictures,grid_id)
-				l.missing += 1
-			}
+			if grid_id < 0 { grid_id = add_picture(r,p) or_return }
+			append(&l.pictures,grid_id)
+			l.missing += 1
 			continue
 		}
 		// Sky and explicitly unscaled stages retain level zero.
@@ -145,14 +138,12 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	last:=-1
 	camera:=&l.camera
 	span:=0
-	weapon:=false
 	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
 	for i in 0..=len(s.batches) {
 		for span<len(s.spans) && s.spans[span].first==i {
 			view:=&s.spans[span]
 			span+=1
 			camera=&view.camera
-			weapon=false
 			vp=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
 			vk.CmdSetViewport(cmd,0,1,&vp)
 			rect:=visible_rect(view.x,view.y,view.width,view.height,r.target.size)
@@ -173,9 +164,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		}
 		if i==len(s.batches) {break}
 		batch:=s.batches[i]
-		if weapon!=batch.weapon {
-			weapon=batch.weapon
-			vp.maxDepth=weapon ? 0.3 : 1
+		if set_depth_range(&vp,batch.sky,batch.weapon) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
 		if last!=batch.mode {
@@ -185,7 +174,6 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		mvp:=batch.sky ? camera.sky : camera.transform
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
 		options:=s.modes[batch.mode].state>>28
-		if batch.sky do options|=8
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		id:=l.white
 		if batch.picture==ms.ATLAS {id=l.atlas}
@@ -196,6 +184,16 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
+}
+
+// As in RB_StageIteratorSky, collapse depth after perspective division.
+// Setting clip z to w can still leave different depths across triangles.
+set_depth_range :: proc(vp:^vk.Viewport,sky,weapon:bool) -> bool {
+	lo:=f32(sky ? 1 : 0)
+	hi:=f32(weapon && !sky ? 0.3 : 1)
+	if vp.minDepth==lo && vp.maxDepth==hi {return false}
+	vp.minDepth,vp.maxDepth=lo,hi
+	return true
 }
 
 // Scissors and clears must lie inside the target. Viewports need not.
