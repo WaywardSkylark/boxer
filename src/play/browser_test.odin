@@ -24,8 +24,11 @@ browser_packets :: proc(t:^testing.T) {
     browser_reply(p,master,reply)
     testing.expect(t,len(b.lists[2])==1 && b.lists[2][0].address==addr)
     ping(p,addr)
+    p.wall=10
+    browser_reply(p,addr,net.packet(buf[:],"infoResponse\n\\protocol\\99\\hostname\\other\n"))
+    testing.expect(t,b.lists[2][0].ping<0)
     p.wall=25
-    browser_reply(p,addr,net.packet(buf[:],"infoResponse\n\\protocol\\71\\hostname\\local\n"))
+    browser_reply(p,addr,net.packet(buf[:],"infoResponse\n\\protocol\\68\\hostname\\local\n"))
     testing.expect(t,b.lists[2][0].ping==25 && b.lists[2][0].name=="local")
     text:[1024]byte
     testing.expect(t,!status(p,"127.0.0.1",text[:]))

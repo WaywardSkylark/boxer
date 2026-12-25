@@ -103,7 +103,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
         {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath",home,c.INIT},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
-        {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT},{"timedemo","0",0},
+        {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",0},

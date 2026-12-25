@@ -29,3 +29,11 @@ build/iodinquake3 +set dedicated 1 +set fs_basepath "$GAME" +set net_port 0 +set
 Use a fresh writable directory for TEST_HOME. Without an override, the client uses its own iodinquake3 directory under the per-user local data directory on Linux or APPDATA on Windows. It writes q3config.cfg on changes to archived variables or key bindings. The browser uses the native servercache.dat layout for IPv4 global and favourite entries. The browser requests the master list on globalservers. The default IPv4 socket also carries LAN broadcasts, ping and status requests.
 
 The client restarts the renderer on level registration, including transitions to the menu. The window survives, with resize events coalesced before restarting so the modules receive updated dimensions. Loading is synchronous. The console appears immediately and uses the fixed-width character atlas. The mixer uses installed WAV assets and PCM from RoQ files. Cinematic frames are uploaded by slot, with wall video names supplied by the scene.
+
+## UDP reference server
+
+```sh
+python3 tools/reference-play/remote.py "$GAME" "$IOQ3DED"
+```
+
+The optional check starts the reference dedicated server on 127.0.0.1 and uses temporary homes. It checks the favourite cache on disk, info and status replies, archived settings, two pure client sessions with vid_restart, disconnect and reconnect, and recovery to the menu after a missing demo. Dual-protocol servers can advertise 68 in the browser while accepting protocol 71 connections. The test never queries a public master.

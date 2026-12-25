@@ -161,7 +161,10 @@ browser_reply :: proc(p:^Program,from:net.Address,data:[]byte)->bool {
     }
     if op!="infoResponse" do return false
     info,_:=cl.split_pair(body,"\n")
-    if len(info)>1023 || cl.field(info,"protocol")!="71" do return true
+    if len(info)>1023 do return true
+    // Dual-protocol servers advertise 68 here and negotiate 71 on connect.
+    proto:=cl.field(info,"protocol")
+    if proto!="71" && proto!="68" do return true
     elapsed:i32= -1
     for &request,i in b.pings {
         if request.used && request.address==from && request.elapsed==0 {

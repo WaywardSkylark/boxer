@@ -38,7 +38,7 @@ resource :: proc(_:rawptr,_:string)->(i32,core.Kind){return 1,.None}
 
 run :: proc(p:^play.Program)->core.Kind {
     p.log=proc(msg:string){fmt.eprint(msg)}
-    if len(os.args)>4 do play.display(p,false) or_return
+    if len(os.args)>4 && os.args[4]=="scene" do play.display(p,false) or_return
     p.upload=proc(p: ^play.Program,slot:int,name:string,w,h:int,data:[]byte)->(i32,core.Kind) {
         assert(slot>=0 && slot<16 && w*h>0 && len(data)==4*w*h)
         images+=1
@@ -49,6 +49,10 @@ run :: proc(p:^play.Program)->core.Kind {
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480},
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
+    if len(os.args)>5 && os.args[4]=="remote" {
+        p.trace=nil
+        return remote(p,media,os.args[1],os.args[2],os.args[5])
+    }
     args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_port","0","+set","net_ip","127.0.0.1",
         "+set","g_log","","+set","com_introplayed","1","+map","q3dm1"}
     play.init(p,args,os.args[2],media) or_return
