@@ -294,3 +294,19 @@ delivery_limits :: proc(t:^testing.T) {
     client_command(s,cl,"userinfo \"\\snaps\\100\"")
     testing.expect(t,cl.interval==50)
 }
+
+@(test)
+tick_deadline :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    s.game=s
+    defer s.game=nil
+    s.level.residual=47
+    testing.expect(t,wait_msec(s,1)==2 && wait_msec(s,4)==0)
+    c.set(&s.console,"sv_fps","40",.Engine)
+    s.level.residual=0
+    testing.expect(t,wait_msec(s,0)==25)
+}

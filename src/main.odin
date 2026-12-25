@@ -126,7 +126,8 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
             fmt.eprintln("Server dropped:",string(e.errors.message[:e.errors.length]))
         }
         if s.quit do break
-        time.sleep(10*time.Millisecond)
+        spent:=int(time.tick_since(start)/time.Millisecond)-now
+        if delay:=sv.wait_msec(s,spent); delay>0 do net.wait_readable(&socket,delay,stdin_active)
     }
     fmt.println("Shutting down")
     return sv.shutdown(s)

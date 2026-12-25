@@ -193,3 +193,15 @@ step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
     if s.quit || s.game == nil do return .None
     return advance(s,msec)
 }
+
+frame_msec :: proc(s:^Server)->int {
+    fps:=number(s,"sv_fps")
+    if fps<1 do fps=10
+    return max(1,int(f32(1000/fps)*c_scale(s)))
+}
+
+wait_msec :: proc(s:^Server,spent:int)->int {
+    if s.game==nil do return 50
+    if s.console.used!=0 do return 0
+    return clamp(frame_msec(s)-s.level.residual-spent,0,100)
+}

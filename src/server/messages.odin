@@ -167,10 +167,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
     if msec < 0 do return bad(s,"negative server frame time")
     if msec > CLOCK_LIMIT-s.now || s.clock > CLOCK_LIMIT || s.serial > CLOCK_LIMIT do return roll_clock(s)
-    fps := number(s,"sv_fps")
-    if fps < 1 do fps = 10
-    scale := c_scale(s)
-    tick := max(1,int(f32(1000/fps)*scale))
+    tick:=frame_msec(s)
     s.level.residual += msec
     if s.level.restart_at != 0 && s.level.time >= s.level.restart_at {
         s.level.restart_at = 0
