@@ -10,6 +10,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:math/rand"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 import "../../src/bots"
@@ -232,12 +233,21 @@ run :: proc(kind:string,src:[]byte) {
     case "qvm":
         if core.start(&e,64<<20)!=.None do return
         rt:=vm.Runtime{engine=&e}
-        m:vm.Module
-        if vm.load(&rt,&m,mutate(src),host)!=.None do return
+        // The same damaged module runs translated and interpreted. Every
+        // answer, error and byte of its memory must agree.
+        plain,native:vm.Module
+        file:=mutate(src)
+        if vm.load(&rt,&plain,file,host)!=.None do return
+        if vm.load(&rt,&native,file,host)!=.None || !vm.compile(&native) do return
+        defer vm.release(&native)
         passed^+=1
         for i in 0..<12 {
+            args:=[13]i32{0=i32(i),1=number(),2=number()}
             e.errors={}
-            vm.call(&m,{0=i32(i),1=number(),2=number()},300_000)
+            x,xe:=vm.call(&plain,args,300_000)
+            e.errors={}
+            y,ye:=vm.call(&native,args,300_000)
+            assert(x==y && xe==ye && plain.breaks==native.breaks && slice.equal(plain.memory,native.memory),"modes differ")
         }
     case "shader":
         lib:sh.Library
