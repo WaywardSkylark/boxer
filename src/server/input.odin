@@ -67,7 +67,7 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
     switch args[0] {
     case "disconnect": return drop(s,cl,"disconnected")
     case "userinfo":
-        if len(args) != 2 || !userinfo(cl,args[1]) do return drop(s,cl,"Invalid userinfo")
+        if len(args) != 2 || !userinfo(s,cl,args[1]) do return drop(s,cl,"Invalid userinfo")
         _,err := invoke(s,.Userinfo,cl.number)
         return err
     case "vdr": cl.pure = false

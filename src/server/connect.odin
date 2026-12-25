@@ -31,7 +31,7 @@ field :: proc(info,key: string) -> string {
     return ""
 }
 
-userinfo :: proc(cl: ^Client, info: string, remote := true) -> bool {
+userinfo :: proc(s:^Server,cl: ^Client, info: string, remote := true) -> bool {
     if len(info)>=1024 do return false
     buf: [1024]byte
     addr: [80]byte
@@ -56,7 +56,10 @@ userinfo :: proc(cl: ^Client, info: string, remote := true) -> bool {
     cl.rate = clamp(int(c.integer(field(info,"rate"))),1000,90000)
     if field(info,"rate") == "" do cl.rate = 3000
     snaps := int(c.integer(field(info,"snaps")))
-    cl.interval = snaps <= 0 ? 50 : 1000/clamp(snaps,1,1000)
+    fps:=clamp(number(s,"sv_fps"),1,1000)
+    interval:=field(info,"snaps")=="" ? 50 : 1000/clamp(snaps,1,fps)
+    if cl.interval!=interval do cl.next_snapshot=0
+    cl.interval=interval
     return true
 }
 
@@ -119,7 +122,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
     if slot < 0 { notice(s,from,"Server is full\n"); return .None }
     cl := &s.clients[slot]
     candidate := Client{address=from,number=slot,connected=s.now,last_packet=s.now,gamestate= -1,delta= -1}
-    if !userinfo(&candidate,info) { notice(s,from,"Invalid userinfo.\n"); return .None }
+    if !userinfo(s,&candidate,info) { notice(s,from,"Invalid userinfo.\n"); return .None }
     if cl.state >= .Connected {
         _,kind := invoke(s,.Disconnect,slot)
         if kind != .None { delete(candidate.userinfo); return kind }
@@ -160,7 +163,7 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
     case .Connect: return connect(s,from,r.value)
     case .Info, .Status:
         players: [64]net.Player
-        n,public := 0,0
+        n,public,humans := 0,0,0
         private := clamp(number(s,"sv_privateClients"),0,len(s.clients))
         for &cl,i in s.clients {
             if cl.state < .Connected do continue
@@ -168,7 +171,10 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
             score := cl.history[index].ps.persistant[0]
             players[n] = {score,cl.ping,cl.name}
             n += 1
-            if i >= private do public += 1
+            if i >= private {
+                public+=1
+                if !cl.bot do humans+=1
+            }
         }
         if r.kind == .Status {
             info := c.info(&s.console,c.SERVERINFO)
@@ -176,7 +182,7 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
             send(s,from,net.status_reply(out[:],info,r.value,players[:n]))
         } else {
             info := net.Info{game=game,hostname=value(s,"sv_hostname"),map_name=value(s,"mapname"),
-                clients=public,humans=public,capacity=len(s.clients)-private,mod=value(s,"fs_game"),
+                clients=public,humans=humans,capacity=len(s.clients)-private,mod=value(s,"fs_game"),
                 gametype=number(s,"g_gametype"),pure=number(s,"sv_pure"),needpass=number(s,"g_needpass"),
                 min_ping=number(s,"sv_minPing"),max_ping=number(s,"sv_maxPing")}
             send(s,from,net.info_reply(out[:],info,r.value))

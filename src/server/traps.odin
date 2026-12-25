@@ -110,7 +110,7 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
         if op == 20 do return 0,put_text(m,y,z,cl.userinfo)
         if op == 21 {
             text := guest_string(m,y) or_return
-            if !userinfo(cl,text,false) do return 0,bad(s,"bad game userinfo")
+            if !userinfo(s,cl,text,false) do return 0,bad(s,"bad game userinfo")
         } else {
             cmd := pointer(m,y,p.Command) or_return
             cmd^ = cl.last

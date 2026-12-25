@@ -3,7 +3,6 @@
 package play
 
 import "core:fmt"
-import "core:strings"
 import cl "../client"
 import c "../console"
 import "../core"
@@ -82,19 +81,7 @@ transmit :: proc(p:^Program)->core.Kind {
     return .None
 }
 
-local_address :: proc(peer:net.Address)->bool {
-    if peer.address==nil do return true
-    buf:[96]byte
-    text:=net.format(peer,buf[:])
-    for prefix in ([]string{"127.","10.","192.168.","[::1]"}) {
-        if strings.has_prefix(text,prefix) do return true
-    }
-    if strings.has_prefix(text,"172.") {
-        n:=c.integer(text[4:])
-        return n>=16 && n<=31
-    }
-    return false
-}
+local_address :: net.local_address
 
 send_commands :: proc(p:^Program,ms:int)->core.Kind {
     x,s:=&p.client,&p.shell
