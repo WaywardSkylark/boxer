@@ -28,6 +28,8 @@ run :: proc(e: ^core.Engine) -> core.Kind {
     rt := vm.Runtime{engine=e}
     m: vm.Module
     vm.load(&rt,&m,file[:n],host) or_return
+    defer vm.release(&m)
+    if len(os.args)==3 && !vm.compile(&m) do os.exit(3)
     count := begin_calls(raw_data(m.memory), i32(len(m.memory)))
     for i in 0..<count {
         args: [13]i32
@@ -39,7 +41,8 @@ run :: proc(e: ^core.Engine) -> core.Kind {
 }
 
 main :: proc() {
-    if len(os.args) != 2 do os.exit(2)
+    // Any second argument selects translated code.
+    if len(os.args) != 2 && len(os.args) != 3 do os.exit(2)
     e: core.Engine
     err := run(&e)
     if err != .None do fmt.eprintln(string(e.errors.message[:e.errors.length]))

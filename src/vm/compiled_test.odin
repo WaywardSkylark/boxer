@@ -152,3 +152,106 @@ block_slots :: proc(t:^testing.T) {
         }
     }
 }
+
+// Calls, returns, jumps and division, stopped at every budget and with each
+// fault a damaged program can cause. Both modes must agree on all of it.
+@(test)
+control_equivalence :: proc(t:^testing.T) {
+    when ODIN_TEST && supported {
+        Fault :: enum {None,Return_Word,Call_Middle,Call_Far,Jump_Function,Jump_Far,Underflow,Divide,Overflow,Depth,Frame}
+        e:core.Engine
+        testing.expect(t,core.start(&e,2<<20)==.None)
+        defer core.destroy(&e)
+        rt:=new(Runtime)
+        defer free(rt)
+        rt.engine=&e
+        for fault in Fault {
+            core.clear_hunk(&e.hunk)
+            e.errors={}
+            f:Fixture
+            // Two passes: the first finds the address of the second function.
+            second:i32
+            for _ in 0..<2 {
+                f={}
+                emit(&f,.ENTER,32)
+                emit(&f,.CONST,fault==.Depth ? 100000 : 20)
+                emit(&f,.ARG,8)
+                emit(&f,.CONST,fault==.Call_Middle ? second+1 : fault==.Call_Far ? 1<<20 : second)
+                emit(&f,.CALL)
+                // The same again through memory, so the target is not constant.
+                emit(&f,.CONST,20)
+                emit(&f,.ADD)
+                emit(&f,.ARG,8)
+                emit(&f,.CONST,100)
+                emit(&f,.CONST,second)
+                emit(&f,.STORE4)
+                emit(&f,.CONST,100)
+                emit(&f,.LOAD4)
+                emit(&f,.CALL)
+                emit(&f,.LEAVE,32)
+                second=i32(f.count)
+                // f(n) = n<2 ? n : unsigned (f(n-1) + n/3 + -7%3) / 2
+                emit(&f,.ENTER,24)
+                emit(&f,.LOCAL,32)
+                emit(&f,.LOAD4)
+                emit(&f,.CONST,2)
+                emit(&f,.GEI,second+9)
+                emit(&f,.LOCAL,32)
+                emit(&f,.LOAD4)
+                emit(&f,.CONST,fault==.Jump_Function ? 0 : fault==.Jump_Far ? -9 : second+29)
+                emit(&f,.JUMP)
+                emit(&f,.LOCAL,32)
+                emit(&f,.LOAD4)
+                emit(&f,.CONST,1)
+                emit(&f,.SUB)
+                emit(&f,.ARG,8)
+                emit(&f,.CONST,second)
+                emit(&f,.CALL)
+                emit(&f,.LOCAL,32)
+                emit(&f,.LOAD4)
+                emit(&f,.CONST,fault==.Divide ? 0 : 3)
+                emit(&f,.DIVI)
+                emit(&f,.ADD)
+                emit(&f,.CONST,fault==.Overflow ? -2147483648 : -7)
+                emit(&f,.CONST,fault==.Overflow ? -1 : 3)
+                emit(&f,.MODI)
+                emit(&f,.ADD)
+                emit(&f,.CONST,2)
+                emit(&f,.DIVU)
+                if fault==.Underflow {
+                    emit(&f,.POP)
+                    emit(&f,.POP)
+                } else {
+                    emit(&f,.CONST,second+29)
+                    emit(&f,.JUMP)
+                }
+                if fault==.Return_Word {
+                    emit(&f,.LOCAL,24)
+                    emit(&f,.CONST,5)
+                    emit(&f,.STORE4)
+                }
+                emit(&f,.LEAVE,fault==.Frame ? 28 : 24)
+            }
+            x,y:Module
+            if !testing.expect(t,load(rt,&x,image(&f),nil)==.None && load(rt,&y,image(&f),nil)==.None) do return
+            if !testing.expect(t,compile(&y)) do return
+            defer release(&y)
+            for budget in 0..<1300 {
+                e.errors={}
+                a,ae:=call(&x,{},budget)
+                e.errors={}
+                b,be:=call(&y,{},budget)
+                if !testing.expectf(t,a==b && ae==be && rt.used==0 && rt.depth==0,"%v budget %d: %d %v, %d %v",fault,budget,a,ae,b,be) do return
+                if !testing.expectf(t,string(x.memory)==string(y.memory),"%v budget %d: memory",fault,budget) do return
+            }
+            e.errors={}
+            a,ae:=call(&x,{})
+            e.errors={}
+            steps=0
+            b,be:=call(&y,{})
+            testing.expectf(t,a==b && ae==be && string(x.memory)==string(y.memory),"%v: %v %v",fault,ae,be)
+            testing.expectf(t,steps<=2,"%v: %d interpreted steps",fault,steps)
+            testing.expectf(t,(ae==.None && a>1)==(fault==.None),"%v: %d %v",fault,a,ae)
+        }
+    }
+}

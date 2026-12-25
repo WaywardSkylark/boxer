@@ -5,6 +5,8 @@ for name in qagame cgame ui 1 71 43981 99731; do
     for runner in reference odin; do
         python3 tools/reference-vm/input.py "$name" | "build/$runner-vm" "$name" > "build/$runner-$name.txt"
     done
+    python3 tools/reference-vm/input.py "$name" | build/odin-vm "$name" translated > "build/translated-$name.txt"
+    cmp "build/reference-$name.txt" "build/translated-$name.txt"
     cmp "build/reference-$name.txt" "build/odin-$name.txt"
     diff -u "build/reference-$name.txt" "build/odin-$name.txt"
     wc -l "build/odin-$name.txt"

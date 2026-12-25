@@ -9,12 +9,17 @@ import "base:intrinsics"
 when ODIN_TEST {
     @(thread_local)
     snapshot: struct { slots: [256]i32, top: int }
+    // Instructions the interpreter started, to prove translated code ran.
+    @(thread_local)
+    steps: int
 }
 
 // Private return records are independent of the guest-writable stack.
 @(private)
 Frame :: struct {
-    pc, sp, base: int,
+    pc, ret: i32, // where to continue, and the guest word which must match
+    sp: int,
+    base: uintptr, // operand slot below the callee's first
 }
 
 @(private)
@@ -64,7 +69,6 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
 
     first := rt.used
     if first >= len(rt.frames) do return 0, core.raise_error(e, .Drop, "VM return stack full")
-    rt.frames[first] = {-1, entry, 0}
     rt.used += 1
     previous, saved := rt.current, m.stack
     rt.current = m
@@ -89,27 +93,33 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
     slots: [256]i32
     // The push guard and each decoded operand count keep all indices in slots.
     stack := raw_data(slots[:])
+    rt.frames[first] = {-1, -1, entry, uintptr(stack)}
     sp, pc, top := entry, 0, 0
     frame_sp, base := entry, 0
     remaining := budget
-    regs:=Registers{image=image,last=&stack[255]}
+    records:=raw_data(rt.frames[:])
+    regs:=Registers{image=image,last=&stack[255],first=&records[first+1],limit=&records[len(rt.frames)]}
     for remaining > 0 {
         // Only compiler-designated block boundaries have offsets. An
         // indirect guest jump into the middle runs normally until the next.
         when supported {
-            if m.native.entry!=nil && uint(pc)<uint(count) && !barrier(code[pc].op) {
-                if off:=m.native.offsets[pc]; off!=0 {
+            if m.native.entry!=nil && uint(pc)<uint(count) && !interpreted(code[pc].op) {
+                if off:=abs(m.native.offsets[pc]); off!=0 {
                     regs.target=rawptr(uintptr(rawptr(m.native.entry))+uintptr(off))
                     regs.top,regs.base,regs.sp,regs.remaining=&stack[top],&stack[base],sp,remaining
+                    regs.frame_sp,regs.frame=frame_sp,&records[rt.used]
                     pc=int(m.native.entry(&regs))
                     top=int(uintptr(regs.top)-uintptr(stack))/4
-                    remaining=regs.remaining
+                    base=int(uintptr(regs.base)-uintptr(stack))/4
+                    sp,frame_sp,remaining=regs.sp,regs.frame_sp,regs.remaining
+                    rt.used=int(uintptr(regs.frame)-uintptr(records))/size_of(Frame)
                     if remaining==0 do break
                 }
             }
         }
         remaining -= 1
         if uint(pc) >= uint(count) do return 0, core.raise_error(e, .Drop, "VM pc out of range")
+        when ODIN_TEST do steps += 1
         // The pc guard above covers the fetch, including fall-through.
         ins := code[pc]
         pc += 1
@@ -150,13 +160,13 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
                 if ret != -1 do return 0, core.raise_error(e, .Drop, "bad vmMain return")
                 return b, .None
             }
-            pc = rt.frames[rt.used-1].pc
-            if ret != m.code[pc-1].arg {
+            pc = int(rt.frames[rt.used-1].pc)
+            if ret != rt.frames[rt.used-1].ret {
                 return 0, core.raise_error(e, .Drop, "bad VM return address")
             }
             rt.used -= 1
             parent := rt.frames[rt.used-1]
-            frame_sp, base = parent.sp, parent.base
+            frame_sp, base = parent.sp, int(parent.base-uintptr(stack))/4
         case .CALL:
             store(mem, sp, ins.arg)
             if b < 0 {
@@ -181,7 +191,7 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
                 if rt.used >= len(rt.frames) do return 0, core.raise_error(e, .Drop, "VM return stack full")
                 top -= 1
                 frame_sp, base = sp, top
-                rt.frames[rt.used] = {pc,sp,top}
+                rt.frames[rt.used] = {i32(pc),ins.arg,sp,uintptr(&stack[top])}
                 rt.used += 1
                 pc = int(b)
             }
