@@ -107,3 +107,41 @@ the tables. Per-map caches hold at most 1,024 tables and 2,097,152 costs.
 Out-of-range travel totals are discarded to avoid wrapping into shorter
 routes. Search work is bounded even for cyclic input. No stock AAS requires
 generation of reachabilities, cluster building or an optimization pass.
+
+## Bot decisions
+
+Run `sh tools/reference-bots/ai.sh "$Q3_ROOT"` on Linux. The active pak
+overlay goes to both drivers on stdin. The comparison uses the C character,
+weight, weapon, chat, movement and elementary action routines. It checks
+the following records with cmp.
+
+- Character values at skills 1 through 5, including float bits
+- Deterministic and sampled scores for eight inventories per weight program,
+  with weapon selection after each inventory
+- Five initial chat categories per file with four attempts each, alternating
+  synonym contexts, plus eight reply inputs and the next random draws
+- Direction components, action flags, result flags and speed for 64 starts
+  across eight travel types in empty space
+
+The installed overlay gave 34,625 matching lines. The two readers reject
+bots/cadaver_t.c at a missing separator. This diagnostic is expected. The
+comparison skips scoring bots/cadaver_i.c because preprocessing stops at
+the undefined FS_ARMOR. The script comparison still checks its token prefix.
+Duplicate weight names must remain in file order even though lookup returns
+only the first definition.
+
+Use a single Library for a server. Set ai.command for console actions and
+optionally ai.rng.draw to share a random stream with the host. Otherwise
+seed selects a private generator matching glibc on Linux or the Microsoft
+runtime on Windows. Load the item, weapon and dialog tables before allocating
+bot states. After loading a map call init_items with the game type. Each
+frame call start_frame, update the entities, then call update_items.
+Use allocate, lookup and release with the relevant pool in ai. Handles are
+one-based and independent across pools. A Match borrows the input string.
+Copy the variables before releasing the input. shutdown frees retained state.
+
+The unit tests use synthetic scripts and geometry for malformed input, item
+selection, goal avoidance, routing decisions, map replacement and state
+lifetimes. The isolated movement comparison does not exercise moving brush
+models, grapple timing or combat. The game syscall adapter and simulated
+matches are separate integration work.

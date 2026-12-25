@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef BOT_AI
+#include "botlib/be_ai_char.c"
+#include "botlib/be_ai_weight.h"
+#include "botlib/be_ai_weap.h"
+#include "botlib/be_ai_chat.h"
+#else
 #include "qcommon/q_shared.h"
 #include "botlib/botlib.h"
 #include "botlib/l_script.h"
 #include "botlib/l_precomp.h"
+#endif
 #include <strings.h>
 
 botlib_import_t botimport;
@@ -10,6 +17,7 @@ static struct { char name[256]; char *text; int size; } files[1024];
 static int count, failed;
 void *GetMemory(unsigned long n) { return calloc(1,n); }
 void *GetClearedMemory(unsigned long n) { return calloc(1,n); }
+void *GetClearedHunkMemory(unsigned long n) { return calloc(1,n); }
 void FreeMemory(void *p) { free(p); }
 void QDECL Com_Printf(const char *fmt,...) {}
 void QDECL Com_Error(int code,const char *fmt,...) { abort(); }
@@ -22,6 +30,7 @@ static void QDECL message(int type,char *fmt,...) {
     va_end(args);
 }
 static int lookup(const char *name,fileHandle_t *f,fsMode_t mode) {
+    if(!strncasecmp(name,"botfiles/",9)) name+=9;
     for(int i=0;i<count;i++) if(!strcasecmp(name,files[i].name)) {
         *f=i+1;
         return files[i].size;
@@ -42,6 +51,9 @@ static void record(token_t *t) {
     for(unsigned char *s=(unsigned char *)t->string;*s;s++) printf("%02x",*s);
     puts("");
 }
+#ifdef BOT_AI
+#include "ai.inc"
+#endif
 int main(void) {
     botimport.Print=message;
     botimport.FS_FOpenFile=lookup;
@@ -56,6 +68,9 @@ int main(void) {
         count++;
     }
     if(targets<0||targets>count) abort();
+#ifdef BOT_AI
+    test_ai();
+#else
     for(int i=0;i<targets;i++) {
         char *name=files[i].name;
         token_t t;
@@ -74,5 +89,6 @@ int main(void) {
         FreeSource(src);
         puts(failed?"error":"end");
     }
+#endif
     for(int i=0;i<count;i++) free(files[i].text);
 }

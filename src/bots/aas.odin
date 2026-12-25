@@ -130,6 +130,9 @@ load_aas :: proc(lib: ^Library,data: []byte,checksum: i32,entity_text := "",max_
     w.seen = make([]bool,len(w.areas))
     unload(&lib.nav)
     lib.nav = w
+    clear(&lib.ai.level)
+    lib.ai.initial_items = 0
+    map_brushes(lib)
     committed = true
     return ""
 }

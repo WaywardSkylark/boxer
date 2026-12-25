@@ -16,15 +16,17 @@ def compare(label, files, targets):
     names = sorted(targets) + sorted(files.keys() - targets)
     data = f"{len(targets)}\n".encode() + b"".join(
         f"{name} {len(files[name])}\n".encode() + files[name] for name in names)
-    ref = run("reference", data)
-    port = run("port", data)
-    records = ref.count(b"\n") - 4 * len(targets)
-    print(label, len(targets), "scripts,", records, "tokens,",
-          ref.count(b"\nerror\n"), "errors", flush=True)
+    ai = os.getenv("BOT_AI")
+    ref = run("c-ai" if ai else "reference", data)
+    port = run("odin-ai" if ai else "port", data)
+    records = ref.count(b"\n") - (0 if ai else 4 * len(targets))
+    if not ai:
+        print(label, len(targets), "scripts,", records, "tokens,",
+              ref.count(b"\nerror\n"), "errors", flush=True)
     if ref != port:
         current = b"first record"
         for a, b in zip(ref.splitlines(), port.splitlines()):
-            if a.startswith((b"pc ", b"raw ")):
+            if a.startswith((b"pc ", b"raw ", b"char ", b"weights ", b"chat ")):
                 current = a
             if a != b:
                 print("First mismatch in", current, "reference", a[:80], "port", b[:80])
@@ -47,11 +49,14 @@ for archive in sorted((Path(sys.argv[1]) / "baseq3").glob("pak*.pk3")):
             if name.startswith("botfiles/") and name.endswith((".c", ".h")):
                 files[name[9:]] = z.read(path)
                 targets.add(name[9:])
-    if targets:
+    if targets and not os.getenv("BOT_AI"):
         last = targets
         total += compare(archive.name, files, targets)
         versions += len(targets)
 assert files
+if os.getenv("BOT_AI"):
+    print(compare("ai", files, files.keys()), "AI records matched")
+    sys.exit(0)
 if last != files.keys():
     compare("active", files, files.keys())
 print(versions, "installed versions,", total, "tokens matched")
