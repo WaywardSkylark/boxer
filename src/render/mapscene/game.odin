@@ -24,7 +24,7 @@ Game :: struct {
 	view:^Camera,
 	bsp:world.World,
 	tokens:string,
-	ready:bool,
+	ready,loading:bool,
 	beam:api.Handle,
 	flares:bool,
 	shadows:int,

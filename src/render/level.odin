@@ -3,6 +3,7 @@ package render
 
 import "core:mem"
 import vk "vendor:vulkan"
+import sdl "vendor:sdl3"
 import ms "mapscene"
 import sh "script"
 import fs "../files"
@@ -10,6 +11,7 @@ import engine "../core"
 
 Map_State :: struct {
 	scene: ^ms.Scene,
+	loading:bool,
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
 	pipelines:[dynamic]vk.Pipeline,
@@ -41,19 +43,21 @@ free_pipelines :: proc(r:^Renderer) {
 // and can reattach it to a fresh device after a restart.
 attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.Kind {
 	l := &r.level
-	if l.scene != nil || level.max_indices == 0 {
+	if level.max_indices==0 || (l.scene!=nil && (!l.loading || l.scene!=level)) {
 		return fail(r,"Invalid map attachment")
 	}
-	l.scene = level
-	for &b in l.vertices {
-		mapped_buffer(r,&b,vk.DeviceSize(size_of(ms.Draw_Vertex)*level.max_vertices),{.VERTEX_BUFFER}) or_return
+	if l.loading {
+		check(r,vk.QueueWaitIdle(r.queue),"Finish loading views") or_return
+		for &b in l.vertices do free_buffer(r.device,&b)
+		for &b in l.indices do free_buffer(r.device,&b)
+		l.loading=false
+	} else {
+		l.scene=level
+		l.white=add_picture(r,Pixels{1,1,[]byte{255,255,255,255}},false) or_return
 	}
-	l.white=add_picture(r,Pixels{1,1,[]byte{255,255,255,255}},false) or_return
+	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
 	l.dlight=add_picture(r,Pixels{16,16,blob[:]},false,true) or_return
-	for &b in l.indices {
-		mapped_buffer(r,&b,vk.DeviceSize(4*level.max_indices),{.INDEX_BUFFER}) or_return
-	}
 	size := level.tile_count*128
 	atlas := Pixels{size,size,ms.atlas(level)}
 	defer delete(atlas.rgba)
@@ -68,6 +72,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	// built-in uploads. Build the window pipelines while those complete.
 	flush_uploads(r) or_return
 	if r.window!=nil do prepare_target(r) or_return
+	if r.target.pass!=0 do create_pipeline(r) or_return
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
 }
 
@@ -80,6 +85,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 	if start==len(level.sources) {return .None}
 	grid_id, sky_id := -1,-1
 	for i in start..<len(level.sources) {
+		if r.window!=nil && (i-start)%32==31 do sdl.PumpEvents()
 		source:=level.sources[i]
 		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)

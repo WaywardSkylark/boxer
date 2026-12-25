@@ -230,3 +230,18 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 		if !no_world && fog<0 && m.group.program.sort==3 do shadow(g,&inputs,first,hidden)
 	}
 }
+
+// Only stretch pictures are accepted during an update from registration.
+LOADING_VERTICES :: 16384
+LOADING_INDICES :: 24576
+
+begin_loading :: proc(g:^Game,time_ms:i32) {
+	g.loading=true
+	s:=&g.scene
+	reserve(&s.spans,1)
+	reserve(&s.output,LOADING_VERTICES)
+	reserve(&s.indices,LOADING_INDICES)
+	reserve(&s.scratch,128)
+	reserve(&s.batches,4096)
+	begin_frame(g,time_ms)
+}

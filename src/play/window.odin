@@ -22,6 +22,7 @@ Display :: struct {
     shot:Screenshot,
     paste:string,
     watched:int,
+    updates,shown:int,
     resize_at:int,
     relative,alt_enter:bool,
 }
@@ -216,7 +217,8 @@ begin_level :: proc(p:^Program)->core.Kind {
     if d!=nil {
         render.shutdown(&d.gpu)
         apply_mode(p) or_return
-        d.watched=0
+        d.watched,d.updates,d.shown=0,0,0
+        if m.update_screen==nil do m.update_screen=loading_screen
         m.render=ms.calls(&d.scene)
     }
     sync_dimensions(p)
@@ -242,6 +244,9 @@ end_level :: proc(p:^Program)->core.Kind {
         update_wall_movies(p)
         render.attach_map(&d.gpu,&d.scene.scene,&p.fs) or_return
         render.sync_video(&d.gpu,&d.scene) or_return
+        if d.updates>0 && number(p,"developer")!=0 {
+            c.say(&p.shell.console,"Loading screen: %d presented, %d updates\n",d.shown,d.updates)
+        }
     }
     return .None
 }
@@ -290,6 +295,40 @@ present :: proc(p:^Program)->core.Kind {
             size(d)
             if d.scene.config.fullscreen!=p.modules.media.config.fullscreen do d.resize_at=p.wall+200
         }
+    }
+    return .None
+}
+
+// Pump the native queue even on a minimized window. Leave input and
+// commands queued until the outer frame can safely change sessions.
+loading_screen :: proc(host:rawptr,call:^sh.Media_Call)->i32 {
+    p:=cast(^Program)host
+    d:=p.display
+    if d==nil || d.scene.loading || p.engine.errors.pending!=.None do return 0
+    if d.window!=nil do sdl.PumpEvents()
+    if d.scene.ready do return 0
+    // The enclosing VM call checks the engine's error latch on return.
+    _=loading_view(p,call.ui)
+    return 0
+}
+
+loading_view :: proc(p:^Program,ui:bool)->core.Kind {
+    d,h:=p.display,&p.modules
+    g:=&d.scene
+    ms.begin_loading(g,i32(p.real))
+    defer g.loading=false
+    if ui {
+        sh.invoke(&h.ui.image,5,p.shell.realtime) or_return
+    } else {
+        // CG_DrawActiveFrame draws the levelshot, progress text and icons
+        // while CG_Init has a loading string. Do not run the client loop.
+        sh.invoke(&h.cg.image,3,p.clock.time,0,i32(p.client.playback)) or_return
+    }
+    if len(g.scene.batches)==0 do return .None
+    d.updates+=1
+    if d.window!=nil {
+        drawn:=render.loading_frame(&d.gpu,g) or_return
+        if drawn do d.shown+=1
     }
     return .None
 }
