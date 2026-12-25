@@ -13,7 +13,7 @@ Ring :: struct {
 
 init_ring :: proc(r: ^Renderer) -> engine.Kind {
 	mapped_buffer(r, &r.upload.buffer, len(r.upload.slots)*SLOT_BYTES, {.TRANSFER_SRC}) or_return
-	for &slot in r.upload.slots do make_frame(r, &slot, false) or_return
+	for &slot in r.upload.slots do make_frame(r, &slot) or_return
 	return .None
 }
 
@@ -31,12 +31,10 @@ submit :: proc(r: ^Renderer, f: ^Frame, signal: vk.Semaphore = 0) -> engine.Kind
 	check(r, vk.EndCommandBuffer(f.cmd), "EndCommandBuffer") or_return
 	check(r, vk.ResetFences(r.device, 1, &f.done), "ResetFences") or_return
 	info := vk.SubmitInfo{sType = .SUBMIT_INFO, commandBufferCount = 1, pCommandBuffers = &f.cmd}
-	stage := vk.PipelineStageFlags{.COLOR_ATTACHMENT_OUTPUT}
 	sem := signal
 	if signal != 0 {
-		info.waitSemaphoreCount, info.signalSemaphoreCount = 1, 1
-		info.pWaitSemaphores, info.pSignalSemaphores = &f.ready, &sem
-		info.pWaitDstStageMask = &stage
+		info.signalSemaphoreCount = 1
+		info.pSignalSemaphores = &sem
 	}
 	return check(r, vk.QueueSubmit(r.queue, 1, &info, f.done), "QueueSubmit")
 }

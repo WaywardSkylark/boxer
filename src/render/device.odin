@@ -11,7 +11,6 @@ import engine "../core"
 FRAME_COUNT :: 2
 Frame :: struct {
 	cmd: vk.CommandBuffer,
-	ready: vk.Semaphore,
 	done: vk.Fence,
 }
 
@@ -32,6 +31,7 @@ Renderer :: struct {
 	queue, present_queue: vk.Queue,
 	pool: vk.CommandPool,
 	frames: [FRAME_COUNT]Frame,
+	acquire: vk.Fence,
 	next: int,
 	cache: vk.PipelineCache,
 	layout: vk.PipelineLayout,
@@ -96,8 +96,12 @@ start :: proc(r: ^Renderer, errors: ^engine.Errors, window: ^sdl.Window, vsync :
 	check(r, vk.CreateCommandPool(r.device, &pool, nil, &r.pool), "CreateCommandPool") or_return
 	cache := vk.PipelineCacheCreateInfo{sType = .PIPELINE_CACHE_CREATE_INFO}
 	check(r, vk.CreatePipelineCache(r.device, &cache, nil, &r.cache), "CreatePipelineCache") or_return
+	if window != nil {
+		fence := vk.FenceCreateInfo{sType = .FENCE_CREATE_INFO}
+		check(r, vk.CreateFence(r.device, &fence, nil, &r.acquire), "Acquire fence") or_return
+	}
 	for &frame in r.frames {
-		make_frame(r, &frame, window != nil) or_return
+		make_frame(r, &frame) or_return
 	}
 	init_ring(r) or_return
 	return create_bindings(r)
@@ -199,21 +203,16 @@ create_device :: proc(r: ^Renderer) -> engine.Kind {
 	return .None
 }
 
-make_frame :: proc(r: ^Renderer, f: ^Frame, present: bool) -> engine.Kind {
+make_frame :: proc(r: ^Renderer, f: ^Frame) -> engine.Kind {
 	info := vk.CommandBufferAllocateInfo{sType = .COMMAND_BUFFER_ALLOCATE_INFO, commandPool = r.pool, commandBufferCount = 1, level = .PRIMARY}
 	check(r, vk.AllocateCommandBuffers(r.device, &info, &f.cmd), "AllocateCommandBuffers") or_return
 	fence := vk.FenceCreateInfo{sType = .FENCE_CREATE_INFO, flags = {.SIGNALED}}
 	check(r, vk.CreateFence(r.device, &fence, nil, &f.done), "CreateFence") or_return
-	if present {
-		sem := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO}
-		check(r, vk.CreateSemaphore(r.device, &sem, nil, &f.ready), "CreateSemaphore") or_return
-	}
 	return .None
 }
 
 release_frame :: proc(d: vk.Device, f: Frame) {
 	vk.DestroyFence(d, f.done, nil)
-	vk.DestroySemaphore(d, f.ready, nil)
 }
 
 // Safe after partial initialization and on the device-lost path. Command
@@ -223,6 +222,7 @@ shutdown :: proc(r: ^Renderer) {
 	if d != nil {
 		_ = vk.DeviceWaitIdle(d)
 		if r.timing_pool != 0 do vk.DestroyQueryPool(d, r.timing_pool, nil)
+		vk.DestroyFence(d, r.acquire, nil)
 		vk.DestroyCommandPool(d, r.pool, nil)
 		for frame in r.frames do release_frame(d, frame)
 		for slot in r.upload.slots do release_frame(d, slot)
