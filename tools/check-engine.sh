@@ -8,7 +8,7 @@ trap 'rm -rf "$work"' EXIT
 cp -R src "$work/"
 (
     cd "$work"
-    odin build src -thread-count:2 -out:engine -export-dependencies:json -export-dependencies-file:deps.json
+    odin build src -o:speed -thread-count:2 -out:engine -export-dependencies:json -export-dependencies-file:deps.json
     python3 - "$(odin root)" <<'PY'
 from pathlib import Path
 import json

@@ -54,10 +54,11 @@ $Game = 'C:\path\to\Quake 3 Arena'
 .\build\iodinquake3.exe +set fs_basepath "$Game"
 ```
 
-Both test commands use SDL's dummy audio driver and two test threads.
-For an optimized build, add `-o:speed` to the Odin build command as in
-`odin build src -thread-count:2 -o:speed -out:build/iodinquake3` on Linux.
-On Windows use `-out:build/iodinquake3.exe`.
+Both build scripts optimize for speed by default (`-o:speed`). For a debug
+build, run `odin build src -debug -thread-count:2 -out:build/iodinquake3`
+after creating the build directory. On Windows use
+`-out:build/iodinquake3.exe`. Both test commands use SDL's dummy audio
+driver and two test threads.
 
 ## Running a game
 
