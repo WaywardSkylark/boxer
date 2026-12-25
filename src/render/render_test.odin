@@ -149,3 +149,14 @@ view_rect_is_cut_at_target :: proc(t: ^testing.T) {
 	testing.expect(t, visible_rect(-50, -50, 50, 50, size) == vk.Rect2D{{0, 0}, {0, 0}})
 	testing.expect(t, visible_rect(700, 500, 50, 50, size) == vk.Rect2D{{640, 480}, {0, 0}})
 }
+
+@(test)
+swapchain_extension_name :: proc(t: ^testing.T) {
+	ext: [2]vk.ExtensionProperties
+	copy(ext[0].extensionName[:], "VK_KHR_swapchain_mutable_format")
+	testing.expect(t, !includes_swapchain(ext[:]))
+	copy(ext[1].extensionName[:], "VK_KHR_swapchain")
+	testing.expect(t, includes_swapchain(ext[:]))
+	ext[1].extensionName[len(vk.KHR_SWAPCHAIN_EXTENSION_NAME)+1] = 0xff
+	testing.expect(t, includes_swapchain(ext[:]))
+}
