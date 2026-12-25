@@ -342,3 +342,29 @@ lost_connect_reply :: proc(t:^testing.T) {
     testing.expect(t,connect(s,addr,info)==.None && s.clients[0].state==.Primed)
     testing.expect(t,string(cap.data[:cap.n])!=string(net.connect_reply(reply[:],token)))
 }
+
+@(test)
+local_commands :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    s.event=proc(s:^Server,k:Event,n:int)->(i32,core.Kind) {
+        if k==.Command do s.serial+=1
+        return 0,.None
+    }
+    // Only the in-process player is exempt, including on a listen server.
+    for host,i in ([]string{"localhost","127.0.0.1:29999"}) {
+        addr,_:=net.parse(host)
+        cl:=&s.clients[0]
+        cl^=Client{state=.Active,address=addr}
+        s.serial=0
+        testing.expect(t,client_command(s,cl,"say hello")==.None)
+        s.now+=200
+        testing.expect(t,client_command(s,cl,"team red")==.None)
+        testing.expect(t,s.serial==2-i32(i))
+        s.now+=1000
+        testing.expect(t,client_command(s,cl,"team blue")==.None && s.serial==3-i32(i))
+    }
+}

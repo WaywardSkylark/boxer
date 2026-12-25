@@ -82,7 +82,7 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
         if result == .Accept do cl.pure = true
     case "donedl": return prime(s,cl)
     case:
-        if cl.state != .Active || (number(s,"sv_floodProtect") != 0 && s.now < cl.next_command) do return .None
+        if cl.state != .Active || (cl.address.address != nil && s.now < cl.next_command && number(s,"sv_floodProtect") != 0) do return .None
         cl.next_command = s.now+1000
         before := s.args
         s.args = args
