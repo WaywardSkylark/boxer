@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-out=$(mktemp -d /tmp/model-check.XXXXXXXX)
+out=$(mktemp -d "${TMPDIR:-/tmp}/model-check.XXXXXXXX")
 echo "$out" >build/last-models
 echo "Output in $out"
 trap 'rm -f "$out/input"' EXIT

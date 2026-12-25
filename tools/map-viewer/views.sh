@@ -7,10 +7,10 @@ root=${*:-${Q3_ROOT:-}}
 [[ -n "$root" && -d "$root/baseq3" ]]
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LP_NUM_THREADS=2 LIBGL_ALWAYS_SOFTWARE=1
-out=$(mktemp -d /tmp/compare-views.XXXXXXXX)
+out=$(mktemp -d "${TMPDIR:-/tmp}/compare-views.XXXXXXXX")
 echo "$out" >build/last-views
 echo "Pictures in $out"
-run=$(mktemp -d /tmp/view-engine.XXXXXXXX)
+run=$(mktemp -d "${TMPDIR:-/tmp}/view-engine.XXXXXXXX")
 trap 'rm -rf -- "$run"' EXIT
 export HOME="$run/home"
 mkdir "$HOME"

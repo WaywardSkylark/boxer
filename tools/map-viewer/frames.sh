@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 : "${Q3_ROOT:?Set Q3_ROOT to the game directory}"
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LP_NUM_THREADS=2
-out=${REPLAY:-$(mktemp -d /tmp/demo-frames.XXXXXXXX)}
+out=${REPLAY:-$(mktemp -d "${TMPDIR:-/tmp}/demo-frames.XXXXXXXX")}
 mkdir -p build
 echo "$out" >"${RESULT_FILE:-build/last-frames}"
 echo "Frames in $out"

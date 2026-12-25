@@ -11,7 +11,7 @@ if [[ -d "$layers/share/vulkan/explicit_layer.d" ]]; then
     export VK_ADD_LAYER_PATH="$layers/share/vulkan/explicit_layer.d"
     export LD_LIBRARY_PATH="$layers/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
-out=$(mktemp -d /tmp/map-viewer.XXXXXXXX)
+out=$(mktemp -d "${TMPDIR:-/tmp}/map-viewer.XXXXXXXX")
 echo "$out" > "$(dirname "$viewer")/last-output"
 echo "Output in $out"
 for map in q3dm17 "${HEAVY_MAP:-ojfc-16}"; do

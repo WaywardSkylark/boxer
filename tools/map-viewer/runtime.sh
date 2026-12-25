@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${Q3_ROOT:?Set Q3_ROOT to the game directory}"
-out=$(mktemp -d /tmp/runtime-views.XXXXXXXX)
+out=$(mktemp -d "${TMPDIR:-/tmp}/runtime-views.XXXXXXXX")
 echo "$out" >build/last-runtime
 echo "Output in $out"
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
