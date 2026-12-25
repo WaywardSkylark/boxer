@@ -319,6 +319,22 @@ sky_visibility_per_view :: proc(t:^testing.T) {
 	c:=camera(View{eye={-1,0,0},yaw=180},1)
 	collect(&s,&c)
 	testing.expect(t,s.sky_visible && len(s.batches)==2 && len(s.indices)==2*4*4*6 && len(s.output)==2*5*5)
+	// The sky material defaults to front-sided even though the cloud
+	// pass draws both sides. Preserve the original eight-unit tolerance.
+	w.surfaces[0].axes[2]={-1,0,0}
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.batches)==0)
+	near:=camera(View{eye={-7,0,0},yaw=180},1)
+	collect(&s,&near)
+	testing.expect(t,s.sky_visible && len(s.batches)==2)
+	s.sky_materials[0].cull=.Both
+	collect(&s,&c)
+	testing.expect(t,s.sky_visible)
+	s.sky_materials[0].cull=.Back
+	w.surfaces[0].axes[2]={1,0,0}
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible)
+	w.surfaces[0].axes[2]={}
 	// A bottom-only view has an outer face but no cloud stage.
 	clear(&s.output)
 	clear(&s.indices)

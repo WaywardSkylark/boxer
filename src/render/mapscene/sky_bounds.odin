@@ -5,6 +5,9 @@ package mapscene
 
 import "core:math"
 import world "../../world"
+import sh "../script"
+
+Sky_Material :: struct { sky:bool, cull:sh.Cull }
 
 // Project eye-relative triangles onto the six planes of the sky cube.
 // The empty interval is reversed so a side that receives no points stays empty.
@@ -90,6 +93,17 @@ clip_sky :: proc(box:^Sky_Bounds,points:[]Vec,stage:=0) {
 		return
 	}
 	project_sky(box,points)
+}
+
+// R_CullSurface leaves a tolerance on both sides of a planar face.
+cull_sky_face :: proc(s:^Scene,c:^Camera,n:int) -> bool {
+	surf:=&s.w.surfaces[n]
+	if surf.kind!=1 {return false}
+	mode:=s.sky_materials[surf.shader].cull
+	if mode==.Both {return false}
+	d:=world.dot(c.eye,surf.axes[2])
+	dist:=world.dot(s.vertices[s.faces[n].start].pos,surf.axes[2])
+	return mode==.Front ? d<dist-8 : d>dist+8
 }
 
 bound_sky_face :: proc(s:^Scene,c:^Camera,n:int) {

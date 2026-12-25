@@ -64,12 +64,14 @@ Scene :: struct {
 	sky: [6]int,
 	has_sky,sky_visible: bool,
 	sky_bounds:Sky_Bounds,
+	sky_materials:[]Sky_Material,
 	flare_head:int,
 }
 
 destroy :: proc(s: ^Scene) {
 	sh.destroy(&s.library)
 	delete(s.clouds)
+	delete(s.sky_materials)
 	delete(s.spans)
 	delete(s.models)
 	delete(s.fogs)
@@ -161,8 +163,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	start, end := int(model.first_surface),int(model.first_surface+model.surfaces)
 	// SURF_SKY also marks ordinary stage shaders with no skyParms.
 	// Only an actual cloud or box shader bypasses the surface passes.
-	sky_flags:=make([]bool,len(w.shaders))
-	defer delete(sky_flags)
+	s.sky_materials=make([]Sky_Material,len(w.shaders))
 	have_sky:=false
 	for &shader,id in w.shaders {
 		if shader.flags & SKY == 0 { continue }
@@ -170,7 +171,8 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		mat:sh.Shader
 		if body,ok:=sh.lookup(&s.library,name);ok do _=sh.parse(body,&mat)
 		set_sun(s,&mat)
-		sky_flags[id]=mat.sky
+		// The two-sided cloud pass does not change which faces feed the sky.
+		s.sky_materials[id]={mat.sky,mat.cull}
 		if mat.sky && !have_sky {
 			// RB_StageIteratorSky checks the first outer image. A missing
 			// box still leaves the independent cloud stages active.
@@ -196,7 +198,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		lm:=lightmap_index(surf)
 		// Keep sky triangles, including patches and SKY|NODRAW boundaries,
 		// for clipping. They do not belong to an ordinary material group.
-		if sky_flags[surf.shader] && surf.vertices>0 {
+		if s.sky_materials[surf.shader].sky && surf.vertices>0 {
 			face.picture=SKY_FACE
 		} else {
 			if w.shaders[surf.shader].flags & NODRAW != 0 {continue}
@@ -323,6 +325,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			f.stamp = s.stamp
 			if f.picture<0 {
 				if f.picture==SKY_FACE && !s.settings.fast_sky && in_view(c,s.light_bounds[n].box) {
+					if cull_sky_face(s,c,int(n)) {continue}
 					s.sky_visible=true
 					bound_sky_face(s,c,int(n))
 				} else if f.picture==FLARE_FACE {

@@ -83,6 +83,7 @@ graphics_controls :: proc(t:^testing.T) {
                    leaf_surfaces=[]i32{0}}
     s.w=&w
     s.has_sky=true
+    s.sky_materials=make([]ms.Sky_Material,1)
     w.surfaces=[]world.Surface{{kind=1,indices=3,vertices=3}}
     w.indices=[]i32{0,1,2}
     resize(&s.vertices,ms.OUTER_VERTICES)
