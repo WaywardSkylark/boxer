@@ -29,7 +29,7 @@ server_setting :: proc(name:string)->bool {
     for prefix in ([]string{"g_","sv_","bot_"}) {
         if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do return true
     }
-    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale"}) {
+    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale","vm_game"}) {
         if c.same(name,key) do return true
     }
     return false

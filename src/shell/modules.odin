@@ -49,6 +49,9 @@ Modules :: struct {
 attach :: proc(h:^Modules,s:^Shell,e:^core.Engine,fs:^files.System,media:Media) {
     h.started_at=time.tick_now()
     h.shell,h.fs,h.runtime.engine,h.media=s,fs,e,media
+    for name in ([]string{"vm_game","vm_cgame","vm_ui"}) {
+        c.get(&s.console,name,"2",c.ARCHIVE)
+    }
     s.modules=h
     s.module_key=proc(s:^Shell,key:int,down:bool) {
         h:=s.modules
@@ -96,11 +99,18 @@ load_module :: proc(h:^Modules,ui:bool) -> core.Kind {
     }
     released:=files.free_file(h.fs,&f)
     if err!=.None do return err
-    return released
+    if released!=.None do return released
+    name:=ui ? "vm_ui" : "vm_cgame"
+    con:=&h.shell.console
+    if v:=c.find(con,name); v!=nil && v.integer==2 && !vm.compile(&mod.image) {
+        c.say(con,"%s compilation unavailable, using interpreter.\n",name)
+    }
+    return .None
 }
 
 start_ui :: proc(h:^Modules,ingame:bool) -> core.Kind {
     load_module(h,true) or_return
+    defer { if !h.ui.started do vm.release(&h.ui.image) }
     api:=invoke(&h.ui.image,0) or_return
     if api!=4 && api!=6 do return fault(h,"Bad UI version")
     invoke(&h.ui.image,1,i32(ingame)) or_return
@@ -112,6 +122,7 @@ start_cgame :: proc(h:^Modules) -> core.Kind {
     cl:=h.shell.connection
     if cl==nil do return fault(h,"No gamestate")
     load_module(h,false) or_return
+    defer { if !h.cg.started do vm.release(&h.cg.image) }
     cl.defer_config=true
     invoke(&h.cg.image,0,cl.message,h.last_command,cl.number) or_return
     h.cg.started=true
@@ -136,6 +147,7 @@ stop_module :: proc(h:^Modules,ui:bool) -> core.Kind {
     for &handle in mod.handles do sv.close_file(&handle)
     for &source in mod.sources do free_source(&source)
     destroy_parser(&mod.parser)
+    vm.release(&mod.image)
     mod^={}
     return h.runtime.engine.errors.pending
 }

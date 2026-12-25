@@ -95,6 +95,7 @@ start_game :: proc(s: ^Server,g: ^Game,world: World,seed: i32) -> core.Kind {
     // collision structures stay in place and no hunk storage is allocated.
     g.initial = core.reserve(s.engine,len(g.module.memory)) or_return
     copy(g.initial,g.module.memory)
+    defer { if s.engine.errors.pending!=.None do vm.release(&g.module) }
     initialize_game(s,g,false) or_return
     names := [?]string{"sv_paks","sv_pakNames","sv_referencedPaks","sv_referencedPakNames"}
     kinds := [?]files.Pak_List{.Checksums,.Names,.Referenced_Checksums,.Referenced_Names}
@@ -110,6 +111,11 @@ start_game :: proc(s: ^Server,g: ^Game,world: World,seed: i32) -> core.Kind {
 }
 
 initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
+    // Fast restart restores the guest image and selects the current VM mode.
+    if v:=c.find(&s.console,"vm_game"); v!=nil && v.integer==2 && !vm.compile(&g.module) {
+        c.say(&s.console,"vm_game compilation unavailable, using interpreter.\n")
+    }
+    defer { if s.engine.errors.pending!=.None do vm.release(&g.module) }
     for &l in g.links do l = Link{areas={-1,-1},last=-1}
     g.tokens = g.world.entities
     s.game,s.event,s.view = g,game_event,game_view
@@ -163,6 +169,7 @@ stop_game :: proc(s: ^Server,restart := false) -> core.Kind {
     g := cast(^Game)s.game
     if g.module.active != 0 do return bad(s,"game still active")
     _,err := invoke(s,.Shutdown,int(restart))
+    vm.release(&g.module)
     for &h in g.handles do close_file(&h)
     if !restart do stop_bots(s)
     s.game,s.event,s.view = nil,nil,nil
