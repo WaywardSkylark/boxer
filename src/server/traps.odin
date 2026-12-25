@@ -2,6 +2,7 @@
 package server
 
 import "core:strings"
+import "core:mem"
 import "core:c/libc"
 import "core:math"
 import "../vm"
@@ -27,11 +28,14 @@ pointer :: proc(m: ^vm.Module,address: i32,$T: typeid, optional := false) -> (an
     return cast(^T)raw_data(data),.None
 }
 
-put_text :: proc(m: ^vm.Module,address,size: i32,text: string) -> core.Kind {
+put_text :: proc(m: ^vm.Module,address,size: i32,text: string,pad := false) -> core.Kind {
     if size <= 0 || address == 0 do return core.raise_error(&m.runtime.engine.errors,.Drop,"bad guest text range")
     data := vm.span(m,address,int(size)) or_return
     n := copy(data[:len(data)-1],text)
-    data[n] = 0
+    // Q_strncpyz pads the entire destination. A later QVM stack frame can
+    // reuse these bytes as the incoming direction for BotMoveToGoal.
+    if pad do mem.zero(&data[n],len(data)-n)
+    else do data[n] = 0
     return .None
 }
 
@@ -97,7 +101,7 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
         if n >= 0 && n < len(s.clients) do return 0,drop(s,&s.clients[n],text)
     case 18,19:
         if n < 0 || n >= len(s.level.config) do return 0,bad(s,"bad configstring index")
-        if op == 19 do return 0,put_text(m,y,z,s.level.config[n])
+        if op == 19 do return 0,put_text(m,y,z,s.level.config[n],pad=true)
         text := guest_string(m,y) or_return
         return 0,set_config(s,n,text)
     case 20,21,36:
