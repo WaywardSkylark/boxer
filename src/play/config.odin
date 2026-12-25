@@ -15,7 +15,7 @@ safe_arg :: proc(arg:string)->bool {
 
 execute_configs :: proc(p:^Program,safe:bool)->core.Kind {
     con:=&p.shell.console
-    for file in ([]string{"default.cfg","q3config.cfg","autoexec.cfg"}) {
+    for file in ([]string{"default.cfg",files.PROFILE_NAME,"autoexec.cfg"}) {
         c.exec(con,file,false)
         c.execute(con) or_return
         if safe do break

@@ -93,5 +93,5 @@ save_config :: proc(p:^Program)->core.Kind {
     if p.safe_start || con.modified&c.ARCHIVE==0 || p.fs.home=="" do return .None
     // Retry on a new change, not every frame while the disk is unavailable.
     con.modified &~= c.ARCHIVE
-    return write_config(p,"q3config.cfg")
+    return write_config(p,files.PROFILE_NAME)
 }

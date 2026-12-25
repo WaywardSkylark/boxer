@@ -267,3 +267,35 @@ bounded_append :: proc(t:^testing.T) {
     defer delete(big)
     testing.expect(t,!append_bytes(a,big) && !close_append(a) && e.pending==.None)
 }
+
+@(test)
+dedicated_profile :: proc(t:^testing.T) {
+	root,err := os.make_directory_temp("","profile-*",context.allocator)
+	testing.expect(t,err==nil)
+	if err!=nil do return
+	defer delete(root)
+	defer os.remove_all(root)
+	errors:engine.Errors
+	s:System
+	init(&s,&errors,root)
+	defer destroy(&s)
+	s.dedicated=true
+	game:=strings.concatenate({root,"/baseq3"})
+	defer delete(game)
+	testing.expect(t,os.make_directory(game)==nil)
+	for name,i in ([]string{"q3config.cfg","q3config_server.cfg","autoexec.cfg","default.cfg"}) {
+		path:=strings.concatenate({game,"/",name,".pk3"})
+		defer delete(path)
+		data:=[]byte{byte(i)}
+		buf:=fixture(name,data,data,0)
+		defer delete(buf)
+		testing.expect(t,os.write_entire_file(path,buf)==nil)
+	}
+	testing.expect(t,add_game(&s,root,"baseq3")==.None)
+	testing.expect(t,which(&s,"default.cfg")!="")
+	for name in ([]string{"q3config.cfg","/Q3CONFIG.CFG","q3config_server.cfg","autoexec.cfg"}) {
+		testing.expect(t,which(&s,name)=="")
+	}
+	testing.expect(t,try_write_home(&s,"baseq3/q3config.cfg",[]byte{42}))
+	testing.expect(t,which(&s,"q3config.cfg")==game)
+}
