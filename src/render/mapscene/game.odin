@@ -151,8 +151,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 	m:=new(Material)
 	m.name=strings.clone(path)
 	m.lm=lm
-	name:=m.name
-	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') do name=name[:dot]
+	name:=shader_stem(m.name)
 	p:=&m.group.program
 	if body,ok:=sh.lookup(&g.scene.library,name);ok && sh.parse(body,p) {
 		sh.finish(p)
@@ -165,7 +164,8 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 		p^=sh.implicit(m.name,lm,mip)
 	}
 	if g.scene.settings.vertex_light && lm!= -4 do vertex_lighting(p,lm)
-	register(&g.scene,p,&m.group,false)
+	register(&g.scene,p,&m.group,lm>=0)
+	if lm>=0 do brush_lights(&g.scene,&m.group)
 	material_fog(&g.scene,&m.group)
 	append(&g.materials,m)
 	if g.portals do update_mirrors(g)
@@ -252,11 +252,49 @@ register_font :: proc(data:rawptr,name:string,size:i32,font:^api.Font) -> engine
 
 remap_shader :: proc(data:rawptr,old,new_name,offset:string) -> engine.Kind {
 	g:=game(data)
-	for m,i in g.materials {
-		if !strings.equal_fold(m.name,old) {continue}
+	from,to:=shader_stem(old),shader_stem(new_name)
+	seconds,_:=strconv.parse_f32(offset)
+	// Registration may grow the handle table. Read it afresh for each index.
+	n:=len(g.materials)
+	for i in 0..<n {
+		m:=g.materials[i]
+		if !strings.equal_fold(shader_stem(m.name),from) {continue}
 		h:=register_material(g,new_name,m.lm,true) or_return
+		if h==0 {continue}
 		m.remap=int(h)==i+1 ? 0 : h
-		if h>0 do g.materials[h-1].offset,_=strconv.parse_f32(offset)
+		g.materials[h-1].offset=seconds
+	}
+
+	// World and inline geometry share BSP groups, separate from the handle
+	// table. They are stable from the end of map loading until shutdown.
+	s:=&g.scene
+	target:^Group
+	matched,fogged:=false,false
+	for &b in s.groups {
+		name:=shader_stem(world.name(s.w.shaders[b.shader].name[:]))
+		if strings.equal_fold(name,from) {
+			matched=true
+			if b.fog>=0 do fogged=true
+		}
+		if strings.equal_fold(name,to) do target=&b
+	}
+	if !matched do return .None
+	restore:=strings.equal_fold(from,to)
+	if target==nil {
+		// R_RemapShader registers a missing destination with lightmap 0.
+		h:=register_material(g,new_name,0,true) or_return
+		if h==0 do return .None
+		target=&g.materials[h-1].group
+	} else if fogged && !restore && target.fog_mode<0 {
+		material_fog(s,target)
+		if g.portals do update_mirrors(g)
+		if len(s.modes)>512 do return bad(g,"Pipeline limit")
+	}
+	target.time_offset=seconds
+	for &b in s.groups {
+		name:=shader_stem(world.name(s.w.shaders[b.shader].name[:]))
+		if strings.equal_fold(name,to) do b.time_offset=seconds
+		if strings.equal_fold(name,from) do b.remap=restore ? nil : target
 	}
 	return .None
 }

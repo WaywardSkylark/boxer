@@ -8,6 +8,8 @@ import sh "../script"
 Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
 Pass :: struct { mode:int, pictures:[8]int }
 Group :: struct {
+	remap:^Group,
+	time_offset:f32,
 	shader_order:u16,
 	light_modes:[2]int,
 	shader,fog,fog_mode:int,
@@ -49,14 +51,24 @@ register :: proc(s:^Scene,program:^sh.Shader,g:^Group,lightmap:bool) {
 	}
 }
 
+shader_stem :: proc(name:string)->string {
+	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') do return name[:dot]
+	return name
+}
+
+brush_lights :: proc(s:^Scene,g:^Group) {
+	if g.program.sort<=3 {
+		for &id,k in g.light_modes do id=mode(s,{sh.EQUAL|u32(0x23-k),g.program.cull,g.program.offset})
+	}
+}
+
 group :: proc(s:^Scene,shader,lm,fog:int) -> int {
 	// Even with an atlas, keep the GL1 shader and lightmap pair intact.
 	// Otherwise coincident faces multiply both textures into the last lightmap.
 	key:=[3]int{shader,lm,fog}
 	if index,found:=s.lookup[key];found {return index}
 	g:=Group{shader=shader,fog=fog,fog_mode= -1}
-	name:=world.name(s.w.shaders[shader].name[:])
-	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') do name=name[:dot]
+	name:=shader_stem(world.name(s.w.shaders[shader].name[:]))
 	if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
 		sh.finish(&g.program)
 	} else {
@@ -64,9 +76,7 @@ group :: proc(s:^Scene,shader,lm,fog:int) -> int {
 	}
 	if s.settings.vertex_light do vertex_lighting(&g.program,lm)
 	register(s,&g.program,&g,lm>=0)
-	if g.program.sort<=3 {
-		for &id,k in g.light_modes do id=mode(s,{sh.EQUAL|u32(0x23-k),g.program.cull,g.program.offset})
-	}
+	brush_lights(s,&g)
 	if fog>=0 && (g.program.sort<=3 || g.program.contents&64!=0) {
 		state:u32=0x65
 		if g.program.sort<=3 do state|=sh.EQUAL
@@ -109,9 +119,15 @@ plain_stage :: proc(dst:[]Draw_Vertex,src:[]Vertex,p:^sh.Stage,image,columns:int
 
 // The indices are shared by all stages in this group. Only the vertex
 // base, pipeline and bound image change between passes.
-emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
+// RB_BeginSurface follows a single remap. The surface keeps its own fog.
+brush_shader :: proc(src:^Group)->^Group {
+	return src.remap!=nil ? src.remap : src
+}
+
+emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
+	g:=brush_shader(src)
 	program:=&g.program
-	t:=s.time
+	t:=s.time-g.time_offset
 	if program.clamp_time>0 do t=min(t,program.clamp_time)
 	first:=len(s.indices)
 	clear(&s.scratch)
@@ -145,8 +161,8 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 				uv:=coordinates(&p,&v,c,t)
 				if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
 				color:=shade(program,&p,&v,c,t,nil,s.settings.overbright)
-				if g.fog>=0 && p.adjust!=.None {
-					adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
+				if src.fog>=0 && p.adjust!=.None {
+					adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[src.fog],c,v.pos)))
 				}
 				dst[j]={v.pos,uv,color}
 			}
@@ -154,8 +170,8 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order})
 	}
 	project_lights(s,g,first,count)
-	if g.fog_mode>=0 {
-		fog:=&s.fogs[g.fog]
+	if src.fog>=0 && g.fog_mode>=0 {
+		fog:=&s.fogs[src.fog]
 		base:=len(s.output)
 		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
 		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order})

@@ -4,6 +4,7 @@ package mapscene
 import "core:testing"
 import engine "../../core"
 import fs "../../files"
+import world "../../world"
 import "../api"
 import "../md3"
 import sh "../script"
@@ -307,4 +308,62 @@ crossing_translucent_sprites :: proc(t:^testing.T) {
 	testing.expect(t,a.shader_order<b.shader_order && b.shader_order==c.shader_order)
 	testing.expect(t,b.first==c.first && b.first!=a.first)
 	testing.expect(t,s.modes[b.mode].state&255==0x65 && s.modes[c.mode].state&255==0x22)
+}
+
+@(test)
+remap_brush_surfaces :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files}
+	defer shutdown(&g)
+	cfg:api.Config
+	_=begin_level(&g,&cfg)
+	s:=&g.scene
+	s.w=&g.bsp
+	shaders:[2]world.Shader
+	copy(shaders[0].name[:],"wall")
+	copy(shaders[1].name[:],"panel")
+	s.w.shaders=shaders[:]
+	s.w.surfaces=[]world.Surface{{indices=3,fog= -1}}
+	s.w.indices=[]i32{0,1,2}
+	s.w.models=[]world.Model{{},{surfaces=1}}
+	mesh:=new(Mesh)
+	mesh.inline_id=1
+	append(&g.models,mesh)
+	src:=group(s,0,-1,-1)
+	dst:=group(s,1,-1,-1)
+	s.faces=make([]Face,1)
+	s.faces[0]=Face{picture=src,next= -1,count=3}
+	resize(&s.vertices,3)
+	reserve(&s.output,64)
+	reserve(&s.indices,64)
+	reserve(&s.scratch,64)
+	reserve(&s.batches,16)
+	c:=camera({},1)
+	e:=api.Entity{kind=.Model,model=1,axis={{1,0,0},{0,1,0},{0,0,1}}}
+	// The brush model also subtracts the entity's own shader clock.
+	s.time=2
+	e.shader_time=1
+	panel:=&s.groups[dst]
+	panel.program.stages[0].animation=2
+	panel.program.stages[0].speed=1
+	panel.passes[0].pictures[1]=WHITE
+	for name,i in ([]string{"panel","wall"}) {
+		testing.expect(t,remap_shader(&g,"WALL",name,"1")==.None)
+		clear(&s.batches)
+		emit(s,&c,&s.groups[src],0)
+		draw_mesh(&g,&c,&e,false,false)
+		want:=s.groups[i==0 ? dst : src].passes[0].pictures[0]
+		testing.expect(t,len(s.batches)==2)
+		for b,j in s.batches do testing.expect(t,b.picture==(i==0 && j==0 ? WHITE : want))
+	}
+	// A destination first registered at runtime can add a lightmap pass.
+	testing.expect(t,remap_shader(&g,"wall.tga","$whiteimage","0")==.None)
+	clear(&s.batches)
+	emit(s,&c,&s.groups[src],0)
+	draw_mesh(&g,&c,&e,false,false)
+	testing.expect(t,len(s.batches)==4)
+	for b,j in s.batches do testing.expect(t,b.picture==(j%2==0 ? ATLAS : WHITE))
 }
