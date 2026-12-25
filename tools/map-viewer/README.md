@@ -102,7 +102,11 @@ The client may submit different movers and area visibility from the viewer.
 Each view produces Vulkan, OpenGL and absolute-difference PNGs outside
 the tree. MAE and RMSE are measured over 8-bit RGB channels without scaling
 or alignment. The within-eight percentage counts a pixel only when all
-three differences are at most eight. The reference runs with software
+three differences are at most eight. Each comparison requires two 960 × 600
+captures, at least 98.5% of pixels within eight and MAE at most 1.0.
+These limits allow some margin beyond the mirror scene (98.99%, 0.576).
+Inspect the saved difference image for localized errors even on a pass.
+Run `python3 reference/test_difference.py` to check the comparison itself. The reference runs with software
 OpenGL, hardware gamma disabled and multitexture disabled to expose
 individual passes.
 
