@@ -15,6 +15,14 @@ grep -q 'seta com_introplayed "1"' "$cfg"
 check_start video/idlogo.RoQ
 check_start '' +echo explicit
 for safe in +safe +cvar_restart; do
+    # No +echo here. An explicit action suppresses the first-run intro.
+    saved=$(mktemp -d "$home/saved.XXXXXX")
+    mkdir "$saved/baseq3"
+    printf 'seta review_marker "preserve"\nseta com_introplayed "1"\n' > "$saved/original"
+    cp "$saved/original" "$saved/baseq3/q3config.cfg"
+    build/play-test "$game" "$saved" "$saved/trace" startup first "$safe"
+    cmp "$saved/original" "$saved/baseq3/q3config.cfg"
+
     cfg_home=$(mktemp -d "$home/config.XXXXXX")
     mkdir "$cfg_home/baseq3" "$cfg_home/testmod"
     printf 'set test_config base\n' > "$cfg_home/baseq3/q3config.cfg"

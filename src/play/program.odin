@@ -34,6 +34,7 @@ Program :: struct {
     real,wall,last_send:int,
     sent:[32]struct{time,command:i32},
     quit,ready,initialized,restarting,need_cd:bool,
+    safe_start:bool,
     mounted:string,
     script,address:string,
     key:[16]byte,
@@ -176,9 +177,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
     c.register(con,"writeconfig",write_command)
     c.register(con,"game_restart",command)
-    safe:=false
-    for arg in args do safe=safe || safe_arg(arg)
-    execute_configs(p,safe) or_return
+    for arg in args do p.safe_start=p.safe_start || safe_arg(arg)
+    execute_configs(p,p.safe_start) or_return
     queued:=con.used
     settings(con,args,true) or_return
     proto:=get(p,"com_legacyprotocol")
@@ -199,10 +199,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         }
     }
     // Let the first frame run startup commands before activating the menu.
-    dirty:=con.modified&c.ARCHIVE
     startup_ui(p,false) or_return
-    // UI registration alone must not overwrite the config skipped in safe mode.
-    if safe && dirty==0 do con.modified &~= c.ARCHIVE
     p.initialized=true
     return .None
 }

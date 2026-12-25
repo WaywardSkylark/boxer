@@ -87,7 +87,8 @@ cache :: proc(host:rawptr,b:^sh.Browser,save:bool) {
 
 save_config :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
-    if con.modified&c.ARCHIVE==0 || p.fs.home=="" do return .None
+    // Never autosave over a profile skipped at startup. Explicit writeconfig still works.
+    if p.safe_start || con.modified&c.ARCHIVE==0 || p.fs.home=="" do return .None
     write_config(p,"q3config.cfg") or_return
     con.modified &~= c.ARCHIVE
     return .None
