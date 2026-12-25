@@ -243,7 +243,7 @@ plain_world_passes :: proc(t:^testing.T) {
 			if image==ATLAS {
 				for &u,k in uv {
 					cell:=k==0 ? v.tile%4 : v.tile/4
-					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/4
+					u=(f32(cell*130+1)+clamp(u*128,-0.5,128.5))*(1.0/520)
 				}
 			}
 			testing.expect(t,dst[j]==Draw_Vertex{v.pos,uv,shade(&program,&stage,&v,&c,0)})

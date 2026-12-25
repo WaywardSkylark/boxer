@@ -103,14 +103,19 @@ lighting :: proc(rgb: [3]byte, bits:=uint(0)) -> [4]byte {
 	return c
 }
 
+// Duplicate edge texels so linear sampling clamps after interpolation.
+TILE_SIZE :: 128+2
+
 atlas :: proc(s: ^Scene) -> []byte {
-	size := s.tile_count*128
+	size := s.tile_count*TILE_SIZE
 	pixels := make([]byte, size*size*4)
 	if s.w==nil {return pixels}
 	for &tile,i in s.w.lightmaps {
-		x,y := (i%s.tile_count)*128,(i/s.tile_count)*128
-		for k in 0..<128*128 {
-			a := 4*((y+k/128)*size+x+k%128)
+		x,y := (i%s.tile_count)*TILE_SIZE,(i/s.tile_count)*TILE_SIZE
+		for j in 0..<TILE_SIZE*TILE_SIZE {
+			u,v:=j%TILE_SIZE,j/TILE_SIZE
+			k:=clamp(v-1,0,127)*128+clamp(u-1,0,127)
+			a := 4*((y+v)*size+x+u)
 			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright)
 			copy(pixels[a:a+4],c[:])
 		}

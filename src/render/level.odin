@@ -59,7 +59,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
 	l.dlight=add_picture(r,Pixels{16,16,blob[:]},false,true) or_return
-	size := level.tile_count*128
+	size := level.tile_count*ms.TILE_SIZE
 	atlas := Pixels{size,size,ms.atlas(level)}
 	defer delete(atlas.rgba)
 	l.atlas = add_picture(r,atlas,false) or_return

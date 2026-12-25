@@ -126,12 +126,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 				adjust_fog(&color,stage.adjust,fog_factor(fog_uv(&s.fogs[fog],g.view,pos)))
 			}
 			uv:=coordinates(&stage,&v,c,t,input)
-			if image==ATLAS {
-				for &u,k in uv {
-					cell:=k==0 ? v.tile%s.tile_count : v.tile/s.tile_count
-					u=(f32(cell)+clamp(u,0.5/128,127.5/128))/f32(s.tile_count)
-				}
-			}
+			if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
 			s.output[base+j]={pos,uv,color}
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order})
