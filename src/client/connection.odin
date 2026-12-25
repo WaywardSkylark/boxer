@@ -199,7 +199,10 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
             cl.state,cl.last=.Connected,now
             return true
         }
-        if args[0]=="print" do set(&cl.reason,string(data[4:]))
+        if args[0]=="print" {
+            // Drop the command and its separator, preserving the message body.
+            set(&cl.reason,strings.trim_left(string(data[9:])," \t\r\n"))
+        }
         return false
     }
     if cl.state<.Connected do return false
