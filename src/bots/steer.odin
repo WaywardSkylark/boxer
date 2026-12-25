@@ -262,9 +262,14 @@ blocked :: proc(lib: ^Library,ms: ^Move_State,dir: Vec,res: ^Move_Result) {
     }
 }
 air_control :: proc(lib: ^Library,ms: ^Move_State,end: Vec) -> (Vec,f32) {
-    p,v := ms.origin,ms.velocity*0.1
+    // The reference scales with double literals and rounds on assignment.
+    // Even a tiny vertical remainder makes the game include pitch in movement.
+    p := ms.origin
+    v: Vec
+    for x,i in ms.velocity do v[i] = f32(f64(x)*0.1)
+    gravity := f64(steer_physics(lib).gravity)*0.01
     for _ in 0..<50 {
-        v.z -= steer_physics(lib).gravity*0.01
+        v.z = f32(f64(v.z)-gravity)
         if v.z<0 && p.z+v.z<end.z {
             p += v*((end.z-p.z)/v.z)
             d := end-p

@@ -77,3 +77,14 @@ walk_checks_ground_before_air_control :: proc(t: ^testing.T) {
         testing.expect(t,(ms.flags&2!=0)==(height==5))
     }
 }
+
+@(test)
+air_control_vertical_remainder :: proc(t: ^testing.T) {
+    lib: Library
+    defer shutdown(&lib)
+    ms: Move_State
+    ms.origin,ms.velocity = {536.45575,-355.76953,71.49559},{18,-17,-657}
+    dir,speed := air_control(&lib,&ms,{535,-350,24.25})
+    testing.expect(t,dir.z<0 && abs(dir.z+5.197873e-7)<1e-11)
+    testing.expect(t,abs(speed-95.40643)<0.0001)
+}
