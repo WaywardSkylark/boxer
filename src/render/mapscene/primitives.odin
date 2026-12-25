@@ -136,7 +136,8 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	}
 	// The stock Controls menu starts its player view above the screen and
 	// the Player menu makes one taller than it. Drawing cuts them there.
-	if r.width>2*g.config.width || r.height>2*g.config.height {return bad(g,"View too large")}
+	// A window which just shrank gets views of its old size until the modules reload.
+	if r.width>2*g.config.width || r.height>2*g.config.height {return clear_scene(g)}
 	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	g.view_number+=1
