@@ -39,6 +39,10 @@ with tempfile.TemporaryDirectory() as home:
             "+set", "net_enabled", "0", "+set", "dedicated", "1", "+set", "sv_maxclients", "8",
             "+set", "g_log", "", "+set", "fraglimit", "0", "+set", "timelimit", "0",
             "+set", "g_doWarmup", "0", "+set", "g_warmup", "0", "+map", "q3dm1"]
+    if sys.argv[2:] == ["--interpreted"]:
+        args[1:1] = ["+set", "vm_game", "1"]
+    elif sys.argv[2:]:
+        raise SystemExit("expected game directory and optional --interpreted")
     result = subprocess.run(args, cwd=home, stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
     sys.stderr.buffer.write(result.stderr)
     sys.stdout.buffer.write(result.stdout)

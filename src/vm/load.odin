@@ -19,9 +19,9 @@ Op :: enum u8 {
 Instruction :: struct {
     op: Op,
     need: u8,
+    extra: u8,
+    // CALL has no immediate. Keep its guest return word offset here.
     arg: i32,
-    // The interpreter stores a word offset in guest memory on CALL.
-    next_word: i32,
 }
 
 Runtime :: struct {
@@ -84,7 +84,7 @@ decode :: proc(src: []byte, count: int, dst: []Instruction) -> bool {
                (arg < 8 || arg >= STACK_SIZE || arg%4 != 0) { return false }
             if op == .BLOCK_COPY && arg < 0 do return false
         }
-        if dst != nil do dst[i] = {op, operands(op), arg, words}
+        if dst != nil do dst[i] = {op, operands(op), 0, op==.CALL ? words : arg}
     }
     if len(src)-pc > 3 do return false
     for b in src[pc:] {
@@ -133,6 +133,18 @@ load :: proc(rt: ^Runtime, m: ^Module, file: []byte, host: Host, user: rawptr = 
     targets := (cast([^]i32)raw_data(buf[code_bytes:]))[:jt/4]
     for &target,i in targets do target = word(table,i*4)
     decode(src, count, code)
+    // Mark straight-line address calculations without removing any instruction.
+    // A branch into the middle still starts at the original guest opcode.
+    for &ins,i in code {
+        if i+1>=count do break
+        if ins.op==.LOCAL && code[i+1].op==.LOAD4 {
+            ins.extra = 1
+            if i+3<count && code[i+2].op==.CONST && code[i+3].op==.ADD {
+                ins.extra = 3
+                if i+4<count && code[i+4].op==.LOAD4 do ins.extra = 4
+            }
+        }
+    }
     // Keep the four zeroed spill bytes outside the service-visible image.
     memory := buf[code_bytes+jt:][:size]
     copy(memory, file[data:data+dl+lit])

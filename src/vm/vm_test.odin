@@ -303,3 +303,40 @@ return_stack_lifetime :: proc(t: ^testing.T) {
         testing.expect(t,err == .Drop && rt.used == used && rt.depth == 0 && rt.current == nil)
     }
 }
+
+@(test)
+local_address_sequences :: proc(t: ^testing.T) {
+    e: core.Engine
+    testing.expect(t,core.start(&e,1<<20)==.None)
+    defer core.destroy(&e)
+    rt := Runtime{engine=&e}
+    for jump in ([]bool{false,true}) {
+        core.clear_hunk(&e.hunk)
+        e.errors = {}
+        f: Fixture
+        m: Module
+        emit(&f,.ENTER,16)
+        if jump {
+            emit(&f,.CONST,0)
+            emit(&f,.CONST,6)
+            emit(&f,.JUMP) // Enter at CONST inside the address calculation.
+        }
+        emit(&f,.LOCAL,24) // First argument, a guest pointer.
+        emit(&f,.LOAD4)
+        emit(&f,.CONST,4)
+        emit(&f,.ADD)
+        emit(&f,.LOAD4)
+        emit(&f,.PUSH) // Expose the offset left by ADD.
+        emit(&f,.ADD)
+        emit(&f,.LEAVE,16)
+        if !testing.expect(t,load(&rt,&m,image(&f),nil)==.None) do return
+        budget := jump ? f.count-2 : f.count
+        v,err := call(&m,{},budget)
+        testing.expect(t,err==.None && v==0x61626368)
+        for limit in 1..<budget {
+            e.errors = {}
+            _,err = call(&m,{},limit)
+            testing.expect(t,err==.Drop && !e.errors.recursive)
+        }
+    }
+}
