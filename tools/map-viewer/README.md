@@ -73,8 +73,8 @@ test set.
 * The sky draws first with a static outer box and an eight-by-eight grid
   per cloud face. Fog uses the BSP brush plane, a 256-by-32 lookup image
   and the shader's fog color and opaque distance. Inline models use their
-  initial poses, including open doors and lowered platforms. There is no
-  game simulation, player model, portal view, dynamic light or flare.
+  initial poses, including open doors and lowered platforms. The ordinary
+  fly-through has no game simulation. Fixed jobs use the scene calls below.
   A videoMap uses the first decoded RoQ frame and ignores sound.
   Entity color defaults to white. Noise uses a fixed lattice seed and
   can differ from the reference runtime. Game text defaults to empty.
@@ -110,9 +110,9 @@ order. Installed replacement scripts and pictures can affect the result.
 
 | Map | RGB MAE | RGB RMSE | Pixels within 8 | Largest channel error | Draws | Pipelines |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| q3dm17 | 0.142 | 1.227 | 99.30% | 65 | 79 | 10 |
-| q3dm1 | 0.498 | 1.707 | 99.28% | 118 | 101 | 10 |
-| ojfc-16 | 0.162 | 0.498 | 99.98% | 110 | 24 | 6 |
+| q3dm17 | 0.059 | 0.545 | 99.92% | 65 | 79 | 13 |
+| q3dm1 | 0.447 | 1.071 | 99.55% | 73 | 101 | 14 |
+| ojfc-16 | 0.162 | 0.498 | 99.98% | 110 | 24 | 8 |
 
 The sky flag alone does not select sky rendering. On q3dm17 the shader
 has an ordinary black texture stage and no skyParms. Skipping those
@@ -131,7 +131,7 @@ blend settings. Triangle soups now use vertex lighting regardless of
 the BSP lightmap field, matching ParseTriSurf. This removed the bright
 grate-lamp error and reduced the largest q3dm17 difference from 137 to 65.
 
-A diagnostic run kept the same time, camera and picmip, but forced
+Before the destination alpha fix, a diagnostic run kept the same time, camera and picmip, but forced
 GL_LINEAR and a Vulkan maximum LOD of zero. The following counts use
 half-open pixel rectangles with the origin at top left. Each count is
 the number of pixels exceeding eight in at least one channel.
@@ -145,13 +145,31 @@ the number of pixels exceeding eight in at least one channel.
 | q3dm1 animated floor | 402–538 | 432–516 | 1,580 | 1,574 |
 
 Mip selection explains much of the error on the moving orange edges.
-It does not explain the persistent blocks. Pixel rays hit the
-environment-mapped, alpha-blended pewter on q3dm17 and the scrolling,
-turbulent fire under an alpha-blended floor on q3dm1. The latter has
-the peak difference at (510,458). These layered materials still need a
-per-stage comparison to separate coordinate generation, sampling and
-blending. The reference reported zero stitched LOD cracks on all three
-maps and the differences showed no open curve seams.
+The persistent blocks on the trim and floor came from destination alpha.
+To isolate layers, use `--passes SHADER N` to draw only the first N
+stages of a named world shader. For the OpenGL checks the renderer
+remapped the same surface to a temporary shader with the corresponding
+stages. The first stage alone and the first two stages together both
+matched within eight throughout each rectangle.
+
+Both third stages blend a lightmap using DST_COLOR and ONE_MINUS_DST_ALPHA.
+The reference uses a 24-bit RGB framebuffer, so the second factor is zero.
+The Vulkan target had retained alpha from the translucent second stage,
+adding part of the destination color again. Scene pipelines now clear
+alpha to one and write only RGB. Source alpha still controls blending
+and alpha tests.
+
+| Region | Pixels over 8 before | After | Peak error before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Reflective trim | 1,096 | 0 | 22 | 7 |
+| Animated floor | 1,580 | 0 | 118 | 2 |
+
+The final Vulkan comparisons used the same eight saved OpenGL images.
+To reuse a capture, run `python3 reference/difference.py BASE REF.png`
+from this directory with BASE pointing at the Vulkan PNG without its
+extension. All eight reference logs reported zero stitched LOD cracks.
+No open curve seam appeared in the comparisons, so stitching remains
+untested.
 
 ## Shader records
 
@@ -175,3 +193,72 @@ modifiers reject the definition instead of dropping the entire session.
 The installed-file comparison produced 28,773 identical records from
 303 files, 6,943 definitions and 6,527 unique names. No installed script
 used videoMap. A synthetic 16 × 16 RoQ frame tests poster decoding.
+
+## Scene calls and model comparisons
+
+Use `mapscene.Game` with a mounted file system and a pixel-sized config.
+Obtain the table from `mapscene.calls`. Begin the level, register assets,
+optionally load a BSP and end the level. Attach `&game.scene` before
+creating Vulkan targets. Each display frame starts with
+`mapscene.begin_frame`, accepts one or more scene and HUD submissions and
+ends with `render.game_frame`. Release the renderer before
+`mapscene.shutdown`. Registration can continue between frames. New
+pictures and pipelines are appended before drawing. Failed model, skin,
+font and implicit image lookups are cached until the next level.
+
+The game path keeps 1,023 entities, 32 lights, 600 polygons and 3,000
+polygon vertices per scene. The frame has 256 view or HUD spans and
+reserves 262,144 extra vertices and 524,288 extra indices beyond world
+geometry. An overflow increments `scene.dropped` and prints one warning
+per level. Batches are stably sorted by shader sort inside each view.
+Weapon depth occupies the first 30 percent of the depth range. Fog uses
+the current model frame sphere or polygon bounds. Inline geometry uses
+the entity axes for lighting and the world coordinates for fog.
+
+The client supplies blob marks for shadow mode 1. Mode 2 extrudes lit
+silhouette edges 512 units into a stencil volume and darkens affected
+pixels. Depth-only devices skip stencil shadows. Mode 3 projects onto
+the plane supplied by the client. A portal or mirror renders one extra
+view before the main view. Its exit plane clips the scene and mirrors
+reverse the cull modes. Flares are optional and test submitted
+depth-writing triangles on the CPU. They can differ from a depth-buffer
+read through holes in alpha-tested textures.
+
+`mapscene.video_frame` copies one RGBA frame into a cinematic slot
+and returns a handle for stretched pictures. A matching videoMap uses
+that same slot. The 16 slots each accept up to 512 × 512 pixels and cache
+up to eight resolutions. The map-only viewer uses the poster frame.
+
+Set VIEW_CASES to `player items menu portal mirror` before running
+`views.sh` to submit the same fixed entities through both renderer
+interfaces. The player uses interpolated attachment points for the
+torso, head and weapon. The menu check draws the background and animated
+banner in separate viewports. It excludes input and menu logic. The
+portal and mirror use q3dm0. The other three checks use q3dm17.
+
+| Scene | RGB MAE | RGB RMSE | Pixels within 8 | Largest channel error |
+| --- | ---: | ---: | ---: | ---: |
+| Player and weapon | 0.086 | 0.805 | 99.82% | 84 |
+| Items | 0.123 | 1.004 | 99.67% | 93 |
+| Menu | 0.070 | 0.334 | 100.00% | 10 |
+| Portal | 0.300 | 0.650 | 99.94% | 45 |
+| Mirror | 0.576 | 2.238 | 98.99% | 92 |
+
+All five checks ran with validation and no missing images. The rounded
+menu percentage includes a small number of errors above eight. Larger
+differences remain at the gold armor outline and the pillars in the mirror.
+
+### Runtime checks
+
+Run `bash tools/map-viewer/runtime.sh` with Q3_ROOT set and Vulkan
+validation layers installed. This submits a world frame, registers the
+player, skin and weapon after the GPU has rendered that frame, then draws
+three more frames. A test image in slot 15 changes from red to green and
+then to blue at twice the width. The script checks the final pixel,
+requires shadow batches on q3dm1 in both modes and a fogged weapon batch
+on q3dm7, and rejects validation errors, leaks and dropped draws.
+These are Vulkan checks without an OpenGL image oracle.
+
+All three runtime checks passed under validation. The stencil and
+projection checks submitted five and six shadow batches respectively.
+The fog view submitted a fog pass for the weapon. No draws were dropped.

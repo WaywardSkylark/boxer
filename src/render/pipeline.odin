@@ -150,6 +150,9 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		raster.depthBiasEnable=b32(m.offset)
 		raster.depthBiasConstantFactor= -2
 		raster.depthBiasSlopeFactor= -1
+		// GL1 requests an RGB framebuffer. Destination alpha reads as one
+		// on every pass, including after a translucent texture layer.
+		attachment.colorWriteMask={.R,.G,.B}
 		attachment.blendEnable=m.state&255!=0
 		attachment.srcColorBlendFactor=blend_factor(m.state&15,true)
 		attachment.dstColorBlendFactor=blend_factor((m.state>>4)&15,false)
