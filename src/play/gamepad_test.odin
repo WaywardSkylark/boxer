@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import "core:testing"
+import sdl "vendor:sdl3"
+import c "../console"
+import sh "../shell"
+
+@(test)
+pad_bindings :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    s:=&p.shell
+    testing.expect(t,sh.init(s,&p.engine.errors)==.None)
+    defer sh.destroy(s)
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    testing.expect(t,pad_settings(&s.console)==.None)
+    up,down:=sh.key_number("PAD0_LEFTSTICK_UP"),sh.key_number("PAD0_LEFTSTICK_DOWN")
+    trigger:=sh.key_number("PAD0_RIGHTTRIGGER")
+    sh.bind_key(s,up,"+forward")
+    sh.bind_key(s,down,"+back")
+    sh.bind_key(s,trigger,"+attack")
+    pad_state(p,{},{0,-4000,0,0,0,0})
+    testing.expect(t,!s.down[up] && !s.down[down])
+    pad_state(p,{},{0,-32768,0,0,0,0})
+    testing.expect(t,s.down[up] && !s.down[down])
+    pad_state(p,{},{0,32767,0,0,0,0})
+    testing.expect(t,!s.down[up] && s.down[down])
+    c.set_number(&s.console,"in_joystickUseAnalog",1)
+    pad_state(p,{},{0,-32767,0,0,0,32767})
+    testing.expect(t,!s.down[up] && !s.down[down] && s.axes[1]==-32767)
+    testing.expect(t,s.down[trigger])
+    pad_state(p,{},{0,16384,0,0,0,0})
+    testing.expect(t,s.axes[1]>13000 && s.axes[1]<14000 && !s.down[trigger])
+    pad_state(p,{},{})
+    testing.expect(t,s.axes=={} && s.any_down==0)
+}
+
+@(test)
+virtual_gamepad :: proc(t:^testing.T) {
+    if !sdl.InitSubSystem(sdl.INIT_GAMEPAD) { testing.expect(t,false); return }
+    defer sdl.QuitSubSystem(sdl.INIT_GAMEPAD)
+    desc:=sdl.VirtualJoystickDesc{version=size_of(sdl.VirtualJoystickDesc),
+        type=u16(sdl.JoystickType.GAMEPAD),naxes=6,nbuttons=15,name="Virtual pad"}
+    id:=sdl.AttachVirtualJoystick(desc)
+    testing.expect(t,id!=0)
+    if id==0 do return
+    defer if sdl.IsJoystickVirtual(id) do _=sdl.DetachVirtualJoystick(id)
+    count:i32
+    ids:=sdl.GetGamepads(&count)
+    defer if ids!=nil do sdl.free(ids)
+    selected:= -1
+    for device,i in ids[:count] {
+        if device==id do selected=i
+    }
+    testing.expect(t,selected>=0)
+    if selected<0 do return
+    p:=new(Program)
+    defer free(p)
+    s:=&p.shell
+    testing.expect(t,sh.init(s,&p.engine.errors)==.None)
+    defer sh.destroy(s)
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    p.audio.focused=true
+    testing.expect(t,pad_settings(&s.console)==.None)
+    c.set_number(&s.console,"in_joystick",1)
+    c.set_number(&s.console,"in_joystickNo",f32(selected))
+    testing.expect(t,scan_pads(p)==.None)
+    device:=p.display.pad.device
+    testing.expect(t,device!=nil && sdl.GetGamepadID(device)==id)
+    if device==nil do return
+    joy:=sdl.GetGamepadJoystick(device)
+    testing.expect(t,sdl.SetJoystickVirtualButton(joy,0,true))
+    testing.expect(t,sdl.SetJoystickVirtualAxis(joy,0,27000))
+    poll_pad(p)
+    testing.expect(t,s.down[sh.key_number("PAD0_A")] && s.down[sh.key_number("PAD0_LEFTSTICK_RIGHT")])
+    testing.expect(t,sdl.DetachVirtualJoystick(id))
+    poll_pad(p)
+    testing.expect(t,s.any_down==0 && s.axes=={})
+    c.set_number(&s.console,"in_joystick",0)
+    testing.expect(t,scan_pads(p)==.None && p.display.pad.device==nil)
+}

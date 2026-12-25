@@ -13,6 +13,7 @@ import "../sound/output"
 
 Display :: struct {
     window:^sdl.Window,
+    pad:Pad,
     gpu:render.Renderer,
     scene:ms.Game,
     paste:string,
@@ -52,6 +53,7 @@ close_display :: proc(p:^Program) {
     if d==nil do return
     render.shutdown(&d.gpu)
     ms.shutdown(&d.scene)
+    if d.pad.device!=nil do sdl.CloseGamepad(d.pad.device)
     if d.window!=nil do sdl.DestroyWindow(d.window)
     delete(d.paste)
     free(d)
@@ -148,6 +150,7 @@ apply_mode :: proc(p:^Program)->core.Kind {
 
 window_events :: proc(p:^Program)->core.Kind {
     d:=p.display
+    rescan:=false
     ev:sdl.Event
     for sdl.PollEvent(&ev) {
         if (ev.type==.KEY_DOWN || ev.type==.KEY_UP) && fullscreen_key(p,&ev.key) do continue
@@ -155,6 +158,12 @@ window_events :: proc(p:^Program)->core.Kind {
         case .QUIT,.WINDOW_CLOSE_REQUESTED:
             p.quit=true
             return save_config(p)
+        case .GAMEPAD_ADDED,.GAMEPAD_REMOVED,.GAMEPAD_REMAPPED: rescan=true
+        case .GAMEPAD_AXIS_MOTION,.GAMEPAD_BUTTON_DOWN,.GAMEPAD_BUTTON_UP,
+             .JOYSTICK_AXIS_MOTION,.JOYSTICK_BUTTON_DOWN,.JOYSTICK_BUTTON_UP:
+            // Poll only the selected controller once. SDL also emits raw
+            // joystick events for the same physical buttons and axes.
+            continue
         case .WINDOW_FOCUS_LOST: p.audio.focused=false; d.alt_enter=false
         case .WINDOW_FOCUS_GAINED: p.audio.focused=true
         case .AUDIO_DEVICE_REMOVED: output.lost(&p.audio.device,ev.adevice.which)
@@ -172,6 +181,8 @@ window_events :: proc(p:^Program)->core.Kind {
         }
         input.event(&p.shell,&ev,i32(p.wall)) or_return
     }
+    if rescan do scan_pads(p) or_return
+    poll_pad(p)
     if d.resize_at!=0 && p.wall>=d.resize_at {
         d.resize_at=0
         c.add(&p.shell.console,"vid_restart\n")

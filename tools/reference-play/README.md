@@ -37,3 +37,46 @@ python3 tools/reference-play/remote.py "$GAME" "$IOQ3DED"
 ```
 
 The optional check starts the reference dedicated server on 127.0.0.1 and uses temporary homes. It checks the favourite cache on disk, info and status replies, archived settings, two pure client sessions with vid_restart, disconnect and reconnect, and recovery to the menu after a missing demo. Dual-protocol servers can advertise 68 in the browser while accepting protocol 71 connections. The test never queries a public master.
+
+## Interactive checks
+
+Set GAME to the directory containing baseq3. Keep the same TEST_HOME for each launch to check repeated startup, saved bindings and demo playback. In Bash:
+
+```sh
+TEST_HOME=$(mktemp -d)
+client=(build/iodinquake3 +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set net_port 0)
+"${client[@]}" +set r_fullscreen 0 +map q3dm1
+"${client[@]}" +set r_fullscreen 1 +map q3dm1
+"${client[@]}" +cinematic intro.RoQ
+"${client[@]}" +set in_joystick 1 +set in_joystickUseAnalog 1 +map q3dm1
+```
+
+Use Alt+Enter twice to switch between fullscreen and windowed mode. A held Enter should switch only once. With `in_nograb 1`, fullscreen is disabled. Check the loading screen against the whole window, including when the desktop supplies a different size at startup.
+
+For speakers, leave the SDL audio driver unset and enter `play sound/weapons/machinegun/machgf1b.wav` in the game console. On a live map, use `record walk`, move for several seconds, then `stoprecord`. Play the recording with `demo walk` or launch again with `"${client[@]}" +demo walk`.
+
+For a mapped SDL gamepad, enter these bindings in the game console:
+
+```text
+bind PAD0_A +moveup
+bind PAD0_RIGHTTRIGGER +attack
+bind PAD0_LEFTSTICK_UP +forward
+bind PAD0_LEFTSTICK_DOWN +back
+bind PAD0_LEFTSTICK_LEFT +moveleft
+bind PAD0_LEFTSTICK_RIGHT +moveright
+bind PAD0_RIGHTSTICK_LEFT +left
+bind PAD0_RIGHTSTICK_RIGHT +right
+bind PAD0_RIGHTSTICK_UP +lookup
+bind PAD0_RIGHTSTICK_DOWN +lookdown
+```
+
+Use `in_availableJoysticks` to list gamepads. Set `in_joystickNo` to the zero-based index and run `in_restart` to change devices. Set `in_joystickUseAnalog 0` for digital directions. The default dead zone is `joy_threshold 0.15`.
+
+For a browser join, start a loopback server in a separate terminal, then launch the client with a favourite:
+
+```sh
+build/iodinquake3 +set dedicated 1 +set fs_basepath "$GAME" +set net_ip 127.0.0.1 +set net_port 27961 +set g_log "" +map q3dm1
+"${client[@]}" +set server1 127.0.0.1:27961 +set ui_browserShowEmpty 1 +set ui_browserMaster 7
+```
+
+Choose Multiplayer, select Favorites, refresh, select the local server and join.

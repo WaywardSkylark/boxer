@@ -100,6 +100,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     sh.init(s,&p.engine.errors) or_return
     s.owner,s.connection,s.disconnected=p,&p.client,true
     con.print,con.read=print,script
+    pad_settings(con) or_return
+    c.register(con,"in_restart",restart_input)
     for v in ([]struct{name,val:string,bits:u32}{
         {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath",home,c.INIT},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
@@ -160,6 +162,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     c.add(con,"execq default.cfg\nexecq q3config.cfg\nexecq autoexec.cfg\n")
     c.execute(con) or_return
     settings(con,args,true) or_return
+    restart_input(con,nil) or_return
     con.modified &~= c.ARCHIVE
     return menu(p)
 }
