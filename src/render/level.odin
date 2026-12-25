@@ -121,17 +121,25 @@ map_frame :: proc(r: ^Renderer, size: vk.Extent2D, view: ms.View) -> (bool,engin
 	return frame(r,size,nil)
 }
 
+// Validate both mappings before writing either buffer.
+copy_geometry :: proc(ib,vb:^Buffer,indices,vertices:[]byte) -> bool {
+	if vk.DeviceSize(len(indices))>ib.mapped_size || vk.DeviceSize(len(vertices))>vb.mapped_size {return false}
+	copy((cast([^]byte)ib.mapped)[:len(indices)],indices)
+	copy((cast([^]byte)vb.mapped)[:len(vertices)],vertices)
+	return true
+}
+
 draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	l := &r.level
 	s := l.scene
 	if len(s.batches)==0 && len(s.spans)==0 { return }
 	// frame has waited for this slot's fence before we touch its index data.
 	b := &l.indices[r.next]
-	src := mem.slice_to_bytes(s.indices[:])
-	copy((cast([^]byte)b.mapped)[:len(src)],src)
 	vb:=&l.vertices[r.next]
-	vertices:=mem.slice_to_bytes(s.output[:])
-	copy((cast([^]byte)vb.mapped)[:len(vertices)],vertices)
+	if !copy_geometry(b,vb,mem.slice_to_bytes(s.indices[:]),mem.slice_to_bytes(s.output[:])) {
+		ms.overflow(s)
+		return
+	}
 	offset:vk.DeviceSize
 	vk.CmdBindVertexBuffers(cmd,0,1,&vb.handle,&offset)
 	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)

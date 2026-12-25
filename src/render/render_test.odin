@@ -269,3 +269,17 @@ single_level_filter :: proc(t:^testing.T) {
 	testing.expect(t,picture_sampler(&r,&atlas)==3 && picture_sampler(&r,&video)==4)
 	testing.expect(t,picture_sampler(&r,&world)==5)
 }
+
+@(test)
+geometry_copy_is_atomic :: proc(t:^testing.T) {
+	a,b:=[4]byte{},[4]byte{}
+	ib:=Buffer{mapped=&a[0],mapped_size=4}
+	vb:=Buffer{mapped=&b[0],mapped_size=4}
+	ok:=[]byte{1,2,3,4}
+	long:=[]byte{5,6,7,8,9}
+	testing.expect(t,!copy_geometry(&ib,&vb,long,ok))
+	testing.expect(t,!copy_geometry(&ib,&vb,ok,long))
+	testing.expect(t,a==[4]byte{} && b==[4]byte{})
+	testing.expect(t,copy_geometry(&ib,&vb,ok,ok))
+	testing.expect(t,a==[4]byte{1,2,3,4} && b==a)
+}
