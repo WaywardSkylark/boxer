@@ -29,7 +29,8 @@ begin_frame :: proc(g:^Game,time_ms:i32) {
 	s:=&g.scene
 	clear(&s.spans);clear(&s.output);clear(&s.indices);clear(&s.batches)
 	s.light_left=LIGHT_VERTICES
-	s.time=f32(time_ms)*0.001
+	g.frame_time=f32(time_ms)*0.001
+	s.time=g.frame_time
 	g.color=255
 	_=clear_scene(g)
 }

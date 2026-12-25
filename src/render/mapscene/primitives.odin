@@ -22,6 +22,8 @@ draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> e
 	m:=material(g,id)
 	if (!g.ready && !g.loading) || m==nil || g.config.width<=0 || g.config.height<=0 {return .None}
 	if len(s.spans)==0 || s.spans[len(s.spans)-1].clear_depth {
+		// 2D effects use the frame clock even when the last refdef is paused.
+		s.time=g.frame_time
 		if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 		c:Camera
 		c.transform={2/f32(g.config.width),0,0,-1,0,2/f32(g.config.height),0,-1,0,0,1,0,0,0,0,1}

@@ -38,6 +38,7 @@ Game :: struct {
 	flare_shader:api.Handle,
 	fade:[]Flare,
 	frame:u64,
+	frame_time:f32,
 	view_number:int,
 	models:[dynamic]^Mesh,
 	skins:[dynamic]^Costume,

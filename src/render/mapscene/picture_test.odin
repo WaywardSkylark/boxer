@@ -56,3 +56,27 @@ rail_core_gradient :: proc(t:^testing.T) {
 	}
 	testing.expect(t,len(s.indices)==6 && dim==1)
 }
+
+@(test)
+overlay_after_frozen_view :: proc(t:^testing.T) {
+	g:=Game{ready=true,config={width=640,height=480}}
+	defer shutdown(&g)
+	s:=&g.scene
+	data:[dynamic]byte
+	append(&data,"scroll { { map *white\n tcMod scroll 0.25 0\n } }")
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	h,_:=register_shader(&g,"scroll")
+	reserve(&s.spans,2)
+	reserve(&s.indices,6)
+	reserve(&s.scratch,4)
+	reserve(&s.output,4)
+	reserve(&s.batches,1)
+	r:=api.Refdef{width=640,height=480,fov_x=90,fov_y=70,flags=api.RDF_NOWORLDMODEL}
+	for ms in ([2]i32{1000,2000}) {
+		begin_frame(&g,ms)
+		testing.expect(t,render_scene(&g,&r)==.None)
+		testing.expect(t,draw_stretch_pic(&g,0,0,640,480,0,0,1,1,h)==.None)
+		testing.expect(t,len(s.output)==4 && s.output[0].uv.x==f32(ms)/4000)
+	}
+}
