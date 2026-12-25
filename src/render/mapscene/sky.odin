@@ -41,7 +41,7 @@ add_sky :: proc(s:^Scene,program:^sh.Shader) {
 	}
 	if program.height<=0 || program.count==0 {return}
 	program.cull=.Both
-	sh.finish(program)
+	sh.finish(program,s.settings.no_detail)
 	s.cloud.program=program^
 	register(s,&s.cloud.program,&s.cloud,false)
 	for i in 0..<5 {

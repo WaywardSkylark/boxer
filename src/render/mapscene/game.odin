@@ -155,7 +155,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 	name:=shader_stem(m.name)
 	p:=&m.group.program
 	if body,ok:=sh.lookup(&g.scene.library,name);ok && sh.parse(body,p) {
-		sh.finish(p)
+		sh.finish(p,g.scene.settings.no_detail)
 	} else {
 		if !picture_exists(g.files,path) {
 			remember(g,.Shader,path)

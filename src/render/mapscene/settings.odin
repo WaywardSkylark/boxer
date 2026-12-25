@@ -9,7 +9,7 @@ Settings :: struct {
 	overbright:uint, // effective display bits for this registration, 0..2
 	subdivisions, lod_scale:f32,
 	lod_bias:int,
-	fast_sky, no_lights, vertex_light, no_world:bool,
+	fast_sky, no_lights, vertex_light, no_world, no_detail:bool,
 }
 
 identity_light :: #force_inline proc(bits:uint) -> f32 {

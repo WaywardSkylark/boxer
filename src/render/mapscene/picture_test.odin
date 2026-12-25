@@ -98,3 +98,27 @@ portal_miss_marks_once_per_view :: proc(t:^testing.T) {
 		testing.expect(t,s.stamp==u64(i) && s.area_mask[0]==byte(i))
 	}
 }
+
+@(test)
+detail_stages :: proc(t:^testing.T) {
+	for off in ([2]bool{false,true}) {
+		g:Game
+		defer shutdown(&g)
+		s:=&g.scene
+		s.settings.no_detail=off
+		data:[dynamic]byte
+		append(&data,"panel { { map base } { detail map overlay blendFunc add } { map top blendFunc add } }")
+		append(&s.library.files,data)
+		sh.index_files(&s.library)
+		w:=world.World{shaders=[]world.Shader{{}}}
+		copy(w.shaders[0].name[:],"panel")
+		s.w=&w
+		i:=group(s,0,-1,-1)
+		h,kind:=register_shader(&g,"panel")
+		testing.expect(t,kind==.None && h!=0)
+		for p in ([2]^sh.Shader{&s.groups[i].program,&material(&g,h).group.program}) {
+			testing.expect(t,p.count==3-int(off) && p.stages[p.count-1].images[0]=="top")
+		}
+		testing.expect(t,len(s.sources)==3-int(off))
+	}
+}

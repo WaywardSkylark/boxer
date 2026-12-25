@@ -58,7 +58,16 @@ Shader :: struct {
 	count: int,
 }
 
-finish :: proc(s:^Shader) {
+finish :: proc(s:^Shader,no_detail:=false) {
+	if no_detail {
+		n:=0
+		for &stage,i in s.stages[:s.count] {
+			if stage.detail {continue}
+			if i!=n do s.stages[n]=stage
+			n+=1
+		}
+		s.count=n
+	}
 	if s.sky {s.sort=2}
 	if s.offset && s.sort==0 {s.sort=4}
 	for &p in s.stages[:s.count] {
