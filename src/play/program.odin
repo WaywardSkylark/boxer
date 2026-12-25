@@ -144,6 +144,11 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     bind_socket(p) or_return
     sv.init(&p.server,&p.local,&p.mounts,8) or_return
     sv.dedicated(&p.server) or_return
+    c.register(&p.server.console,"postgame",postgame)
+    c.register(&p.server.console,"play",proc(con:^c.Console,args:[]string)->core.Kind {
+        program:=cast(^Program)(cast(^sv.Server)con.host).host
+        return media_command(&program.shell.console,args)
+    })
     c.set(&p.server.console,"dedicated","0",.Engine) or_return
     p.server.host,p.server.send=p,send_server
     p.server.log=proc(host:rawptr,msg:string){ print(&(cast(^Program)host).shell,msg) }

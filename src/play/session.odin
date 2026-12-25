@@ -214,3 +214,20 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     }
     return .None
 }
+
+// The game VM submits its results through the server command buffer.
+// Defer UI dispatch until the listen server has finished this frame.
+postgame :: proc(con:^c.Console,args:[]string)->core.Kind {
+    p:=cast(^Program)(cast(^sv.Server)con.host).host
+    if p.server.game==nil do return .None
+    for arg in args[1:] {
+        if len(arg)==0 do return .None
+        for ch in arg {
+            if ch!='-' && (ch<'0' || ch>'9') do return .None
+        }
+    }
+    line:=strings.join(args," ")
+    defer delete(line)
+    if !c.insert(&p.shell.console,line) do return fail(p,"Postgame command overflow")
+    return .None
+}

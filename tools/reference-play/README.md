@@ -93,6 +93,12 @@ Each configuration file executes separately. Both +safe and +cvar_restart skip t
 
 An independent 2048-byte qkey lives at the root of the client home. The remote test checks cl_guid with the server address prefix and with cl_guidServerUniq disabled. com_protocol defaults to 71 and com_legacyprotocol to 68. The latter controls the compatibility value exposed to mods and browser filtering. Set it to zero to expose the modern protocol alone. These settings do not implement the older network packet format.
 
+## Single-player campaign
+
+Run `sh tools/reference-play/campaign.sh "$GAME"` with the same binary. The script creates a fresh home and opens the stock level selection menu with `+levelselect`. Mouse clicks select Fight, skill 1, Fight and the postgame Next button. Training, the six four-map tiers and the final duel run in sequence. The test checks for UI draw calls while the snapshot contains the podium model and player entities, then checks each new first-place rank and the cumulative Perfect award count. At tier boundaries it checks the unlocked movie name and first decoded frame, skips the rest of the movie and continues through the newly opened level selection menu. A second process checks the saved scores, awards and video unlocks.
+
+Every match uses a one-minute timelimit and no fraglimit after the game loads its arena defaults. The test sets sv_fps to 5, pauses bot AI, disables forced respawns and sends the normal kill command once per bot after its delayed spawn. The game calculates the results and the UI updates the progress variables. This tests progression and persistence. It does not measure bot difficulty or verify rendered pixels.
+
 ## Remaining startup and frame differences
 
 Suggested order for the client program, based on the reference Com_Init, CL_Init and CL_Frame. Optional features depend on the C build.
