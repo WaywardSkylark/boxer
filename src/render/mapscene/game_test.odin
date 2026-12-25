@@ -331,6 +331,7 @@ missing_outer_sky_keeps_clouds :: proc(t:^testing.T) {
 	testing.expect(t,build(&s,&w,&files,true)==.None)
 	testing.expect(t,!s.has_sky && len(s.sources)==2 && len(s.vertices)==0)
 	c:=camera({},1)
+	s.sky_bounds[4]={{-1,-1},{1,1}}
 	draw_clouds(&s,&c)
 	testing.expect(t,len(s.batches)==2 && s.batches[0].sky && s.batches[1].sky)
 }

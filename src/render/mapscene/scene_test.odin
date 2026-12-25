@@ -300,7 +300,8 @@ sky_visibility_per_view :: proc(t:^testing.T) {
 		{cluster=1,bounds={{-20,-8,-8},{0,8,8}},surfaces=1},
 	}
 	w.leaf_surfaces=[]i32{0}
-	w.surfaces=[]world.Surface{{kind=1,vertices=3}}
+	w.surfaces=[]world.Surface{{kind=1,vertices=3,indices=3}}
+	w.indices=[]i32{0,1,2}
 	w.vertices=[]world.Vertex{{xyz={-15,-5,-5}},{xyz={-15,5,-5}},{xyz={-15,0,5}}}
 	w.shaders=[]world.Shader{{flags=SKY|NODRAW}}
 	copy(w.shaders[0].name[:],"skybox")
@@ -317,7 +318,19 @@ sky_visibility_per_view :: proc(t:^testing.T) {
 	testing.expect(t,build(&s,&w,nil,true)==.None)
 	c:=camera(View{eye={-1,0,0},yaw=180},1)
 	collect(&s,&c)
-	testing.expect(t,s.sky_visible && len(s.batches)==7 && len(s.indices)==36+1920 && len(s.output)==24+405)
+	testing.expect(t,s.sky_visible && len(s.batches)==2 && len(s.indices)==2*4*4*6 && len(s.output)==2*5*5)
+	// A bottom-only view has an outer face but no cloud stage.
+	clear(&s.output)
+	clear(&s.indices)
+	clear(&s.batches)
+	clear_sky(&s.sky_bounds)
+	draw_outer(&s)
+	draw_clouds(&s,&c)
+	testing.expect(t,len(s.batches)==0 && len(s.output)==0 && len(s.indices)==0)
+	s.sky_bounds[5]={{-1,-1},{1,1}}
+	draw_outer(&s)
+	draw_clouds(&s,&c)
+	testing.expect(t,len(s.batches)==1 && len(s.indices)==6*8*8 && len(s.output)==81)
 	inside:=Vec{1,0,0}
 	s.pvs_origin=&inside
 	collect(&s,&c)
@@ -359,4 +372,30 @@ outside_pvs_origin :: proc(t:^testing.T) {
 	s.pvs_origin=nil
 	mark(&s,&c)
 	testing.expect(t,s.heads[0]== -1)
+}
+
+@(test)
+sky_clip :: proc(t:^testing.T) {
+	box:Sky_Bounds
+	clear_sky(&box)
+	mask:=proc(b:Sky_Bounds)->(sides:int) {
+		for side,i in b {
+			r:=sky_cells(side)
+			if r.left<r.right && r.top<r.bottom do sides|=1<<uint(i)
+		}
+		return
+	}
+	testing.expect(t,mask(box)==0)
+	clip_sky(&box,[]Vec{{10,-1,1},{10,-2,1},{10,-1,2}})
+	testing.expect(t,mask(box)==1 && sky_cells(box[0])==Sky_Cells{4,3,5,4})
+	clear_sky(&box)
+	clip_sky(&box,[]Vec{{10,8,0},{8,10,0},{10,10,2}})
+	testing.expect(t,mask(box)==(1|4))
+	clear_sky(&box)
+	clip_sky(&box,[]Vec{{10,8,8},{8,10,8},{8,8,10}})
+	testing.expect(t,mask(box)==(1|4|16))
+	// Looking down +X, the opposite side must project onto -X only.
+	clear_sky(&box)
+	clip_sky(&box,[]Vec{{-10,1,1},{-10,2,1},{-10,1,2}})
+	testing.expect(t,mask(box)==2 && sky_cells(box[1])==Sky_Cells{4,3,5,4})
 }

@@ -178,9 +178,11 @@ stitch :: proc(s:^Scene) -> bool {
 					for stitch_pair(a,b) {
 						f:=&s.faces[j]
 						add:=len(b.points)-int(f.count)
-						program:=&s.groups[f.picture]
 						total+=add
-						s.max_vertices+=add*(program.program.count+int(program.fog_mode>=0))
+						if f.picture!=SKY_FACE {
+							program:=&s.groups[f.picture]
+							s.max_vertices+=add*(program.program.count+int(program.fog_mode>=0))
+						}
 						s.max_indices+=6*(add-1)
 						if total>2_000_000 || s.max_vertices>4_000_000 || s.max_indices>12_000_000 {return false}
 						f.count=u32(len(b.points))
@@ -211,7 +213,7 @@ stitch :: proc(s:^Scene) -> bool {
 		// While stitching, only count changed. Copy faces in their original
 		// order, retaining sky vertices at the beginning of the buffer.
 		out:=make([dynamic]Vertex,0,total)
-		if s.has_sky do append(&out,..s.vertices[:24])
+		if s.has_sky do append(&out,..s.vertices[:OUTER_VERTICES])
 		for &f,i in s.faces {
 			if f.count==0 {continue}
 			pos:=len(out)

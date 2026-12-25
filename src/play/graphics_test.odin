@@ -83,14 +83,19 @@ graphics_controls :: proc(t:^testing.T) {
                    leaf_surfaces=[]i32{0}}
     s.w=&w
     s.has_sky=true
-    resize(&s.vertices,24)
+    w.surfaces=[]world.Surface{{kind=1,indices=3,vertices=3}}
+    w.indices=[]i32{0,1,2}
+    resize(&s.vertices,ms.OUTER_VERTICES)
+    append(&s.vertices,ms.Vertex{pos={5,-1,-1}},ms.Vertex{pos={5,1,-1}},ms.Vertex{pos={5,0,1}})
     s.faces=make([]ms.Face,1)
     s.faces[0].picture=ms.SKY_FACE
-    append(&s.sky_bounds,world.Bounds{{5,-1,-1},{10,1,1}})
+    s.faces[0].start=ms.OUTER_VERTICES
+    s.light_bounds=make([]ms.Light_Bounds,1)
+    s.light_bounds[0].box={{5,-1,-1},{10,1,1}}
     append(&s.leaf_order,0)
     camera:=ms.camera({},1)
     ms.draw_world(s,&camera)
-    testing.expect(t,len(s.batches)==6)
+    testing.expect(t,len(s.batches)==1 && s.batches[0].sky)
     ms.add_light(g,{},100,1,false)
     testing.expect(t,len(g.lights)==1)
     for v in ([][2]string{{"r_fastsky","1"},{"r_dynamiclight","0"},{"cg_shadows","2"},{"r_flares","1"},

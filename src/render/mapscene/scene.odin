@@ -63,14 +63,13 @@ Scene :: struct {
 	stamp: u64,
 	sky: [6]int,
 	has_sky,sky_visible: bool,
-	sky_bounds:[dynamic]world.Bounds,
+	sky_bounds:Sky_Bounds,
 	flare_head:int,
 }
 
 destroy :: proc(s: ^Scene) {
 	sh.destroy(&s.library)
 	delete(s.clouds)
-	delete(s.sky_bounds)
 	delete(s.spans)
 	delete(s.models)
 	delete(s.fogs)
@@ -194,27 +193,17 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		if (i<start || i>=end) && m==nil && !game_owned {continue}
 		surf := &w.surfaces[i]
 		face := &s.faces[i]
-		// Some maps mark the sky boundary NODRAW as well as SKY.
-		if sky_flags[surf.shader] && surf.vertices>0 {
-			// Sky geometry is not emitted as an ordinary face. Retain its
-			// bounds for each view, including a portal's separate PVS.
-			verts:=w.vertices[surf.first_vertex:surf.first_vertex+surf.vertices]
-			b:=world.Bounds{verts[0].xyz,verts[0].xyz}
-			for v in verts[1:] {
-				for x,j in v.xyz {
-					b[0][j]=min(b[0][j],x)
-					b[1][j]=max(b[1][j],x)
-				}
-			}
-			face.picture,face.start=SKY_FACE,u32(len(s.sky_bounds))
-			append(&s.sky_bounds,b)
-			continue
-		}
-		if w.shaders[surf.shader].flags & NODRAW != 0 {continue}
-		if surf.kind==4 {face.picture=FLARE_FACE; continue}
-		if surf.vertices==0 {continue}
 		lm:=lightmap_index(surf)
-		face.picture=group(s,int(surf.shader),lm,int(surf.fog))
+		// Keep sky triangles, including patches and SKY|NODRAW boundaries,
+		// for clipping. They do not belong to an ordinary material group.
+		if sky_flags[surf.shader] && surf.vertices>0 {
+			face.picture=SKY_FACE
+		} else {
+			if w.shaders[surf.shader].flags & NODRAW != 0 {continue}
+			if surf.kind==4 {face.picture=FLARE_FACE; continue}
+			if surf.vertices==0 {continue}
+			face.picture=group(s,int(surf.shader),lm,int(surf.fog))
+		}
 		if len(s.modes)>256 || len(s.groups)>4096 {
 			return engine.raise_error(files.errors,.Drop,"Map exceeds pipeline or shader limit")
 		}
@@ -250,10 +239,12 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			}
 			if face.grid!=nil do face.grid.origin=m.origin+rotate(m,face.grid.origin)
 		}
-		group_info:=&s.groups[face.picture]
-		s.max_vertices+=int(face.count)*(group_info.program.count+int(group_info.fog_mode>=0))
-		for d in group_info.program.deforms[:group_info.program.deform_count] {
-			if d.kind>=.Text0 {s.max_vertices+=128*(group_info.program.count+1);s.max_indices+=192;break}
+		if face.picture!=SKY_FACE {
+			group_info:=&s.groups[face.picture]
+			s.max_vertices+=int(face.count)*(group_info.program.count+int(group_info.fog_mode>=0))
+			for d in group_info.program.deforms[:group_info.program.deform_count] {
+				if d.kind>=.Text0 {s.max_vertices+=128*(group_info.program.count+1);s.max_indices+=192;break}
+			}
 		}
 		if s.max_vertices>4_000_000 || len(s.vertices)>2_000_000 || s.max_indices>12_000_000 {
 			return engine.raise_error(files.errors,.Drop,"Map geometry budget exceeded")
@@ -263,7 +254,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	// Patches may acquire extra vertices during stitching.
 	s.light_bounds=make([]Light_Bounds,len(s.faces))
 	for &f,i in s.faces {
-		if f.picture<0 || f.count==0 {continue}
+		if f.count==0 {continue}
 		b:=&s.light_bounds[i].box
 		b[0],b[1]=s.vertices[f.start].pos,s.vertices[f.start].pos
 		for &v in s.vertices[f.start:f.start+f.count] {
@@ -315,6 +306,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	s.stamp += 1
 	s.flare_head= -1
 	s.sky_visible=false
+	clear_sky(&s.sky_bounds)
 	for &head in s.heads do head = -1
 	for i in s.visible {
 		l := &w.leaves[i]
@@ -330,8 +322,9 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			if f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
 			if f.picture<0 {
-				if f.picture==SKY_FACE && !s.settings.fast_sky && !s.sky_visible {
-					s.sky_visible=in_view(c,s.sky_bounds[f.start])
+				if f.picture==SKY_FACE && !s.settings.fast_sky && in_view(c,s.light_bounds[n].box) {
+					s.sky_visible=true
+					bound_sky_face(s,c,int(n))
 				} else if f.picture==FLARE_FACE {
 					f.next=s.flare_head
 					s.flare_head=int(n)
@@ -373,17 +366,10 @@ draw_world :: proc(s:^Scene,c:^Camera,marked:=false) {
 	for id in s.order {
 		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
-	if s.has_sky && s.sky_visible {
-		base:=i32(len(s.output))
-		first:=u32(len(s.indices))
-		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
-		for pic,i in s.sky {
-			k:=u32(4*i)
-			append(&s.indices,k,k+1,k+2,k+2,k+3,k)
-			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false,0})
-		}
+	if s.sky_visible {
+		if s.has_sky do draw_outer(s)
+		draw_clouds(s,c)
 	}
-	if s.sky_visible do draw_clouds(s,c)
 	for id in s.order {
 		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
