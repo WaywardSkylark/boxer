@@ -51,6 +51,7 @@ Scene :: struct {
 	time:f32,
 	sources: [dynamic]Source,
 	faces: []Face,
+	light_bounds: []Light_Bounds,
 	vertices: [dynamic]Vertex,
 	indices: [dynamic]u32,
 	batches: [dynamic]Batch,
@@ -82,6 +83,7 @@ destroy :: proc(s: ^Scene) {
 	for src in s.sources do delete(src.name)
 	for f in s.faces do if f.grid != nil { free(f.grid) }
 	delete(s.sources)
+	delete(s.light_bounds)
 	delete(s.faces)
 	delete(s.vertices)
 	delete(s.indices)
@@ -258,6 +260,19 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		}
 	}
 	if !stitch(s) {return engine.raise_error(files.errors,.Drop,"Stitched geometry budget exceeded")}
+	// Patches may acquire extra vertices during stitching.
+	s.light_bounds=make([]Light_Bounds,len(s.faces))
+	for &f,i in s.faces {
+		if f.picture<0 || f.count==0 {continue}
+		b:=&s.light_bounds[i].box
+		b[0],b[1]=s.vertices[f.start].pos,s.vertices[f.start].pos
+		for &v in s.vertices[f.start:f.start+f.count] {
+			for x,k in v.pos {
+				b[0][k]=min(b[0][k],x)
+				b[1][k]=max(b[1][k],x)
+			}
+		}
+	}
 	s.heads = make([]int,len(s.groups))
 	s.max_vertices+=LIGHT_VERTICES
 	s.max_indices+=LIGHT_VERTICES

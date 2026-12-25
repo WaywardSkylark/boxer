@@ -135,3 +135,52 @@ lightmap_edge_interpolation :: proc(t:^testing.T) {
 		testing.expect(t,pixels[4*(130*width+x)]==240)
 	}
 }
+
+@(test)
+light_face_batches :: proc(t:^testing.T) {
+	// Compare the world shortcut against projection of every triangle,
+	// including contact at a clip boundary and a light with no hits.
+	g:=Group{light_modes={7,8}}
+	s:Scene
+	defer destroy(&s)
+	s.faces=make([]Face,5)
+	s.light_bounds=make([]Light_Bounds,5)
+	reserve(&s.output,64)
+	reserve(&s.indices,96)
+	reserve(&s.batches,8)
+	s.lights=[]Light{
+		{radius=2,color={1,0,0}},
+		{origin={4,0,0},radius=4,color={0,1,0},additive=true},
+		{origin={0,100,0},radius=4},
+	}
+	append(&s.indices,0,0,0)
+	for &f,i in s.faces {
+		x:=f32(i*3-5)
+		base:=u32(len(s.scratch))
+		append(&s.scratch,Vertex{pos={x,0,0}},Vertex{pos={x,1,0}},Vertex{pos={x+1,0,0}})
+		append(&s.indices,base,base+1,base+2)
+		f.next=i==len(s.faces)-1 ? -1 : i+1
+		s.light_bounds[i].end_index=len(s.indices)
+		s.light_bounds[i].box={{x,0,0},{x+1,1,0}}
+	}
+	n:=len(s.indices)
+	s.light_left=64
+	project_lights(&s,&g,3,n-3)
+	vertices:=s.output
+	indices:=s.indices
+	batches:=s.batches
+	s.output,s.indices,s.batches=nil,nil,nil
+	defer delete(vertices)
+	defer delete(indices)
+	defer delete(batches)
+	reserve(&s.output,64)
+	reserve(&s.indices,96)
+	reserve(&s.batches,8)
+	append(&s.indices,..indices[:n])
+	s.light_left=64
+	project_lights(&s,&g,3,n-3,nil,0)
+	testing.expect(t,len(s.output)==len(vertices) && len(s.indices)==len(indices) && len(s.batches)==len(batches) && len(batches)==2)
+	for v,i in vertices do testing.expect(t,i<len(s.output) && s.output[i]==v)
+	for v,i in indices do testing.expect(t,i<len(s.indices) && s.indices[i]==v)
+	for v,i in batches do testing.expect(t,i<len(s.batches) && s.batches[i]==v)
+}
