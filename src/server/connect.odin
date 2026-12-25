@@ -88,7 +88,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
     }
     slot := -1
     for &cl,i in s.clients {
-        if cl.state != .Free && cl.address.address == from.address &&
+        if !cl.bot && cl.state != .Free && cl.address.address == from.address &&
            (cl.channel.qport == qport || cl.address.port == from.port) {
             if s.now-cl.connected < 1000*number(s,"sv_reconnectlimit") do return .None
             slot = i
@@ -164,7 +164,8 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
         private := clamp(number(s,"sv_privateClients"),0,len(s.clients))
         for &cl,i in s.clients {
             if cl.state < .Connected do continue
-            score := cl.history[(cl.channel.outgoing-1)&31].ps.persistant[0]
+            index := cl.bot ? 0 : (cl.channel.outgoing-1)&31
+            score := cl.history[index].ps.persistant[0]
             players[n] = {score,cl.ping,cl.name}
             n += 1
             if i >= private do public += 1

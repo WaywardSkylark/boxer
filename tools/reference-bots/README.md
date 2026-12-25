@@ -143,5 +143,54 @@ Copy the variables before releasing the input. shutdown frees retained state.
 The unit tests use synthetic scripts and geometry for malformed input, item
 selection, goal avoidance, routing decisions, map replacement and state
 lifetimes. The isolated movement comparison does not exercise moving brush
-models, grapple timing or combat. The game syscall adapter and simulated
-matches are separate integration work.
+models, grapple timing or combat. The dedicated match below exercises the
+game syscall adapter in combat.
+
+## Dedicated server
+
+The server game module handles `addbot`. Run a map first, then enter
+`addbot sarge 4`, `status` and `kick allbots` at the server console.
+Bots use local slots and game snapshots. They consume reliable server
+commands directly and do not send network packets. Loading a map requires
+a matching AAS file to enable navigation. Set `bot_enable` to 0 before
+loading the map to disable bots.
+
+The comparison uses a Linux Release reference build made with CMake and
+Unix Makefiles in `build/`, including the ioq3ded object files. From the
+repository root with the installed game directory in Q3_ROOT, run
+
+```sh
+mkdir -p build/bots
+odin build tools/reference-bots/match -thread-count:2 -o:speed -out:build/bots/match
+python3 tools/reference-bots/match.py "$Q3_ROOT"
+python3 tools/reference-bots/program.py "$Q3_ROOT" build/iodinquake3
+```
+
+The match driver uses the dedicated server's normal command buffer, game
+VM, map and simulation. Each run loads q3dm1 and adds Sarge, Visor, Major
+and Grunt in order at skill 4. Both engines get game seed 1234 and bot
+library seed 1. Each advances 6,000 frames of 50 ms. The reference driver
+recompiles two server translation units in memory to set GAME_INIT's seed
+and run the frame loop without waiting for a wall clock. It links a separate
+executable in build/bots, leaves the reference checkout and ioq3ded intact
+and uses a temporary home directory with networking disabled.
+
+The driver compares 24,000 commands and samples scores, positions,
+movement and attacks at one-minute intervals. It reports the first
+differing command. Both engines must keep all four bots active for the
+whole match and report movement and attacks from each bot.
+
+The Odin driver then checks fast restart, five more minutes of combat
+on q3dm17 and reuse of a freed bot slot. The timed loop covers only the
+q3dm1 match. A second run tracks allocations through shutdown and checks
+that the q3dm1 samples and commands agree with the timed run.
+
+In the fixed-seed comparison, the first 646 frames agreed for every bot.
+At frame 647 Sarge sent zero movement in Odin and (89, -89, 127) in
+ioq3ded. The cause remains open. Final scores in spawn order were
+20/15/17/23 in Odin and 24/12/10/17 in ioq3ded. One Release comparison
+measured 2.05 ms and 0.46 ms of CPU per frame respectively, including
+command logging. These timings describe the whole dedicated simulation.
+
+Developer visualization, diagnostic dumps and training file output are
+outside the stock match path and remain inactive.
