@@ -14,3 +14,14 @@ check_start first
 grep -q 'seta com_introplayed "1"' "$cfg"
 check_start video/idlogo.RoQ
 check_start '' +echo explicit
+for safe in +safe +cvar_restart; do
+    cfg_home=$(mktemp -d "$home/config.XXXXXX")
+    mkdir "$cfg_home/baseq3" "$cfg_home/testmod"
+    printf 'set test_config base\n' > "$cfg_home/baseq3/q3config.cfg"
+    printf 'set test_auto yes\n' > "$cfg_home/baseq3/autoexec.cfg"
+    printf 'set test_config mod\nseta test_written 1\n' > "$cfg_home/testmod/q3config.cfg"
+    : > "$cfg_home/testmod/q3key"
+    build/play-test "$game" "$cfg_home" "$cfg_home/trace" configs "$safe"
+    grep -q 'seta test_written "1"' "$cfg_home/testmod/nested/check.cfg"
+    test ! -e "$cfg_home/testmod/refused.txt"
+done

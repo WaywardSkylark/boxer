@@ -170,7 +170,12 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         if !ok || peer.address==nil { c.say(con,"Bad server address\n"); return .None }
         leave(p) or_return
         return connect(p,arg,peer)
+    case c.same(cmd,"game_restart"): return restart_game(p,arg)
     case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):
+        // The original UI selects a mod with fs_game followed by vid_restart.
+        if mod:=get(p,"fs_game"); !p.shell.server.active && mod!=p.mounted {
+            return restart_game(p,mod)
+        }
         if c.same(cmd,"snd_restart") do open_audio(&p.audio,number(p,"s_initsound")!=0)
         if x.state>=.Primed {
             if !x.playback do cl.queue(x,"vdr")

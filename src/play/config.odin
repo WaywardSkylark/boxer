@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
+package play
+
+import "core:strings"
+import c "../console"
+import "../core"
+import "../files"
+import net "../net"
+import sh "../shell"
+
+safe_arg :: proc(arg:string)->bool {
+    return c.same(arg,"+safe") || c.same(arg,"+cvar_restart")
+}
+
+execute_configs :: proc(p:^Program,safe:bool)->core.Kind {
+    con:=&p.shell.console
+    for file in ([]string{"default.cfg","q3config.cfg","autoexec.cfg"}) {
+        c.exec(con,file,false)
+        c.execute(con) or_return
+        if safe do break
+    }
+    return .None
+}
+
+startup_ui :: proc(p:^Program,activate:bool)->core.Kind {
+    con:=&p.shell.console
+    c.set(con,"r_uiFullScreen","1",.Engine) or_return
+    menu(p,activate) or_return
+    c.set(con,"ui_singlePlayerActive","0",.Engine) or_return
+    return .None
+}
+
+mount_games :: proc(p:^Program,mod:string)->core.Kind {
+    base,path:=get(p,"fs_basepath"),get(p,"fs_homepath")
+    next:[2]files.System
+    defer { for &fs in next do files.destroy(&fs) }
+    for &fs,i in next {
+        files.init(&fs,i==0 ? &p.engine.errors : &p.local.errors,path)
+        for game in ([2]string{"baseq3",mod}) {
+            if game=="" do continue
+            files.add_game(&fs,base,game) or_return
+            if path!="" && path!=base do files.add_game(&fs,path,game) or_return
+        }
+        files.set_pure(&fs,nil)
+    }
+    files.destroy(&p.fs)
+    files.destroy(&p.mounts)
+    p.fs,p.mounts=next[0],next[1]
+    next={}
+    c.replace(&p.mounted,mod)
+    return .None
+}
+
+bind_socket :: proc(p:^Program)->core.Kind {
+    net.close(&p.socket)
+    addr,ok:=net.parse(get(p,"net_ip"),number(p,"net_port"))
+    if ok {
+        for _ in 0..<10 {
+            if net.open(&p.socket,addr) do break
+            addr.port+=1
+        }
+    }
+    if !p.socket.open do return core.raise_error(&p.engine.errors,.Fatal,"Cannot bind UDP socket")
+    return .None
+}
+
+restart_game :: proc(p:^Program,game:string)->core.Kind {
+    if !p.initialized || p.restarting do return .None
+    if game!="" && (!files.safe_path(game) || strings.contains(game,"/")) {
+        c.say(&p.shell.console,"Invalid game directory\n")
+        return .None
+    }
+    p.restarting=true
+    defer p.restarting=false
+    mod:=strings.clone(game)
+    defer delete(mod)
+    con:=&p.shell.console
+    leave(p) or_return
+    mount_games(p,mod) or_return
+    c.set(con,"fs_game",mod,.Engine) or_return
+    c.restart(con,true)
+    c.restart(&p.server.console,true)
+    p.server.console.used,p.server.console.wait=0,0
+    // Keep commands following game_restart behind the new game's config.
+    tail:=strings.clone(string(con.queue[:con.used]))
+    defer delete(tail)
+    con.used=0
+    execute_configs(p,false) or_return
+    c.add(con,tail)
+    bind_socket(p) or_return
+    restart_input(con,nil) or_return
+    return startup_ui(p,true)
+}
+
+write_command :: proc(con:^c.Console,args:[]string)->core.Kind {
+    if len(args)!=2 {
+        c.say(con,"Usage: writeconfig <filename>\n")
+        return .None
+    }
+    name:=args[1]
+    if strings.last_index_byte(name,'.')<=strings.last_index_byte(name,'/') {
+        name=strings.concatenate({name,".cfg"})
+        defer delete(name)
+        return write_command(con,[]string{args[0],name})
+    }
+    if len(name)>63 || !files.safe_path(name) || !files.suffix(name,".cfg") {
+        c.say(con,"Expected a relative .cfg filename\n")
+        return .None
+    }
+    return write_config(owner(con.host),name)
+}
+
+write_config :: proc(p:^Program,name:string)->core.Kind {
+    text:=sh.config(&p.shell)
+    defer delete(text)
+    // The UI can set fs_game one frame before requesting vid_restart.
+    // Save the current settings under the still-mounted game.
+    dir:=p.mounted
+    if p.shell.server.active do dir=get(p,"fs_game")
+    if dir=="" do dir="baseq3"
+    path:=strings.concatenate({dir,"/",name})
+    defer delete(path)
+    return files.write_home(&p.fs,path,transmute([]byte)text)
+}

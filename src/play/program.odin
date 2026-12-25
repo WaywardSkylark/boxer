@@ -31,7 +31,8 @@ Program :: struct {
     clock:Clock,
     real,wall,last_send:int,
     sent:[32]struct{time,command:i32},
-    quit,ready:bool,
+    quit,ready,initialized,restarting:bool,
+    mounted:string,
     script,address:string,
     key:[16]byte,
     demo:[dynamic]byte,
@@ -77,12 +78,17 @@ settings :: proc(con:^c.Console,args:[]string,commands:bool)->core.Kind {
         first:=i
         i+=1
         for i<len(args) && !strings.has_prefix(args[i],"+") do i+=1
+        if safe_arg(args[first]) do continue
         if c.same(args[first],"+set") && i-first>=3 {
             name:=args[first+1]
             if v:=c.find(con,name); v!=nil && v.flags&c.ROM!=0 do continue
             val:=strings.join(args[first+2:i]," ")
             defer delete(val)
-            c.set(con,name,val,.Engine) or_return
+            if c.find(con,name)==nil {
+                c.get(con,name,val,c.USER_CREATED) or_return
+            } else {
+                c.set(con,name,val,.Engine) or_return
+            }
         } else if commands && strings.has_prefix(args[first],"+") {
             line:=strings.join(args[first:i]," ")
             defer delete(line)
@@ -125,24 +131,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     c.get(con,"password","",c.USERINFO) or_return
     settings(con,args,false) or_return
-    base,path,mod:=get(p,"fs_basepath"),get(p,"fs_homepath"),get(p,"fs_game")
-    for fs,i in ([2]^files.System{&p.fs,&p.mounts}) {
-        files.init(fs,i==0 ? &p.engine.errors : &p.local.errors,path)
-        for game in ([2]string{"baseq3",mod}) {
-            if game=="" do continue
-            files.add_game(fs,base,game) or_return
-            if path!="" && path!=base do files.add_game(fs,path,game) or_return
-        }
-        files.set_pure(fs,nil)
-    }
-    addr,ok:=net.parse(get(p,"net_ip"),number(p,"net_port"))
-    if ok {
-        for _ in 0..<10 {
-            if net.open(&p.socket,addr) do break
-            addr.port+=1
-        }
-    }
-    if !p.socket.open do return core.raise_error(&p.engine.errors,.Fatal,"Cannot bind UDP socket")
+    mount_games(p,get(p,"fs_game")) or_return
+    bind_socket(p) or_return
     sv.init(&p.server,&p.local,&p.mounts,8) or_return
     sv.dedicated(&p.server) or_return
     c.set(&p.server.console,"dedicated","0",.Engine) or_return
@@ -163,8 +153,11 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     for name in ([]string{"play","music","stopmusic","cinematic"}) do c.register(con,name,media_command)
     for name in ([]string{"map","devmap","spmap","spdevmap","map_restart","killserver","connect","disconnect",
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
-    c.add(con,"execq default.cfg\nexecq q3config.cfg\nexecq autoexec.cfg\n")
-    c.execute(con) or_return
+    c.register(con,"writeconfig",write_command)
+    c.register(con,"game_restart",command)
+    safe:=false
+    for arg in args do safe=safe || safe_arg(arg)
+    execute_configs(p,safe) or_return
     queued:=con.used
     settings(con,args,true) or_return
     restart_input(con,nil) or_return
@@ -179,7 +172,12 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         }
     }
     // Let the first frame run startup commands before activating the menu.
-    return menu(p,false)
+    dirty:=con.modified&c.ARCHIVE
+    startup_ui(p,false) or_return
+    // UI registration alone must not overwrite the config skipped in safe mode.
+    if safe && dirty==0 do con.modified &~= c.ARCHIVE
+    p.initialized=true
+    return .None
 }
 
 unload :: proc(p:^Program) {
@@ -237,6 +235,7 @@ destroy :: proc(p:^Program) {
     core.destroy(&p.local)
     delete(p.script)
     delete(p.address)
+    delete(p.mounted)
 }
 
 fail :: proc(p:^Program,msg:string)->core.Kind {
