@@ -130,6 +130,14 @@ sound_call :: proc(host:rawptr,b:^sh.Media_Call)->i32 {
 pump :: proc(p:^Program) {
     a:=&p.audio
     if !a.enabled do return
+    // Leave the mixer and track cursors in place until play resumes.
+    if number(p,"sv_paused")!=0 {
+        if a.device.stream!=nil && a.device.started {
+            sdl.ClearAudioStream(a.device.stream)
+            a.device.started=false
+        }
+        return
+    }
     a.mixer.master=clamp(sh.value(&p.shell,"s_volume"),0,1)
     a.mixer.music=clamp(sh.value(&p.shell,"s_musicvolume"),0,1)
     a.mixer.doppler=number(p,"s_doppler")!=0

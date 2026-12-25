@@ -60,5 +60,43 @@ bots :: proc(p:^play.Program,media:sh.Media)->core.Kind {
         }
         if !ready do return play.fail(p,"Local bot check failed")
     }
-    return .None
+    return pause_menu(p)
+}
+
+// Open and close the stock UI through the same key path as SDL.
+escape_menu :: proc(p:^play.Program) {
+    for down in ([]bool{true,false}) do sh.key_event(&p.shell,27,down,i32(p.wall))
+}
+
+pause_menu :: proc(p:^play.Program)->core.Kind {
+    for _ in 0..<20 do play.frame(p,50) or_return
+    escape_menu(p)
+    play.frame(p,50) or_return
+    if play.number(p,"cl_paused")==0 || p.shell.catcher&2==0 do return play.fail(p,"Escape did not open the pause menu")
+    time,clock,packets:=p.server.level.time,p.clock.time,p.packets
+    for _ in 0..<60 do play.frame(p,50) or_return
+    if p.server.level.time!=time || p.clock.time!=clock || p.packets!=packets || play.number(p,"sv_paused")==0 {
+        return play.fail(p,"Single-player menu advanced the game")
+    }
+    escape_menu(p)
+    for _ in 0..<4 do play.frame(p,50) or_return
+    if p.server.level.time!=time+200 || p.clock.time<=clock || p.clock.time>clock+250 || p.packets==packets {
+        return play.fail(p,"Pause resume jumped or stayed frozen")
+    }
+    // A connected human counts before entering the world.
+    for &cl in p.server.clients {
+        if cl.state!=.Free do continue
+        cl.state=.Connected
+        cl.last_packet=p.server.now
+        defer cl.state=.Free
+        escape_menu(p)
+        before:=p.server.level.time
+        for _ in 0..<4 do play.frame(p,50) or_return
+        if play.number(p,"cl_paused")==0 || play.number(p,"sv_paused")!=0 || p.server.level.time!=before+200 {
+            return play.fail(p,"Menu stopped multiplayer")
+        }
+        escape_menu(p)
+        return .None
+    }
+    return play.fail(p,"No spare client slot")
 }
