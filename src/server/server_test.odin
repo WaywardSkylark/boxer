@@ -222,3 +222,19 @@ bot_clock :: proc(t: ^testing.T) {
     testing.expect(t,advance(s,8)==.None && stamp==1064)
     testing.expect(t,bot_frame(s)==.None && stamp==1050)
 }
+
+@(test)
+protected_roots :: proc(t:^testing.T) {
+    e: core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    dedicated(s)
+    for key in ([]string{"fs_basepath","fs_homepath"}) {
+        c.set(&s.console,key,"startup",.Engine)
+        _,err:=c.set(&s.console,key,"guest",.Restricted)
+        testing.expect(t,err==.Drop && value(s,key)=="startup")
+        e.errors={}
+    }
+}
