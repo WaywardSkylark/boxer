@@ -36,9 +36,8 @@ SDL3.dll on the search path, use `odin build tools/render-check
 ## Run
 
 With no arguments the program opens a window. F11 toggles fullscreen,
-V requests a change of present mode and Escape exits. The off setting
-prefers immediate, then mailbox. FIFO remains available on surfaces with
-neither mode. Pass `--root DIR` to use two virtual game pictures from
+V toggles vsync and Escape exits.
+Pass `--root DIR` to use two virtual game pictures from
 DIR/baseq3 in place of the landscape cards. No game files are needed by
 default. Missing or undecodable images show the grid. The classic
 renderer lookup order is an explicit supported extension first, then
@@ -66,6 +65,27 @@ variables before starting any graphics process. It expects the local
 validation-layer installation under ~/.local/opt/vulkan-layers/usr.
 Logs and images are local to the ignored tools/render-check/build folder.
 
+## Recording client frame times
+
+The frame recorder is off in normal builds. To measure the game client
+on Linux, run these commands from the repository root with `Q3_ROOT` set
+to the directory containing `baseq3`. This opens a game window.
+
+```sh
+mkdir -p build/frame-home
+odin build src -o:speed -thread-count:2 -define:FRAME_RECORD=600 -out:build/frame-test
+./build/frame-test +set fs_basepath "$Q3_ROOT" +set fs_homepath "$PWD/build/frame-home" \
+    +set r_swapInterval 0 +set com_maxfps 125 +map q3dm1 >build/frames.log
+```
+
+After 120 active warm-up frames, the client collects 600 frames, writes
+the results to standard output and quits. Each `FRAME` row gives the total
+interval and time in events, server, client game, drawing, waiting and
+other work in microseconds. `STATS` reports each column's median, 95th
+and 99th percentiles, worst time and count above 1.5 times its median.
+These are CPU-side elapsed times. They include waits and cannot directly
+measure when the display shows a frame.
+
 ## Lifetimes
 
 One renderer owns the process-wide Vulkan dispatch at a time. The caller
@@ -76,13 +96,24 @@ device and uploads the retained pictures again. Other Vulkan failures
 return Fatal. A missing file is an ordinary lookup miss. Engine file
 errors propagate through the existing latch.
 
-The device holds a graphics queue and a presentation queue, which may
-share a family. Two flight slots have their own command buffers, acquire
-semaphores and fences. Presentation semaphores and depth attachments
-belong to swapchain images. Resize waits for idle before retiring only
-the target resources. Out-of-date acquisition leaves the frame fence
-signaled. A suboptimal acquisition still submits and consumes its signal.
-The pipeline cache lives across target changes and ends with the device.
+The graphics and presentation queues may share a family. With vsync on,
+the renderer uses FIFO. With vsync off, it prefers immediate, then mailbox,
+then FIFO. FIFO requests `max(3, surface minimum)` swapchain images.
+Immediate and mailbox request `max(3, surface minimum + 1)`. A nonzero
+surface maximum caps either request.
+
+All modes rotate through two command slots, each with a command buffer
+and submission fence. The game loop acquires an image before reading
+the frame clock and sampling input. In FIFO the CPU waits on an acquire
+fence for the display to release the image. In immediate and mailbox
+modes the GPU waits on a per-slot acquire semaphore at color output,
+so the CPU can prepare the frame in the meantime. Each swapchain image
+has its own presentation semaphore and depth attachment.
+
+An out-of-date acquisition skips submission and leaves the submission
+fence signaled. A suboptimal image can still be drawn before the swapchain
+is rebuilt. Resize waits for idle before retiring the target resources.
+The pipeline cache lasts until the device is destroyed.
 
 Optimal images are suballocated by memory type and alignment in blocks
 of at least 16 MiB, grouped by target or texture lifetime. Descriptor
