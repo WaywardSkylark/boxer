@@ -11,9 +11,12 @@ raw :: proc(m:^Mixer,stream,now,rate,width,channels:int,data:[]byte,volume:f32,e
     scale:=f32(rate)/f32(m.rate)
     if n==0 || f32(n)/scale>RING do return false
     gain:=Pair{256,256}
-    if entity>=0 && entity<len(m.sources) do gain=spatial(m,m.sources[entity].origin,256)
+    // Music and cinematics supply their own gain. Only spatial streams
+    // belong to the effects slider.
+    spatialized:=entity>=0 && entity<len(m.sources)
+    if spatialized do gain=spatial(m,m.sources[entity].origin,256)
     for &g in gain {
-        g=m.mute ? 0 : i32(f32(g)*volume*m.master)
+        g=m.mute ? 0 : i32(f32(g)*volume*(spatialized ? m.master : 1))
         if width==1 do g*=256
     }
     s:=&m.streams[stream]

@@ -28,7 +28,7 @@ Raw :: struct { end:int, data:[]Pair }
 Mixer :: struct {
     rate,listener:int,
     head,left:Vec,
-    master,music:f32,
+    master,music,music_gain:f32,
     mute,doppler:bool,
     channels,loops:[96]Channel,
     pool:[96]int,
@@ -40,7 +40,7 @@ Mixer :: struct {
 
 init :: proc(m:^Mixer,rate:=22050)->bool {
     if rate<1 || rate>384000 do return false
-    m.rate,m.master,m.music=rate,0.8,0.25
+    m.rate,m.master,m.music,m.music_gain=rate,0.8,0.25,0.5
     m.left={0,1,0}
     m.doppler=true
     stop_all(m)

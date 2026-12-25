@@ -54,7 +54,14 @@ int main(void) {
     S_Base_AddRealLoopingSound(3,src,vec3_origin,1);
     S_Base_AddLoopingSound(4,origin,vec3_origin,1);
     S_Base_Respatialize(0,origin,axis,0);
-    for(int i=0;i<4;i++) S_Base_RawSamples(i,512,12000+i*3000,1+i/2,1+i%2,data,0.4f,i==1?1:-1);
+    // io applies s_volume to every stream. Use unity for the original
+    // nonspatial raw gain, retaining the effects setting for spatial audio.
+    float effects=volume.value;
+    for(int i=0;i<4;i++){
+        volume.value=i==1?effects:1;
+        S_Base_RawSamples(i,512,12000+i*3000,1+i/2,1+i%2,data,0.4f,i==1?1:-1);
+    }
+    volume.value=effects;
     block(941); block(5017);
     S_Base_ClearLoopingSounds(qfalse);
     S_Base_Respatialize(0,src,axis,0);
