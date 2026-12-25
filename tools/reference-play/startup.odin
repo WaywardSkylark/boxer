@@ -4,10 +4,11 @@ package main
 import "core:fmt"
 import "core:os"
 import "../../src/core"
+import c "../../src/console"
 import "../../src/play"
 import sh "../../src/shell"
 
-draws:int
+draws,reads:int
 rect:[4]f32
 
 startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
@@ -26,6 +27,10 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
         return 42,.None
     }
     play.init(p,args[:],os.args[2],media) or_return
+    p.modules.product_key=proc(h:^sh.Modules,game:string)->string {
+        reads+=1
+        return play.product_key(h,game)
+    }
     expected:=os.args[5]
     first:=expected=="first"
     if first do expected="video/idlogo.RoQ"
@@ -63,5 +68,12 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
     }
     play.frame(p,16) or_return
     if p.fullscreen!=0 || p.shell.catcher&2==0 do return play.fail(p,"Menu did not take over")
+    if os.args[5]=="" {
+        if reads==0 || play.number(p,"ui_cdkeychecked")!=1 do return play.fail(p,"Missing key prompt")
+        reads=0
+        c.add(&p.shell.console,"vid_restart\n")
+        play.frame(p,16) or_return
+        if reads!=0 do return play.fail(p,"Repeated key prompt")
+    }
     return .None
 }

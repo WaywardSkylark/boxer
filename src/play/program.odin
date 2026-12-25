@@ -33,6 +33,7 @@ Program :: struct {
     sent:[32]struct{time,command:i32},
     quit,ready:bool,
     script,address:string,
+    key:[16]byte,
     demo:[dynamic]byte,
     remaining:[]byte,
     recorder:cl.Recorder,
@@ -155,6 +156,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     actual.host,actual.cinematic=p,movie_call
     sh.attach(h,s,&p.engine,&p.fs,actual)
+    h.product_key,h.save_product_key,h.check_product_key=product_key,save_product_key,check_product_key
     h.browser=sh.Browser{host=p,update=update_pings,status=status,cache=cache}
     for name in ([]string{"localservers","globalservers","ping","serverstatus"}) do c.register(con,name,browse)
     for name in ([]string{"play","music","stopmusic","cinematic"}) do c.register(con,name,media_command)
