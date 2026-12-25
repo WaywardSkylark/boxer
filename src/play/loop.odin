@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package play
 
+import "base:intrinsics"
 import "core:fmt"
 import sdl "vendor:sdl3"
 import "core:os"
@@ -32,31 +33,55 @@ home_directory :: proc(args:[]string)->string {
     return strings.concatenate({root,ODIN_OS==.Windows ? "/iodinquake3" : "/.local/share/iodinquake3"})
 }
 
+// Keep fractional milliseconds for the limiter. The simulation still gets
+// the difference between successive whole-millisecond clock readings.
+frame_period :: proc(p:^Program)->time.Duration {
+    fps:=number(p,"com_maxfps")
+    if fps<=0 || number(p,"timedemo")!=0 do return time.Millisecond
+    return time.Second/time.Duration(min(fps,1000))
+}
+
+wait_for_frame :: proc(p:^Program,deadline:time.Tick)->core.Kind {
+    for {
+        left:=time.tick_diff(time.tick_now(),deadline)
+        if left<=0 do break
+        // SDL requests a 1 ms Windows timer period at initialization.
+        // Leave the fractional part to the monotonic clock.
+        ms:=i32(left/time.Millisecond)
+        if ms==0 {
+            intrinsics.cpu_relax()
+        } else if !p.socket.open {
+            time.sleep(time.Duration(ms)*time.Millisecond)
+        } else if readable(&p.socket,ms) {
+            when FRAME_RECORD>0 do mark(.Wait)
+            udp_events(p) or_return
+            when FRAME_RECORD>0 do mark(.Events)
+        }
+    }
+    if p.display!=nil {
+        render.set_vsync(&p.display.gpu,number(p,"r_swapInterval")!=0)
+        render.wait_frame(&p.display.gpu) or_return
+    }
+    return .None
+}
+
 loop :: proc(p:^Program)->core.Kind {
     sv.install_signal()
     defer sv.restore_signal()
     start:=time.tick_now()
-    previous,bias:=0,0
+    last:=start
+    previous:=0
     for !p.quit && sync.atomic_load(&sv.interrupted)==0 {
         free_all(context.temp_allocator)
-        delay:=interval(p)
-        now:=int(time.tick_since(start)/time.Millisecond)
-        for now-previous<delay-bias {
-            time.sleep(time.Duration(max(1,delay-bias-(now-previous)-1))*time.Millisecond)
-            now=int(time.tick_since(start)/time.Millisecond)
-        }
-        if p.display!=nil {
-            err:=render.wait_frame(&p.display.gpu)
-            now=int(time.tick_since(start)/time.Millisecond)
-            if err!=.None {
-                finish_frame(p,err) or_return
-                previous,bias=now,0
-                continue
-            }
-        }
-        bias=clamp(bias+now-previous-delay,0,delay-1)
+        err:=wait_for_frame(p,time.tick_add(last,frame_period(p)))
+        last=time.tick_now()
+        now:=int(time.tick_diff(start,last)/time.Millisecond)
         when FRAME_RECORD>0 do mark(.Wait)
-        frame(p,now-previous) or_return
+        if err!=.None {
+            finish_frame(p,err) or_return
+        } else {
+            frame(p,now-previous) or_return
+        }
         when FRAME_RECORD>0 do finish_sample(p)
         previous=now
     }

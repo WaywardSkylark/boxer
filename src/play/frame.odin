@@ -145,8 +145,7 @@ receive :: proc(p:^Program,from:net.Address,data:[]byte)->core.Kind {
     return .None
 }
 
-events :: proc(p:^Program)->core.Kind {
-    if p.events!=nil do p.events(p) or_return
+udp_events :: proc(p:^Program)->core.Kind {
     buf:[protocol.MAX_MESSAGE+1]byte
     for _ in 0..<64 {
         from,data,ok:=net.receive(&p.socket,buf[:])
@@ -156,6 +155,13 @@ events :: proc(p:^Program)->core.Kind {
         if p.server.game!=nil { sv.packet(&p.server,from,data) or_return }
         else { receive(p,from,data) or_return }
     }
+    return .None
+}
+
+events :: proc(p:^Program)->core.Kind {
+    if p.events!=nil do p.events(p) or_return
+    udp_events(p) or_return
+    buf:[protocol.MAX_MESSAGE+1]byte
     for {
         data,ok:=net.dequeue(&p.to_client,buf[:])
         if !ok do break
@@ -168,12 +174,6 @@ events :: proc(p:^Program)->core.Kind {
         if p.server.game!=nil do sv.packet(&p.server,{},data) or_return
     }
     return c.execute(&p.shell.console)
-}
-
-interval :: proc(p:^Program)->int {
-    fps:=number(p,"com_maxfps")
-    if fps<=0 || number(p,"timedemo")!=0 do return 1
-    return max(1,1000/fps)
 }
 
 update :: proc(p:^Program,elapsed:int)->core.Kind {

@@ -2,6 +2,7 @@
 package play
 
 import "core:testing"
+import "core:time"
 import c "../console"
 import cl "../client"
 import net "../net"
@@ -61,4 +62,39 @@ console_and_timeout :: proc(t:^testing.T) {
     // The sixth timeout must precede the next movement packet.
     testing.expect(t,send_commands(p,16)==.None && x.state==.Offline)
     testing.expect(t,x.seq==2 && cl.text(&x.outgoing[1])=="userinfo \"\\name\\test\"" && cl.text(&x.outgoing[2])=="disconnect")
+}
+
+@(test)
+limiter_period :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    c.get(con,"com_maxfps","60",0)
+    testing.expect(t,frame_period(p)==16_666_666*time.Nanosecond)
+    _,_=c.set(con,"com_maxfps","125",.Engine)
+    testing.expect(t,frame_period(p)==8*time.Millisecond)
+    _,_=c.set(con,"com_maxfps","250",.Engine)
+    testing.expect(t,frame_period(p)==4*time.Millisecond)
+    c.get(con,"timedemo","1",0)
+    testing.expect(t,frame_period(p)==time.Millisecond)
+}
+
+@(test)
+limiter_udp :: proc(t:^testing.T) {
+    addr,_:=net.parse("127.0.0.1",0)
+    a,b:net.Socket
+    defer net.close(&a)
+    defer net.close(&b)
+    if !net.open(&a,addr) || !net.open(&b,addr) {
+        testing.expect(t,false,"UDP loopback bind failed")
+        return
+    }
+    testing.expect(t,!readable(&a,0))
+    testing.expect(t,net.send(&b,a.local,transmute([]byte)string("ping")))
+    testing.expect(t,readable(&a,100))
+    buf:[16]byte
+    _,data,ok:=net.receive(&a,buf[:])
+    testing.expect(t,ok && string(data)=="ping" && !readable(&a,0))
 }
