@@ -180,7 +180,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	t := &r.target
 	if len(t.attachments) != 0 || t.swapchain != 0 {
 		check(r, vk.DeviceWaitIdle(r.device), "Resize wait") or_return
-		if (t.gamma.pass!=0)!=(r.gamma!=1) do free_pipelines(r)
+		if (t.gamma.pass!=0)!=needs_gamma(r) do free_pipelines(r)
 		destroy_target(r)
 	}
 	if r.window != nil {
@@ -193,7 +193,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 		           {.COLOR_ATTACHMENT, .TRANSFER_SRC}, {.COLOR}) or_return
 		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
 	}
-	if r.gamma!=1 do gamma_setup(r) or_return
+	if needs_gamma(r) do gamma_setup(r) or_return
 	create_pass(r) or_return
 	create_pipeline(r) or_return
 	for &a in t.attachments {

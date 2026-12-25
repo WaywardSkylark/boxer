@@ -131,6 +131,14 @@ ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Ki
     case 4,6,7,8:
         name:=string_at(m,x) or_return
         v:=c.find(con,name)
+        // Stock Graphics maps negative modes to 3 and writes every field
+        // on Accept. Its list ends in a null label (drawn blank). Keep that
+        // index UI-only so a real selection of mode 3 still means 640x480.
+        if h.ui.stock_modes && (op==4 || op==6) && c.same(name,"r_mode") {
+            blank :: f32(12)
+            if op==4 && v!=nil && (v.number== -2 || v.number== -1) do return transmute(i32)blank,.None
+            if op==6 && transmute(f32)y==blank do return 0,.None
+        }
         switch op {
         case 4: return v!=nil ? transmute(i32)v.number : 0,.None
         case 6: return 0,c.set_number(con,name,transmute(f32)y,true)

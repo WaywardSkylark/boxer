@@ -47,7 +47,10 @@ next_block :: proc(s:^Source,out:[]byte)->int {
 
 // Fill only the unpainted part of stream zero. No allocation per refill.
 refill :: proc(m:^Mixer,t:^Track,now:int)->bool {
-    if !t.playing || m.music<=0 do return true
+    if !t.playing do return true
+    // S_UpdateBackgroundTrack keeps this gain across track changes.
+    m.music_gain=(m.music_gain+2*m.music)/4
+    if m.music_gain<=0 do return true
     if m.rate<=0 || now<0 do return false
     stream:=&m.streams[0]
     stream.end=max(stream.end,now)
@@ -71,7 +74,7 @@ refill :: proc(m:^Mixer,t:^Track,now:int)->bool {
             continue
         }
         restarted=false
-        if !raw(m,0,now,s.rate,s.width,s.channels,buf[:n*size],m.music) do break
+        if !raw(m,0,now,s.rate,s.width,s.channels,buf[:n*size],m.music_gain) do break
     }
     if stream.end-now>=RING do return true
     stop_track(m,t)

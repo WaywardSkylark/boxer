@@ -121,7 +121,9 @@ the following records with cmp.
 - Five initial chat categories per file with four attempts each, alternating
   synonym contexts, plus eight reply inputs and the next random draws
 - Direction components, action flags, result flags and speed for 64 starts
-  across eight travel types in empty space
+  across eight travel types in empty space. For jump pads the C driver
+  follows the original BotTravel_JumpPad normalization before the obstacle
+  check and move. The pinned ioquake3 version omits this step.
 
 The installed overlay gave 34,625 matching lines. The two readers reject
 bots/cadaver_t.c at a missing separator. This diagnostic is expected. The
@@ -175,6 +177,16 @@ recompiles two server translation units in memory to set GAME_INIT's seed
 and run the frame loop without waiting for a wall clock. It links a separate
 executable in build/bots, leaves the reference checkout and ioq3ded intact
 and uses a temporary home directory with networking disabled.
+
+The q3dm1 comparison uses the unchanged io bot library. For q3dm17,
+match.py passes `--id-steering` to ded.py to recompile one extra unit,
+botlib/be_ai_move.c, with three statements from the original game.
+The unchanged io driver first differed at frame 221. Normalizing the
+jump-pad and airborne barrier directions before checking for obstructions
+moved the first difference to frame 1923. Breaking on the first matching
+pad exit during airborne recovery restored agreement for all 6,000 frames.
+Run `python3 tools/reference-bots/ded.py "$Q3_ROOT" q3dm17` without the
+flag to inspect the original io inputs.
 
 The driver compares 24,000 commands and samples scores, positions,
 movement and attacks at one-minute intervals. It fails on the first

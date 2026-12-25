@@ -4,11 +4,21 @@ package render
 import vk "vendor:vulkan"
 import engine "../core"
 
-// Apply brightness after blending, including the HUD and movies. At gamma
-// one draw straight to the window, without the intermediate image or pass.
+// Loading screens and the completed map share the same baked lighting.
+// Keep the final pass in sync with that scene, even during a mode switch.
+display_bits :: proc(r:^Renderer) -> uint {
+	if r.level.scene==nil {return 0}
+	return r.level.scene.settings.overbright
+}
+
+needs_gamma :: proc(r:^Renderer) -> bool {
+	return r.gamma!=1 || display_bits(r)!=0
+}
+
 set_gamma :: proc(r:^Renderer,value:f32) {
-	if (r.gamma==1)!=(value==1) do r.dirty=true
+	was:=needs_gamma(r)
 	r.gamma=value
+	if was!=needs_gamma(r) do r.dirty=true
 }
 
 Gamma :: struct {
@@ -72,8 +82,8 @@ gamma_draw :: proc(r:^Renderer,cmd:vk.CommandBuffer,a:^Attachment) {
 	vk.CmdSetViewport(cmd,0,1,&vp)
 	vk.CmdSetScissor(cmd,0,1,&area)
 	vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&a.source,0,nil)
-	exponent:=1/r.gamma
-	vk.CmdPushConstants(cmd,r.layout,{.FRAGMENT},68,4,&exponent)
+	correction:=[2]f32{1/r.gamma,f32(int(1)<<display_bits(r))}
+	vk.CmdPushConstants(cmd,r.layout,{.FRAGMENT},68,8,&correction)
 	vk.CmdDraw(cmd,3,1,0,0)
 	vk.CmdEndRenderPass(cmd)
 }

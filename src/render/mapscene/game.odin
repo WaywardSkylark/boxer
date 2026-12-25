@@ -37,6 +37,8 @@ Game :: struct {
 	has_volume:bool,
 	flare_shader:api.Handle,
 	fade:[]Flare,
+	frame:u64,
+	view_number:int,
 	models:[dynamic]^Mesh,
 	skins:[dynamic]^Costume,
 	materials:[dynamic]^Material,
@@ -122,7 +124,7 @@ remember :: proc(g:^Game,kind:Asset,name:string) {
 }
 
 picture_exists :: proc(files:^fs.System,name:string) -> bool {
-	if name=="$whiteimage" {return true}
+	if name=="$whiteimage" || strings.equal_fold(name,"*identityLight") {return true}
 	stem:=name
 	if dot:=strings.last_index_byte(name,'.');dot>strings.last_index_byte(name,'/') {
 		for ext in ([4]string{"tga","jpg","jpeg","png"}) {
@@ -284,7 +286,7 @@ lerp_tag :: proc(data:rawptr,out:^api.Orientation,id:api.Handle,start,end:i32,t:
 light_for_point :: proc(data:rawptr,point:Vec,out:^api.Lighting) -> (bool,engine.Kind) {
 	s:=&game(data).scene
 	ok:bool
-	out^,ok=sample_light(&s.grid,&s.sines,point)
+	out^,ok=sample_light(&s.grid,&s.sines,point,s.settings.overbright)
 	return ok,.None
 }
 in_pvs :: proc(data:rawptr,a,b:Vec) -> (bool,engine.Kind) {

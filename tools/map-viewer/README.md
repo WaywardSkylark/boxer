@@ -228,7 +228,10 @@ pixels. Depth-only devices skip stencil shadows. Mode 3 projects onto
 the plane supplied by the client using the registered `projectionShadow`
 material. A portal or mirror renders one extra
 view before the main view. Its exit plane clips the scene and mirrors
-reverse the cull modes. Flares are optional and test submitted
+reverse the cull modes. As in the original renderer, `r_flares 1` leaves
+both flare sources disabled. Use `r_flares 2` for ioquake3 surface flares
+on visible map surfaces. Dynamic lights never add flares. The optional
+surface flares test submitted
 depth-writing triangles on the CPU. They can differ from a depth-buffer
 read through holes in alpha-tested textures.
 
@@ -445,3 +448,45 @@ following checks use half-open bounds in frame 35.
   distant beams and textured edges. Their distribution is consistent
   with triangle coverage, depth and texture sampling differences.
   The exact cause of every isolated pixel has not been established.
+
+### Fullscreen quality comparison
+
+Use the existing Release build of ioquake3 made with CMake and Unix
+Makefiles. Set `REF` to the matching source tree and `IOQ_BIN` to its
+`build/Release` directory. From the repository root run
+
+```sh
+sh tools/map-viewer/build.sh
+VIEW_CASES=quality bash tools/map-viewer/views.sh "$Q3_ROOT"
+```
+
+Use `VIEW_CASES=menu-best`, `max` or `max-aniso` to isolate one profile.
+Set e.g. `VIEW_JOBS="sky lit"` to run a subset. Each profile uses
+1920×1080, full texture resolution, no compression, trilinear filtering,
+lightmaps, dynamic lights, detail textures and sky. The menu profile
+uses curve error 4, LOD bias 0 and a fixed shadow mark. Max uses error
+1, bias −2, high quality mipmaps, flares and stencil shadows. Its lit
+view repeats with projected shadows. Max-aniso requests the device
+limit on each backend as a separate ioquake3 comparison.
+
+The offscreen GL1 module is relinked in temporary storage. It enables
+fullscreen and hardware gamma for the original color mapping calculations.
+The AVI readback applies the resulting table once. The harness checks
+that 64 maps to 128 at gamma 1 with one overbright bit. No display ramp
+is installed. The viewer submits the same controls through client setup
+and logs unimplemented controls. It does no brightness compensation.
+All views run after a comparison
+failure. See `tools/map-viewer/build/last-views` for the output folder.
+
+Only the 1920×1080 lava camera uses a different limit. Require 96.5%
+of pixels within eight levels per RGB channel and mean absolute error
+at most 1.4. The other views still require 98.5% and 1.0. The lava
+camera measured 97.11% and 1.217 on menu-best, 96.93% and 1.319 on
+max before the mip filter change.
+
+The surface fills much of the screen with a 128×128 JPEG using 4:2:0
+chroma. GL1's bundled JPEG 9f uses a 16×16 inverse transform for chroma.
+Odin interpolates subsampled rows. On the source lavahell image, JPEG
+9f and libjpeg-turbo agreed on every Y value, but the mean absolute Cb
+and Cr differences were 2.61 and 2.51. The largest RGB differences from
+Odin were 28, 11 and 43 for JPEG 9f and 3, 2 and 3 for libjpeg-turbo.

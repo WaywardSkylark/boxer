@@ -39,6 +39,23 @@ graphics_controls :: proc(t:^testing.T) {
     testing.expect(t,s.settings==ms.defaults && g.shadows==1 && !g.flares)
     testing.expect(t,render.sampler_info(d.textures,8).mipmapMode==.LINEAR)
 
+    // A successful Alt+Enter changes the actual mode before registration.
+    // Keep the requested value while the window forces zero.
+    testing.expect(t,number(p,"r_overBrightBits")==1 && s.settings.overbright==0)
+    g.config.fullscreen=1
+    restart(p)
+    testing.expect(t,s.settings.overbright==1)
+    c.set(con,"r_overBrightBits","3")
+    testing.expect(t,number(p,"r_overBrightBits")==1)
+    restart(p)
+    testing.expect(t,s.settings.overbright==2)
+    g.config.color_bits=16
+    restart(p)
+    testing.expect(t,s.settings.overbright==1)
+    g.config.color_bits,g.config.fullscreen=32,0
+    restart(p)
+    testing.expect(t,s.settings.overbright==0 && number(p,"r_overBrightBits")==3)
+
     data:[8*8*4]byte
     mip:=proc(d:^Display,data:[]byte)->int {
         return render.picture_base({8,8,data},true,d.textures.picmip).width
@@ -54,16 +71,24 @@ graphics_controls :: proc(t:^testing.T) {
         return patch.width
     }
     fine:=curve(s)
+    testing.expect(t,!d.textures.weighted_mips)
+    c.set(con,"r_simpleMipMaps","0")
+    testing.expect(t,number(p,"r_simpleMipMaps")==1)
     for v in ([][2]string{{"r_picmip","2"},{"r_subdivisions","20"},{"r_vertexLight","1"},
                           {"r_ext_texture_filter_anisotropic","1"},{"r_ext_max_anisotropy","8"}}) {
         c.set(con,v[0],v[1])
     }
     testing.expect(t,mip(d,data[:])==4 && !s.settings.vertex_light)
-    w:=world.World{nodes=[]world.Node{{children={-1,-1}}},planes=[]world.Plane{{}},leaves=[]world.Leaf{{cluster= -1}}}
+    w:=world.World{nodes=[]world.Node{{children={-1,-1}}},planes=[]world.Plane{{}},leaves=[]world.Leaf{{cluster= -1,surfaces=1,bounds={{5,-1,-1},{10,1,1}}}},
+                   leaf_surfaces=[]i32{0}}
     s.w=&w
     s.has_sky=true
     resize(&s.vertices,24)
-    camera:ms.Camera
+    s.faces=make([]ms.Face,1)
+    s.faces[0].picture=ms.SKY_FACE
+    append(&s.sky_bounds,world.Bounds{{5,-1,-1},{10,1,1}})
+    append(&s.leaf_order,0)
+    camera:=ms.camera({},1)
     ms.draw_world(s,&camera)
     testing.expect(t,len(s.batches)==6)
     ms.add_light(g,{},100,1,false)
@@ -76,14 +101,16 @@ graphics_controls :: proc(t:^testing.T) {
     ms.draw_world(s,&camera)
     ms.add_light(g,{},100,1,false)
     testing.expect(t,len(s.batches)==0 && len(g.lights)==0)
-    testing.expect(t,s.modes[g.shadow_mode[0]].state==ms.STENCIL_ADD && len(g.fade)==32)
+    testing.expect(t,s.modes[g.shadow_mode[0]].state==ms.STENCIL_ADD && !g.flares && g.fade==nil)
+    c.set(con,"r_flares","2")
+    testing.expect(t,begin_frame(p)==.None && g.flares && len(g.fade)>0)
     testing.expect(t,d.gpu.gamma==2 && render.sampler_info(d.textures,8).mipmapMode==.NEAREST)
     testing.expect(t,md3.lod({{-1,-1,-1},{1,1,1}},3,10,1,s.settings.lod_scale,s.settings.lod_bias)==1)
     c.set(con,"cg_shadows","3")
     c.set(con,"r_flares","0")
     testing.expect(t,begin_frame(p)==.None && g.projection==0 && g.shadow_mode[0]== -1 && !g.flares)
     restart(p)
-    testing.expect(t,mip(d,data[:])==2 && curve(s)<fine)
+    testing.expect(t,d.textures.weighted_mips && mip(d,data[:])==2 && curve(s)<fine)
     testing.expect(t,g.projection==0 && g.shadow_mode[0]== -1 && s.settings.vertex_light)
     sampler:=render.sampler_info(d.textures,4)
     testing.expect(t,bool(sampler.anisotropyEnable) && sampler.maxAnisotropy==4)

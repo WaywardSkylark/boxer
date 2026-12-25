@@ -210,6 +210,16 @@ key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
         if down do toggle(s)
         return
     }
+    if down && s.catcher==0 && s.connection!=nil && s.connection.playback &&
+       (k<128 || k==key_number("MOUSE1")) {
+        camera:=c.find(&s.console,"com_cameraMode")
+        if k==27 || camera==nil || camera.number==0 {
+            // Defer teardown until key dispatch has returned to the command loop.
+            c.set(&s.console,"nextdemo","",.Engine)
+            c.add(&s.console,"disconnect\n")
+            return
+        }
+    }
     if down && k==27 {
         if s.catcher&4!=0 { message_key(s,k) } else if s.module_key!=nil { s.module_key(s,k,true) }
         return

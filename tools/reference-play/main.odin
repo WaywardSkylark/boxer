@@ -65,9 +65,11 @@ run :: proc(p:^play.Program)->core.Kind {
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
     if len(os.args)>5 && os.args[4]=="audio" do return audio_settings(p,media)
+    if len(os.args)>5 && os.args[4]=="modes" do return graphics_menu(p,media,os.args[5])
     if len(os.args)>5 && os.args[4]=="configs" do return configs(p,media)
     if len(os.args)>4 && os.args[4]=="campaign" { p.trace=nil; return campaign(p,media) }
     if len(os.args)>4 && os.args[4]=="bots" { p.trace=nil; return bots(p,media) }
+    if len(os.args)>4 && os.args[4]=="full" { p.trace=nil; return full_arena(p,media) }
     if len(os.args)>5 && os.args[4]=="startup" do return startup(p,media)
     if len(os.args)>5 && os.args[4]=="remote" {
         p.trace=nil
@@ -83,15 +85,26 @@ run :: proc(p:^play.Program)->core.Kind {
     }
     if !p.ready || p.client.state!=.Active do return play.fail(p,"No active client")
     c.add(con,"record loop\n+forward\n")
+    repeats:=0
     for i in 0..<300 {
+        seq,stamp,clock:=p.client.latest.seq,p.client.latest.time,p.clock.time
         if i==40 do c.add(con,"-forward\n")
         if i==120 do c.add(con,"map_restart 0\n")
         play.frame(p,16) or_return
         if p.client.state!=.Active do return play.fail(p,"Lost active client")
+        // Drive the stock cgame through equal-time snapshots before restart.
+        if i>0 && i<120 {
+            snap:=p.client.latest
+            if snap.seq!=seq+1 || snap.time<stamp || p.clock.time<clock || snap.flags&1!=0 {
+                return play.fail(p,"Local snapshot gap, time reversal or rate delay")
+            }
+            if snap.time==stamp do repeats+=1
+        }
         if i==0 && (play.get(p,"activeAction")!="" || play.get(p,"first_snapshot")!="yes") {
             return play.fail(p,"First snapshot action did not run and clear")
         }
     }
+    if repeats==0 do return play.fail(p,"Missing equal-time snapshots")
     if p.audio.count==0 || p.audio.cursor<=0 do return play.fail(p,"No sound submitted")
     p.trace=nil
     path:=strings.concatenate({dir,"/demos/loop.dm_71"})
@@ -122,6 +135,7 @@ run :: proc(p:^play.Program)->core.Kind {
     stamp:=p.clock.time
     play.frame(p,80) or_return
     if !p.clock.active || p.clock.time!=stamp do return play.fail(p,"Frozen demo advanced")
+    c.set(con,"nextdemo","set demo_finished yes",.Engine) or_return
     c.add(con,"set cl_freezeDemo 0\nset timedemo 1\n")
     for _ in 0..<500 {
         play.frame(p,16) or_return
@@ -130,6 +144,8 @@ run :: proc(p:^play.Program)->core.Kind {
     fmt.eprintln("Packets",p.packets,"media calls",calls,"demo frames",p.played,p.client.demo_status)
     if !timing_line do return play.fail(p,"Missing timedemo results")
     if p.client.demo_status!=.End || p.played<80 || calls==0 do return play.fail(p,"Playback incomplete")
+    play.frame(p,16) or_return
+    if play.get(p,"demo_finished")!="yes" || play.get(p,"nextdemo")!="" do return play.fail(p,"Demo chain")
     c.add(con,"snd_restart\ncinematic idlogo.RoQ\n")
     for _ in 0..<500 {
         play.frame(p,50) or_return

@@ -250,3 +250,80 @@ plain_world_passes :: proc(t:^testing.T) {
 		testing.expect(t,!plain_stage(dst[:],src[:],&stage,image,4))
 	}
 }
+
+@(test)
+visible_flare_sources :: proc(t:^testing.T) {
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-1}}}
+	w.planes=[]world.Plane{{}}
+	w.leaves=[]world.Leaf{{cluster= -1,bounds={{5,-1,-1},{9,1,1}},surfaces=2}}
+	w.leaf_surfaces=[]i32{1,1}
+	w.surfaces=[]world.Surface{{kind=4},{kind=4}}
+	s:=Scene{w=&w,cluster= -2,faces=[]Face{{picture=FLARE_FACE},{picture=FLARE_FACE}},
+	         lights=[]Light{{origin={7,0,0},radius=50,color=1}}}
+	defer delete(s.visible)
+	defer delete(s.leaf_order)
+	order_leaves(&s,0,[]bool{false})
+	c:=camera({},1)
+	mark(&s,&c)
+	// Only the linked BSP surface, once. No flare for a dynamic light.
+	testing.expect(t,s.flare_head==1 && s.faces[1].next== -1)
+	s.area_mask[0]=1
+	mark(&s,&c)
+	testing.expect(t,s.flare_head== -1)
+
+	g:=Game{fade=make([]Flare,4),frame=1}
+	defer delete(g.fade)
+	main:=flare_for(&g,1,false,100)
+	main.visible=true
+	testing.expect(t,!flare_for(&g,1,true,100).visible)
+	g.view_number=1
+	testing.expect(t,!flare_for(&g,1,false,100).visible)
+	g.view_number=0
+	g.frame+=1
+	testing.expect(t,flare_for(&g,1,false,116).visible)
+	g.frame+=2
+	testing.expect(t,!flare_for(&g,1,false,148).visible)
+}
+
+@(test)
+sky_visibility_per_view :: proc(t:^testing.T) {
+	// An enclosed leaf and an outdoor leaf see only their own cluster.
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-2}}}
+	w.planes=[]world.Plane{{normal={1,0,0}}}
+	w.leaves=[]world.Leaf{
+		{cluster=0,bounds={{0,-8,-8},{10,8,8}}},
+		{cluster=1,bounds={{-20,-8,-8},{0,8,8}},surfaces=1},
+	}
+	w.leaf_surfaces=[]i32{0}
+	w.surfaces=[]world.Surface{{kind=1,vertices=3}}
+	w.vertices=[]world.Vertex{{xyz={-15,-5,-5}},{xyz={-15,5,-5}},{xyz={-15,0,5}}}
+	w.shaders=[]world.Shader{{flags=SKY|NODRAW}}
+	copy(w.shaders[0].name[:],"skybox")
+	w.models=[]world.Model{{surfaces=1}}
+	w.visibility=[]byte{1,2}
+	w.clusters,w.stride=2,1
+	w.no_areas=true
+	s:Scene
+	defer destroy(&s)
+	data:[dynamic]byte
+	append(&data,"skybox { skyparms outer 512 -\n { map clouds }\n}")
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	testing.expect(t,build(&s,&w,nil,true)==.None)
+	c:=camera(View{eye={-1,0,0},yaw=180},1)
+	collect(&s,&c)
+	testing.expect(t,s.sky_visible && len(s.batches)==7 && len(s.indices)==36+1920 && len(s.output)==24+405)
+	inside:=Vec{1,0,0}
+	s.pvs_origin=&inside
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.indices)==0 && len(s.output)==0)
+	s.pvs_origin=nil
+	c=camera(View{eye={-10,0,0}},1)
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.batches)==0)
+	c=camera(View{eye=inside,yaw=180},1)
+	collect(&s,&c)
+	testing.expect(t,!s.sky_visible && len(s.batches)==0)
+}

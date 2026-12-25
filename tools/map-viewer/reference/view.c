@@ -5,7 +5,11 @@
 #include "tr_local.h"
 #include <dlfcn.h>
 
+#ifdef VIEW_HD
+enum { W=1920, H=1080 };
+#else
 enum { W=960, H=600 };
+#endif
 static refexport_t api, gl;
 static refimport_t host;
 static byte readback[W*H*4], encoded[W*H*4];

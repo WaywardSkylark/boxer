@@ -22,6 +22,13 @@ parse :: proc(text: string, port := 27960) -> (Address, bool) {
     return {addr,port},true
 }
 
+resolve :: proc(name:string,port:=27960)->(Address,bool) {
+    if peer,ok:=parse(name,port); ok do return peer,true
+    peer,err:=ip.resolve_ip4(name)
+    if peer.port==0 do peer.port=port
+    return peer,err==nil && peer.address!=nil
+}
+
 format :: proc(a: Address, buf: []byte) -> string {
     if a.address == nil do return "localhost"
     if len(buf) < 64 do return ""

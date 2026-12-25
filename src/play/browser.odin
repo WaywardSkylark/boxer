@@ -24,12 +24,7 @@ Status :: struct {
     data:[8192]byte,
 }
 
-resolve :: proc(name:string,port:=27960)->(net.Address,bool) {
-    if peer,ok:=net.parse(name,port); ok do return peer,true
-    peer,err:=ip.resolve_ip4(name)
-    if peer.port==0 do peer.port=port
-    return peer,err==nil && peer.address!=nil
-}
+resolve :: net.resolve
 
 query :: proc(p:^Program,to:net.Address,msg:string) {
     buf:[1400]byte

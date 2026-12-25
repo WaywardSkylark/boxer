@@ -58,3 +58,44 @@ audio_settings :: proc(p:^play.Program,media:sh.Media)->core.Kind {
     if m.available!=len(m.pool) do return play.fail(p,"s_stop left active sounds")
     return .None
 }
+
+// Drive the installed baseq3 UI through Setup, System and Accept.
+graphics_menu :: proc(p:^play.Program,media:sh.Media,choice:string)->core.Kind {
+    args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_enabled","0",
+        "+set","s_initsound","0","+safe","+echo","start"}
+    play.init(p,args,os.args[2],media) or_return
+    sh.invoke(&p.modules.ui.image,7,2) or_return
+    play.frame(p,16) or_return
+    if play.number(p,"r_mode")!= -2 do return play.fail(p,"Expected fresh desktop profile")
+    if choice=="custom" {
+        for pair in ([][2]string{{"r_mode","-1"},{"r_customwidth","1234"},{"r_customheight","768"}}) {
+            c.set(&p.shell.console,pair[0],pair[1],.Engine) or_return
+        }
+    }
+    click(p,320,208) or_return // Setup
+    play.frame(p,16) or_return
+    click(p,320,212) or_return // System
+    play.frame(p,16) or_return
+    expected:=-2
+    switch choice {
+    case "desktop":
+    case "640":
+        // First click wraps to 320x240, then three more reach 640x480.
+        for _ in 0..<4 do click(p,410,210) or_return
+        expected=3
+    case "high","normal","fast","fastest":
+        steps:=choice=="high" ? 1 : choice=="normal" ? 2 : choice=="fast" ? 3 : 4
+        for _ in 0..<steps do click(p,410,140) or_return
+        expected=steps==1 ? 4 : steps==2 ? 3 : 2
+    case "custom": expected= -1
+    case: return play.fail(p,"Unknown menu case")
+    }
+    if expected<0 do click(p,410,336) or_return // Trilinear to bilinear
+    play.frame(p,16) or_return
+    click(p,590,448) or_return // Accept
+    if expected<0 && !c.same(play.get(p,"r_textureMode"),"GL_LINEAR_MIPMAP_NEAREST") {
+        return play.fail(p,"Graphics menu did not apply the filter")
+    }
+    if play.number(p,"r_mode")!=expected do return play.fail(p,"Wrong mode after Graphics Accept")
+    return play.write_config(p,"modes.cfg")
+}

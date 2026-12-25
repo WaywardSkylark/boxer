@@ -9,7 +9,30 @@ import world "../../world"
 import "../api"
 import sh "../script"
 
-Flare :: struct { visible,active:bool, change,last:i32 }
+FLARE_FACE :: -2
+Flare :: struct {
+	visible,portal:bool,
+	change:i32,
+	frame:u64,
+	surface,view:int,
+}
+
+// A portal and the main view can disagree about a surface's visibility.
+// Retain fades for consecutive frames only. The pool bounds CPU work
+// independently of the number of surfaces in the BSP.
+flare_for :: proc(g:^Game,surface:int,portal:bool,time:i32) -> ^Flare {
+	free_slot:^Flare
+	for &f in g.fade {
+		if f.frame==0 || f.frame+1<g.frame {
+			if free_slot==nil do free_slot=&f
+		} else if f.surface==surface && f.view==g.view_number && f.portal==portal {
+			f.frame=g.frame
+			return &f
+		}
+	}
+	if free_slot!=nil do free_slot^={change=time-2000,frame=g.frame,surface=surface,view=g.view_number,portal=portal}
+	return free_slot
+}
 
 prepare_flares :: proc(g:^Game) -> (kind:engine.Kind) {
 	if !g.flares {return .None}
@@ -19,7 +42,7 @@ prepare_flares :: proc(g:^Game) -> (kind:engine.Kind) {
 		for &stage in p.stages[:p.count] do stage.state|=sh.DEPTH_OFF
 		register(&g.scene,p,&m.group,false)
 	}
-	g.fade=make([]Flare,len(g.bsp.surfaces)+32)
+	g.fade=make([]Flare,256)
 	return .None
 }
 
@@ -48,32 +71,22 @@ occluded :: proc(s:^Scene,first:int,eye,ray:Vec,limit:f32) -> bool {
 	return false
 }
 
-draw_flares :: proc(g:^Game,c:^Camera,r:^api.Refdef,first:int) {
+draw_flares :: proc(g:^Game,c:^Camera,r:^api.Refdef,first:int,portal:bool) {
 	m:=material(g,g.flare_shader)
 	if m==nil {return}
 	s:=&g.scene
-	count:=0
-	for &f,i in g.fade[:len(g.bsp.surfaces)+len(g.lights)] {
-		pos,rgb:Vec
-		if i<len(g.bsp.surfaces) {
-			v:=&g.bsp.surfaces[i]
-			if v.kind!=4 {continue}
-			pos=v.origin
-			rgb=v.axes[0]*max(f32(0),world.dot(unit(c.eye-pos),v.axes[2]))
-		} else {
-			l:=g.lights[i-len(g.bsp.surfaces)]
-			pos,rgb=l.origin,l.color
-		}
+	for i:=s.flare_head;i>=0;i=s.faces[i].next {
+		v:=&s.w.surfaces[i]
+		pos,rgb:=v.origin,v.axes[0]
+		if v.axes[2]!=(Vec{}) do rgb*=max(f32(0),world.dot(unit(c.eye-pos),v.axes[2]))
 		if rgb==(Vec{}) {continue}
 		delta:=pos-c.eye
 		dist:=world.dot(delta,c.forward)
 		if dist<4 || !in_view(c,{pos,pos}) {continue}
-		if count>=128 {break}
-		count+=1
+		f:=flare_for(g,i,portal,r.time)
+		if f==nil {continue}
 		vis:=!occluded(s,first,c.eye,delta,1-24/dist)
-		if !f.active || r.time<f.last || r.time-f.last>500 {f=Flare{active=true,change=r.time-2000}}
 		if f.visible!=vis {f.change=r.time-1;f.visible=vis}
-		f.last=r.time
 		fade:=clamp(f32(r.time-f.change)*0.007,0,1)
 		if !vis do fade=1-fade
 		if fade<=0 {continue}

@@ -5,7 +5,10 @@ import "../core"
 
 MAGIC :: 0x12721444
 MAGIC_V2 :: 0x12721445
-STACK_SIZE :: 65536
+// Quake III reserves 128 KB. Mods such as Excessive Plus use more than the
+// 64 KB their own data segment sets aside.
+STACK_SIZE :: 0x20000
+MIN_STACK :: 0x10000
 
 Op :: enum u8 {
     UNDEF, IGNORE, BREAK, ENTER, LEAVE, CALL, PUSH, POP, CONST, LOCAL, JUMP,
@@ -29,7 +32,7 @@ Runtime :: struct {
     current: ^Module,
     depth, used: int,
     // One stack for all modules and nested invocations, owned with the runtime.
-    frames: [STACK_SIZE/8]Frame,
+    frames: [MIN_STACK/8]Frame,
 }
 
 Host :: #type proc(m: ^Module, args: [16]i32) -> i32
@@ -117,7 +120,7 @@ load :: proc(rt: ^Runtime, m: ^Module, file: []byte, host: Host, user: rawptr = 
     }
     size := 1
     for size < dl+lit+bss do size *= 2
-    if size-STACK_SIZE < dl+lit {
+    if size-MIN_STACK < dl+lit {
         return core.raise_error(e, .Drop, "VM stack overlaps initialized data")
     }
     src := file[co:co+cl]
@@ -149,7 +152,7 @@ load :: proc(rt: ^Runtime, m: ^Module, file: []byte, host: Host, user: rawptr = 
     memory := buf[code_bytes+jt:][:size]
     copy(memory, file[data:data+dl+lit])
     m^ = Module{runtime=rt, host=host, user=user, code=code, memory=memory,
-                mask=size-1, stack=size, stack_bottom=size-STACK_SIZE, targets=targets}
+                mask=size-1, stack=size, stack_bottom=max(size-STACK_SIZE,dl+lit), targets=targets}
     return .None
 }
 

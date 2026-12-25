@@ -138,3 +138,19 @@ host_console :: proc(p:^play.Program)->core.Kind {
     }
     return .None
 }
+
+// A startup script can add a bot before the local client's first packet.
+full_arena :: proc(p:^play.Program,media:sh.Media)->core.Kind {
+    args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_ip","127.0.0.1","+set","net_port","0",
+        "+set","g_log","","+set","s_initsound","0","+set","sv_maxclients","1","+map","q3dm1","+addbot","sarge","3"}
+    play.init(p,args,os.args[2],media) or_return
+    for _ in 0..<80 {
+        play.frame(p,16) or_return
+        if p.client.state==.Active do break
+    }
+    if len(p.server.clients)!=1 do return play.fail(p,"Expected a one-slot game")
+    cl:=&p.server.clients[0]
+    fmt.eprintln("Single slot",cl.state,"bot",cl.bot,"host",p.client.state)
+    if cl.bot || cl.state!=.Active || p.client.state!=.Active do return play.fail(p,"No room for host")
+    return .None
+}

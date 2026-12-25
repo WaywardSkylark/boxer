@@ -47,7 +47,7 @@ grid_for_world :: proc(w:^world.World) -> Light_Grid {
 	return g
 }
 
-sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec) -> (l:api.Lighting,ok:bool) {
+sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0)) -> (l:api.Lighting,ok:bool) {
 	if len(g.samples)==0 {return}
 	cell:[3]int
 	frac:Vec
@@ -69,7 +69,7 @@ sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec) -> (l:api.Lightin
 		}
 		b:=g.samples[at.x+g.dim.x*(at.y+g.dim.y*at.z)]
 		if (b[0]|b[1]|b[2])==0 {continue}
-		a,d:=lighting({b[0],b[1],b[2]}),lighting({b[3],b[4],b[5]})
+		a,d:=lighting({b[0],b[1],b[2]},bits),lighting({b[3],b[4],b[5]},bits)
 		total+=weight
 		for i in 0..<3 {
 			l.ambient[i]+=weight*f32(a[i])
@@ -87,13 +87,15 @@ entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> In
 	point:=e.renderfx&api.RF_LIGHTING_ORIGIN!=0 ? e.lighting_origin : e.origin
 	l:api.Lighting
 	ok:bool
-	if !no_world do l,ok=sample_light(&s.grid,&s.sines,point)
+	bits:=s.settings.overbright
+	gain:=identity_light(bits)
+	if !no_world do l,ok=sample_light(&s.grid,&s.sines,point,bits)
 	if !ok {
 		dir:=s.sun
 		if (dir==Vec{}) do dir=unit({0.45,0.3,0.9})
-		l={ambient=150,directed=150,direction=dir}
+		l={ambient=150*gain,directed=150*gain,direction=dir}
 	}
-	for &a in l.ambient do a=min(a+32,255)
+	for &a in l.ambient do a=min(a+32*gain,f32(int(255)>>bits))
 	dir:=l.direction*math.sqrt(world.dot(l.directed,l.directed))
 	for light in lights {
 		v:=light.origin-point
@@ -162,7 +164,7 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil) {
 		}
 		if len(s.indices)>start {
 			pass:=g.light_modes[int(l.additive)]
-			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false})
+			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false,g.shader_order})
 		}
 	}
 }

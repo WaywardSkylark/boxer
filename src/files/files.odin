@@ -6,6 +6,8 @@ import "core:slice"
 import "core:strings"
 import engine "../core"
 
+PROFILE_NAME :: "q3config.cfg"
+
 Reference :: enum { General, UI, CGame }
 References :: bit_set[Reference]
 Mount :: struct {
@@ -235,15 +237,17 @@ lookup :: proc(fs:^System,qpath:string,location:^string)->(File,bool) {
 		key[i] = lower(disk[i])
 	}
 	// Any letter case, since a disk on Windows ignores it.
-	if strings.contains(string(key[:len(name)]), "q3key") do return {}, false
+	normalized := string(key[:len(name)])
+	if strings.contains(normalized, "q3key") do return {}, false
 	path := string(disk[:len(name)])
-	config := fs.dedicated ? "q3config_server.cfg" : "q3config.cfg"
-	local_config := qpath == "autoexec.cfg" || qpath == config
+	// Both startup paths read the same profile. Keep the legacy server name local too.
+	local_config := normalized == "autoexec.cfg" || normalized == PROFILE_NAME ||
+	                (fs.dedicated && normalized == "q3config_server.cfg")
 	allow_disk := (!fs.pure || pure_loose(name)) && safe_path(path)
 	for m in fs.order {
 		if m.pak != nil {
 			if !m.allowed || local_config { continue }
-			i, ok := m.pak.index[string(key[:len(name)])]
+			i, ok := m.pak.index[normalized]
 			if !ok { continue }
 			e := m.pak.entries[i]
 			if location!=nil {location^=m.path} else {reference(m.pak, name)}

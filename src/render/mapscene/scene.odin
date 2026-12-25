@@ -11,6 +11,7 @@ import engine "../../core"
 import fs "../../files"
 
 SKY :: 0x4
+SKY_FACE :: -3
 NODRAW :: 0x80
 Source :: struct { name: string, flags: int, video:bool }
 Face :: struct {
@@ -19,7 +20,7 @@ Face :: struct {
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16 }
 Scene :: struct {
 	settings:Settings,
 	stitches:int,
@@ -43,6 +44,7 @@ Scene :: struct {
 	lookup:map[[3]int]int,
 	modes:[dynamic]Mode,
 	order:[dynamic]int,
+	last_shader_order:u16,
 	output:[dynamic]Draw_Vertex,
 	scratch:[dynamic]Vertex,
 	max_vertices:int,
@@ -59,12 +61,15 @@ Scene :: struct {
 	cluster, leaf: int,
 	stamp: u64,
 	sky: [6]int,
-	has_sky: bool,
+	has_sky,sky_visible: bool,
+	sky_bounds:[dynamic]world.Bounds,
+	flare_head:int,
 }
 
 destroy :: proc(s: ^Scene) {
 	sh.destroy(&s.library)
 	delete(s.clouds)
+	delete(s.sky_bounds)
 	delete(s.spans)
 	delete(s.models)
 	delete(s.fogs)
@@ -87,12 +92,13 @@ destroy :: proc(s: ^Scene) {
 	s^ = {}
 }
 
-// R_ColorShiftLightingBytes, mapOverBrightBits 2, windowed overBrightBits
-// 0, default gamma and intensity 1. Normalize by the brightest channel.
-lighting :: proc(rgb: [3]byte) -> [4]byte {
-	scale := max(255,4*int(max(rgb[0],rgb[1],rgb[2])))
+// R_ColorShiftLightingBytes. Maps have two bits of headroom. Reserve
+// the display's share until after blending, then normalize by peak.
+lighting :: proc(rgb: [3]byte, bits:=uint(0)) -> [4]byte {
+	gain := int(4)>>bits
+	scale := max(255,gain*int(max(rgb[0],rgb[1],rgb[2])))
 	c: [4]byte
-	for v,i in rgb do c[i] = byte(4*int(v)*255/scale)
+	for v,i in rgb do c[i] = byte(gain*int(v)*255/scale)
 	c[3] = 255
 	return c
 }
@@ -105,16 +111,16 @@ atlas :: proc(s: ^Scene) -> []byte {
 		x,y := (i%s.tile_count)*128,(i/s.tile_count)*128
 		for k in 0..<128*128 {
 			a := 4*((y+k/128)*size+x+k%128)
-			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]})
+			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright)
 			copy(pixels[a:a+4],c[:])
 		}
 	}
 	return pixels
 }
 
-vertex :: proc(v:world.Vertex,lm:int) -> Vertex {
+vertex :: proc(v:world.Vertex,lm:int,bits:uint) -> Vertex {
 	out:=Vertex{pos=v.xyz,normal=v.normal,uv=v.st,lm=v.light,tile=max(0,lm)}
-	out.color=lighting({v.color[0],v.color[1],v.color[2]})
+	out.color=lighting({v.color[0],v.color[1],v.color[2]},bits)
 	out.color[3]=v.color[3]
 	return out
 }
@@ -175,8 +181,26 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		m:=owners[i]
 		if (i<start || i>=end) && m==nil && !game_owned {continue}
 		surf := &w.surfaces[i]
-		if w.shaders[surf.shader].flags & NODRAW != 0 || sky_flags[surf.shader] || surf.kind == 4 || surf.vertices == 0 { continue }
 		face := &s.faces[i]
+		// Some maps mark the sky boundary NODRAW as well as SKY.
+		if sky_flags[surf.shader] && surf.vertices>0 {
+			// Sky geometry is not emitted as an ordinary face. Retain its
+			// bounds for each view, including a portal's separate PVS.
+			verts:=w.vertices[surf.first_vertex:surf.first_vertex+surf.vertices]
+			b:=world.Bounds{verts[0].xyz,verts[0].xyz}
+			for v in verts[1:] {
+				for x,j in v.xyz {
+					b[0][j]=min(b[0][j],x)
+					b[1][j]=max(b[1][j],x)
+				}
+			}
+			face.picture,face.start=SKY_FACE,u32(len(s.sky_bounds))
+			append(&s.sky_bounds,b)
+			continue
+		}
+		if w.shaders[surf.shader].flags & NODRAW != 0 {continue}
+		if surf.kind==4 {face.picture=FLARE_FACE; continue}
+		if surf.vertices==0 {continue}
 		lm:=lightmap_index(surf)
 		face.picture=group(s,int(surf.shader),lm,int(surf.fog))
 		if len(s.modes)>256 || len(s.groups)>4096 {
@@ -194,13 +218,13 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			p.origin = (surf.axes[0]+surf.axes[1])*0.5
 			v := p.origin-surf.axes[0]
 			p.radius = math.sqrt(world.dot(v,v))
-			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm)
+			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.settings.overbright)
 			subdivide(g,p,s.settings.subdivisions)
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
 			for v in verts {
-				point:=vertex(v,lm)
+				point:=vertex(v,lm,s.settings.overbright)
 				if surf.kind==1 do point.normal=surf.axes[2]
 				append(&s.vertices,point)
 			}
@@ -264,6 +288,8 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		}
 	}
 	s.stamp += 1
+	s.flare_head= -1
+	s.sky_visible=false
 	for &head in s.heads do head = -1
 	for i in s.visible {
 		l := &w.leaves[i]
@@ -275,8 +301,17 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		if !in_view(c,bounds) { continue }
 		for n in w.leaf_surfaces[l.first_surface:l.first_surface+l.surfaces] {
 			f := &s.faces[n]
-			if f.picture < 0 || f.stamp == s.stamp { continue }
+			if f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
+			if f.picture<0 {
+				if f.picture==SKY_FACE && !s.settings.fast_sky && !s.sky_visible {
+					s.sky_visible=in_view(c,s.sky_bounds[f.start])
+				} else if f.picture==FLARE_FACE {
+					f.next=s.flare_head
+					s.flare_head=int(n)
+				}
+				continue
+			}
 			surf := &w.surfaces[n]
 			if surf.kind == 1 && s.groups[f.picture].program.cull==.Front &&
 			   world.dot(c.eye-w.vertices[surf.first_vertex].xyz,surf.axes[2]) < -8 { continue }
@@ -312,17 +347,17 @@ draw_world :: proc(s:^Scene,c:^Camera) {
 	for id in s.order {
 		if s.groups[id].program.sort==1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}
-	if s.has_sky && !s.settings.fast_sky {
+	if s.has_sky && s.sky_visible {
 		base:=i32(len(s.output))
 		first:=u32(len(s.indices))
 		for v in s.vertices[:24] do append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
 		for pic,i in s.sky {
 			k:=u32(4*i)
 			append(&s.indices,k,k+1,k+2,k+2,k+3,k)
-			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false})
+			append(&s.batches,Batch{pic,first+u32(6*i),6,true,0,base,2,false,0})
 		}
 	}
-	if !s.settings.fast_sky do draw_clouds(s,c)
+	if s.sky_visible do draw_clouds(s,c)
 	for id in s.order {
 		if s.groups[id].program.sort!=1 && s.heads[id]>=0 do emit(s,c,&s.groups[id],s.heads[id])
 	}

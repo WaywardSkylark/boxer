@@ -65,7 +65,7 @@ advance_movie :: proc(p:^Program,id:int)->i32 {
     d:=&v.decoder
     target:=(p.real-v.started)*d.fps/1000+1
     before:=v.frames
-    for v.frames<target && v.frames-before<64 {
+    decode: for v.frames<target && v.frames-before<64 {
         switch video.next(d) {
         case .Frame: v.frames+=1
         case .Samples:
@@ -73,7 +73,7 @@ advance_movie :: proc(p:^Program,id:int)->i32 {
                 a:=&p.audio
                 sound.raw(&a.mixer,1,a.cursor,22050,2,d.channels,d.pcm,1)
             }
-        case .Held: return 0
+        case .Held: break decode // Upload the final frame even when catching up.
         case .End,.Invalid:
             close_movie(p,id)
             return 2
@@ -87,7 +87,7 @@ advance_movie :: proc(p:^Program,id:int)->i32 {
         }
         v.shader=handle
     }
-    return 1
+    return d.status==.Held ? 0 : 1
 }
 
 draw_movie :: proc(p:^Program,id:int)->core.Kind {
@@ -134,7 +134,10 @@ media_command :: proc(con:^c.Console,args:[]string)->core.Kind {
         }
         return .None
     }
-    flags:=option=="2" ? 3 : option=="1" ? 5 : 1
+    flags:=1
+    if option=="2" do flags|=2
+    // The demo holds its last frame. The retail ending runs through EOF.
+    if option=="1" || c.same(args[1],"demoend.roq") do flags|=4
     close_movie(p,p.fullscreen-1)
     sound.stop_all(&p.audio.mixer)
     id:=open_movie(p,args[1],{0,0,640,480},flags)

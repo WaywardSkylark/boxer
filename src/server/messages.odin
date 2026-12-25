@@ -81,21 +81,51 @@ snapshot :: proc(s: ^Server,cl: ^Client,m: ^p.Message,now,old: ^Snapshot) -> boo
     return p.write_bits(m,8,8)
 }
 
-transmit :: proc(s: ^Server,cl: ^Client,m: ^p.Message) {
-    buf: [p.MAX_PACKET]byte
+// Only rate-limited peers retain a payload between frames. A channel has
+// one outgoing sequence until its final (possibly empty) fragment.
+cancel_fragments :: proc(cl:^Client) {
+    if cl.fragments==nil do return
+    delete(cl.fragments)
+    cl.fragments=nil
+    cl.channel.sent=0
+    cl.channel.outgoing+=1
+}
+
+send_payload :: proc(s:^Server,cl:^Client,payload:[]byte) {
+    buf:[p.MAX_PACKET]byte
     for {
-        data,status := p.transmit(&cl.channel,m.data[:p.size(m)],buf[:])
-        if status == .Rejected do return
+        data,status:=p.transmit(&cl.channel,payload,buf[:])
+        if status==.Rejected { cancel_fragments(cl); return }
         cl.last_size=len(data)
         send(s,cl.address,data)
-        if status == .Complete do return
+        if status==.Complete {
+            if cl.fragments!=nil {
+                delete(cl.fragments)
+                cl.fragments=nil
+                cl.next_snapshot=max(cl.next_snapshot,s.now+rate_delay(s,cl))
+            }
+            return
+        }
+        if delay:=rate_delay(s,cl); delay>0 {
+            if cl.fragments==nil {
+                cl.fragments=make([]byte,len(payload))
+                copy(cl.fragments,payload)
+            }
+            cl.fragment_due=s.now+delay
+            return
+        }
     }
+}
+
+transmit :: proc(s:^Server,cl:^Client,m:^p.Message) {
+    send_payload(s,cl,m.data[:p.size(m)])
 }
 
 prime :: proc(s: ^Server,cl: ^Client) -> core.Kind {
     data: [p.MAX_MESSAGE]byte
     m := p.Message{data=data[:]}
     if !gamestate(s,cl,&m) do return drop(s,cl,"Gamestate overflow")
+    cancel_fragments(cl)
     cl.gamestate,cl.state,cl.pure = cl.channel.outgoing,.Primed,false
     cl.pending = {}
     transmit(s,cl,&m)
@@ -122,6 +152,12 @@ send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
     m := p.Message{data=buf[:]}
     if !snapshot(s,cl,&m,snap,old) do return drop(s,cl,"Snapshot overflow")
     transmit(s,cl,&m)
+    // The in-process host can receive updated command acknowledgements
+    // between simulation ticks. UDP clients still observe their snaps interval.
+    if cl.address.address==nil {
+        cl.next_snapshot,cl.delayed=s.now,false
+        return .None
+    }
     interval:=int(f32(cl.interval)*c_scale(s))
     delay:=rate_delay(s,cl)
     cl.delayed=delay>interval
@@ -149,6 +185,7 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string,expire := false) -> core.Kind
     if err != .None do return err
     if cl.bot { free_bot(s,cl.number); return .None }
     queue(cl,final)
+    cancel_fragments(cl)
     cl.state = .Zombie
     delete(cl.userinfo)
     cl.userinfo,cl.name = "",""
@@ -201,6 +238,11 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
                 continue
             }
         } else { cl.timeouts = 0 }
+        if cl.fragments!=nil {
+            if s.now>=cl.next_snapshot do cl.delayed=true
+            if s.now>=cl.fragment_due do send_payload(s,&cl,cl.fragments)
+            continue
+        }
         if cl.state != .Connected && s.now >= cl.next_snapshot do send_snapshot(s,&cl) or_return
     }
     return .None

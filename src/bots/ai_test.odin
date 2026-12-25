@@ -157,3 +157,88 @@ airborne_without_reach_keeps_guest_aim :: proc(t: ^testing.T) {
     out = move_goal(&lib,&ms,Goal{area=2},TFL_DEFAULT,&out)
     testing.expect(t,out==Move_Result{weapon=5,dir={15,15,-8},view={3,4,5}})
 }
+
+@(test)
+jump_directions :: proc(t:^testing.T) {
+    probe:Vec
+    lib:=Library{host=&probe}
+    defer shutdown(&lib)
+    lib.imports.trace=proc(host:rawptr,start,mins,maxs,end:Vec,entity,pass,mask:int)->Hit {
+        (cast(^Vec)host)^=end-start
+        return Hit{entity=1}
+    }
+    ms:Move_State
+    ms.presence=NORMAL
+    for kind in ([2]i32{18,4}) {
+        reach:=Reach{travel=kind,start={32,0,8},end={32,0,24}}
+        bi:Input
+        result:Move_Result
+        probe={}
+        travel(&lib,&ms,reach,&bi,&result,kind==4)
+        testing.expect(t,probe==Vec{3,0,0})
+        testing.expect(t,result.dir==Vec{1,0,0} && bi.dir==result.dir && bi.speed==400)
+    }
+}
+
+@(test)
+first_pad_exit :: proc(t:^testing.T) {
+    lib:Library
+    defer shutdown(&lib)
+    m:=test_map(5)
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    w:=&lib.nav
+    // Reverse flight crosses two pads. Skip the non-pad link and take
+    // the first pad exit in the first area encountered in reverse.
+    links:=[5]Reach{{},{travel=18,area=2},{travel=2,area=1},
+                   {travel=18,area=1,end={-10,0,0}},{travel=18,area=2}}
+    w.reaches=links[:]
+    w.settings[1].contents|=128
+    w.settings[2].contents|=128
+    w.settings[2].first_reach,w.settings[2].num_reach=2,3
+    ms:Move_State
+    init_move(&ms,{origin={10,0,0},velocity={100,0,0},think=0.1,presence=NORMAL})
+    result:=move_goal(&lib,&ms,Goal{area=1},TFL_DEFAULT)
+    testing.expect(t,result.travel==18 && ms.previous==2 && ms.reach==3)
+}
+
+@(test)
+airborne_movers :: proc(t:^testing.T) {
+    lib:Library
+    defer shutdown(&lib)
+    lib.imports.model_bounds=test_bounds
+    m:=test_map(5)
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    mover:=&lib.nav.entities[1]
+    mover.kind,mover.model=4,7
+    r:=Reach{travel=19,face=(1<<16)|7,edge=0xffc0,end={70,0,40}}
+    ms:Move_State
+    for x in ([3]f32{10,5,150}) {
+        ms.origin={x,0,8}
+        bi:Input
+        result:Move_Result
+        travel(&lib,&ms,r,&bi,&result,true)
+        if x==5 {
+            testing.expect(t,bi.speed==0 && result.dir==Vec{})
+        } else {
+            testing.expect(t,bi.speed==min(4*x,400) && bi.dir==Vec{-1,0,0} && result.dir==bi.dir)
+        }
+    }
+    // Signed endpoint -64. At 16 units the bot still aims at the center.
+    ms.origin={10,0,8}
+    mover.origin.x= -48
+    bi:Input
+    result:Move_Result
+    travel(&lib,&ms,r,&bi,&result,true)
+    testing.expect(t,bi.speed==232 && bi.dir.x== -1)
+    mover.origin.x= -54
+    travel(&lib,&ms,r,&bi,&result,true)
+    testing.expect(t,bi.speed==360 && bi.dir==Vec{10,0,0} && result.dir==bi.dir)
+    // The elevator chooses whichever endpoint is closer in height.
+    r.travel=11
+    for z in ([2]f32{0,40}) {
+        result={}
+        ms.origin.z=z
+        travel(&lib,&ms,r,&bi,&result,true)
+        testing.expect(t,bi.speed==300 && bi.dir.x==(z==0 ? -1 : 1) && result.dir==Vec{})
+    }
+}

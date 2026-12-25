@@ -2,6 +2,7 @@
 package shell
 
 import "core:fmt"
+import ip "core:net"
 import "core:strings"
 import c "../console"
 import "../core"
@@ -67,6 +68,13 @@ compare_entries :: proc(left,right:^Entry,key:i32) -> i32 {
     return i32(clamp(len(a)-len(b),-1,1))
 }
 
+// Use the local transport for the stock browser's network column.
+net_type :: proc(addr:net.Address)->int {
+    if _,ok:=addr.address.(ip.IP4_Address); ok do return 1
+    if _,ok:=addr.address.(ip.IP6_Address); ok do return 2
+    return 0
+}
+
 lan_call :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind) {
     b:=&h.browser
     op,x,y,z:=a[0],a[1],a[2],a[3]
@@ -83,7 +91,12 @@ lan_call :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
     case 48,49:
         p:Ping
         if x>=0 && x<len(b.pings) do p=b.pings[x]
-        if op==49 do return 0,put(m,y,z,c.c_text(string(p.info[:])))
+        if op==49 {
+            info:=c.c_text(string(p.info[:]))
+            if info=="" do return 0,put(m,y,z,"")
+            tmp:[1040]byte
+            return 0,put(m,y,z,fmt.bprintf(tmp[:],"\\nettype\\%d%s",net_type(p.address),info))
+        }
         dst:=ptr(m,a[4],i32) or_return
         dst^=p.elapsed
         return 0,put(m,y,z,p.used ? net.format(p.address,buf[:]) : "")
@@ -93,7 +106,7 @@ lan_call :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
         addr:=net.format(e.address,buf[:])
         if op==66 do return 0,put(m,z,a[4],addr)
         tmp:[4096]byte
-        info:=fmt.bprintf(tmp[:],"\\hostname\\%s\\addr\\%s\\ping\\%d%s",e.name,addr,e.ping,e.info)
+        info:=fmt.bprintf(tmp[:],"\\hostname\\%s\\addr\\%s\\ping\\%d\\nettype\\%d%s",e.name,addr,e.ping,net_type(e.address),e.info)
         return 0,put(m,z,a[4],info)
     case 68,70:
         if valid {
@@ -108,8 +121,9 @@ lan_call :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
         if b.cache!=nil do b.cache(b.host,b,op==72)
     case 73,74:
         addr:=string_at(m,op==73 ? z : y) or_return
-        endpoint,ok:=net.parse(addr)
-        if !valid || !ok do return -1,.None
+        if !valid do return -1,.None
+        endpoint,ok:=net.resolve(addr)
+        if !ok do return -1,.None
         list:=&b.lists[x]
         for row,i in list^ {
             if row.address!=endpoint do continue

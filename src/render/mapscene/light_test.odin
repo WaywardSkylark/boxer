@@ -48,3 +48,67 @@ dynamic_inputs :: proc(t:^testing.T) {
 	_,bits=project_vertex(&v,l)
 	testing.expect(t,bits==2)
 }
+
+@(test)
+overbright_lighting :: proc(t:^testing.T) {
+	// Half-strength modulation should give 160 on screen, not the
+	// window's clipped 128 or a second multiplication to 255.
+	testing.expect(t,lighting({80,40,20},1)==[4]byte{160,80,40,255})
+	testing.expect(t,lighting({160,80,40},1)==[4]byte{255,127,63,255})
+	v:=vertex(world.Vertex{color={80,40,20,42}},0,2)
+	testing.expect(t,v.color==[4]byte{80,40,20,42})
+	s:Scene
+	s.settings.overbright=1
+	e:api.Entity
+	l:=entity_inputs(&s,&e,nil,true).light
+	testing.expect(t,l.ambient.x==91 && l.directed.x==75)
+	s.grid={dim={1,1,1},samples=[][8]byte{{100,40,20,80,40,20,0,0}}}
+	md3.init_sines(&s.sines)
+	l=entity_inputs(&s,&e,[]Light{{origin={0,0,16},radius=16,color={1,0,0}}},false).light
+	testing.expect(t,l.ambient.x==127 && l.ambient.z==40 && l.directed.x==176)
+}
+
+@(test)
+overbright_stages :: proc(t:^testing.T) {
+	v:=Vertex{color={255,100,1,79}}
+	c:Camera
+	m:=sh.implicit("hud",-4,false)
+	p:=&m.stages[0]
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)==[4]byte{127,50,0,79})
+	p.rgb=.Exact
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)==v.color)
+	p.rgb=.Inverse_Vertex
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)==[4]byte{0,77,127,79})
+	p.rgb,p.alpha=.Identity_Lighting,.Identity
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)==[4]byte{127,127,127,255})
+	p.rgb=.Identity
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)[0]==255)
+	p.rgb,p.rgb_wave=.Wave,{fn=.Sin,base=1.5}
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)[0]==191)
+	p.rgb_wave.fn=.Noise
+	testing.expect(t,shade(&m,p,&v,&c,0,nil,1)[0]==255)
+}
+
+@(test)
+overbright_world :: proc(t:^testing.T) {
+	w:=world.World{fogs=[]world.Fog{{visible= -1}}}
+	copy(w.fogs[0].name[:],"mist")
+	s:=Scene{w=&w,tile_count=1}
+	defer destroy(&s)
+	s.settings.overbright=1
+	data:[dynamic]byte
+	append(&data,"mist { fogparms ( 1 0.5 0.25 ) 64\n}")
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	read_fogs(&s)
+	testing.expect(t,s.fogs[0].color==[4]byte{127,63,31,255})
+	sky:=sh.Shader{outer="outer"}
+	add_sky(&s,&sky)
+	testing.expect(t,s.vertices[0].color==[4]byte{127,127,127,255})
+	w.lightmaps=make([][128*128*3]byte,1)
+	defer delete(w.lightmaps)
+	w.lightmaps[0][0]=80
+	pixels:=atlas(&s)
+	defer delete(pixels)
+	testing.expect(t,pixels[0]==160 && pixels[3]==255)
+}

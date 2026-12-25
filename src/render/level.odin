@@ -2,6 +2,7 @@
 package render
 
 import "core:mem"
+import "core:strings"
 import vk "vendor:vulkan"
 import sdl "vendor:sdl3"
 import ms "mapscene"
@@ -87,6 +88,12 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 	for i in start..<len(level.sources) {
 		if r.window!=nil && (i-start)%32==31 do sdl.PumpEvents()
 		source:=level.sources[i]
+		if strings.equal_fold(source.name,"*identityLight") {
+			v:=byte(255>>level.settings.overbright)
+			id:=add_picture(r,Pixels{1,1,[]byte{v,v,v,255}},false) or_return
+			append(&l.pictures,id)
+			continue
+		}
 		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)
 		if !found {
@@ -103,7 +110,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			continue
 		}
 		// Sky and explicitly unscaled stages retain level zero.
-		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0)
+		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}

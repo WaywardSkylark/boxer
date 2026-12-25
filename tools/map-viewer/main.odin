@@ -18,7 +18,10 @@ import scene "../../src/render/mapscene"
 
 Options :: struct {
 	root, name, png, job: string,
-	setting, value:string,
+	setting:string,
+	profile:string,
+	controls:[32][2]string,
+	ncontrols:int,
 	view: scene.View,
 	fixed, benchmark, validation, inspect, frozen: bool,
 	ms:int,
@@ -40,9 +43,15 @@ options :: proc(args: []string) -> (o: Options, ok: bool) {
 			o.passes,_=strconv.parse_int(args[i+2])
 			if o.passes<1 || o.passes>8 {return}
 			i+=2
+		case "--profile":
+			i+=1
+			if i>=len(args) {return}
+			o.profile=args[i]
 		case "--setting":
-			if i+2>=len(args) {return}
-			o.setting,o.value=args[i+1],args[i+2]
+			if i+2>=len(args) || o.ncontrols==len(o.controls) {return}
+			o.setting=args[i+1]
+			o.controls[o.ncontrols]={o.setting,args[i+2]}
+			o.ncontrols+=1
 			i+=2
 		case "--job":
 			i+=1

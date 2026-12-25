@@ -6,9 +6,14 @@ import engine "../../core"
 import sh "../script"
 
 Settings :: struct {
+	overbright:uint, // effective display bits for this registration, 0..2
 	subdivisions, lod_scale:f32,
 	lod_bias:int,
 	fast_sky, no_lights, vertex_light, no_world:bool,
+}
+
+identity_light :: #force_inline proc(bits:uint) -> f32 {
+	return 1/f32(int(1)<<bits)
 }
 
 // The viewer can construct a Scene directly, without a client console.

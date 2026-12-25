@@ -94,6 +94,14 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
         if !cl.bot && cl.state != .Free && cl.address.address == from.address &&
            (cl.channel.qport == qport || cl.address.port == from.port) {
             if s.now-cl.connected < 1000*number(s,"sv_reconnectlimit") do return .None
+            // A pending client may have missed our first reply. Resend it
+            // without reopening the slot or invoking the game a second time.
+            if cl.state==.Connected && cl.channel.incoming==0 && from.address!=nil &&
+               cl.address==from && cl.channel.qport==qport && cl.channel.challenge==token {
+                cl.connected=s.now
+                send(s,from,net.connect_reply(buf[:],token))
+                return .None
+            }
             slot = i
             break
         }
@@ -107,6 +115,8 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
             }
         }
         if match == nil { notice(s,from,"No or bad challenge for your address.\n"); return .None }
+    }
+    if match!=nil && !net.local_address(from) {
         ping := s.now-match.issued
         if ping < number(s,"sv_minPing") || (number(s,"sv_maxPing")>0 && ping > number(s,"sv_maxPing")) {
             notice(s,from,"Server ping limit.\n")
@@ -118,12 +128,21 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
         for &cl,i in s.clients {
             if i >= start && cl.state == .Free { slot = i; break }
         }
+        // A startup script can fill every slot before the host joins.
+        if slot<0 && from.address==nil && start<len(s.clients) {
+            slot=len(s.clients)-1
+            for &other in s.clients[start:] {
+                if !other.bot || other.state<.Connected { slot= -1; break }
+            }
+        }
     }
     if slot < 0 { notice(s,from,"Server is full\n"); return .None }
     cl := &s.clients[slot]
     candidate := Client{address=from,number=slot,connected=s.now,last_packet=s.now,gamestate= -1,delta= -1}
     if !userinfo(s,&candidate,info) { notice(s,from,"Invalid userinfo.\n"); return .None }
-    if cl.state >= .Connected {
+    if cl.bot {
+        if kind:=drop(s,cl,"only bots on server"); kind!=.None { delete(candidate.userinfo); return kind }
+    } else if cl.state >= .Connected {
         _,kind := invoke(s,.Disconnect,slot)
         if kind != .None { delete(candidate.userinfo); return kind }
     }

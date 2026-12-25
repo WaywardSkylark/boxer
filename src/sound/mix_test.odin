@@ -69,9 +69,68 @@ intro_and_loop :: proc(t:^testing.T) {
     testing.expect(t,refill(&m,&track,0))
     out:[12]Frame
     mix(&m,0,out[:])
-    testing.expect(t,out[0].x== -16384 && out[4].x==16256 && out[8]==out[4])
+    testing.expect(t,out[0].x== -12288 && out[4].x==12192 && out[8]==out[4])
     m.music=0
-    testing.expect(t,refill(&m,&track,12) && m.streams[0].end==RING)
+    testing.expect(t,refill(&m,&track,12) && m.streams[0].end==RING+12)
     stop_track(&m,&track)
     testing.expect(t,m.streams[0].end==0 && !track.playing)
+}
+
+@(test)
+raw_levels :: proc(t:^testing.T) {
+    m:Mixer
+    init(&m)
+    defer stop_all(&m)
+    // A sample of 256 makes the mixed result equal to the integer gain.
+    data:=[2]byte{0,1}
+    out:[1]Frame
+    for effects,i in ([3]f32{0.8,0,1}) {
+        m.master=effects
+        testing.expect(t,raw(&m,1,i,m.rate,2,1,data[:],1))
+        mix(&m,i,out[:])
+        testing.expect(t,out[0]==Frame{256,256})
+    }
+    stop_all(&m)
+    track:Track
+    pcm:[RING]i16
+    for &x in pcm do x=256
+    start_track(&track,Source{rate=m.rate,width=2,channels=1,bytes=(cast([^]byte)&pcm)[:size_of(pcm)]})
+    for i in 0..<8 {
+        m.master=i==0 ? 0.8 : 0
+        testing.expect(t,refill(&m,&track,i*RING))
+        mix(&m,i*RING,out[:])
+        if i==0 do testing.expect(t,out[0].x==64)
+        if i==7 do testing.expect(t,out[0].x==42)
+    }
+    m.music=1
+    testing.expect(t,refill(&m,&track,8*RING))
+    mix(&m,8*RING,out[:])
+    testing.expect(t,out[0].x==138)
+}
+
+@(test)
+listener_change :: proc(t:^testing.T) {
+    m:Mixer
+    init(&m)
+    defer stop_all(&m)
+    data:=fixture()
+    fx,ok:=load(data[:],m.rate)
+    defer release(&fx)
+    testing.expect(t,ok && position(&m,0,{100,0,0}))
+    testing.expect(t,start(&m,&fx,0,1,0))
+    testing.expect(t,start(&m,&fx,1,1,0))
+    for listener in ([3]int{0,1,0}) {
+        testing.expect(t,listen(&m,listener,{},{0,1,0}))
+        count:=0
+        for ch in m.channels {
+            if ch.effect==nil do continue
+            count+=1
+            if ch.entity==listener {
+                testing.expect(t,ch.gain==Pair{127,127})
+            } else {
+                testing.expect(t,ch.gain.x<127 && ch.gain.y<127)
+            }
+        }
+        testing.expect(t,count==2)
+    }
 }

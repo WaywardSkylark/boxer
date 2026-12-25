@@ -55,6 +55,7 @@ server_command :: proc(h:^Modules,n:i32) -> (result:i32,err:core.Kind) {
     if n<0 || n>cl.server_seq do return 0,fault(h,"Invalid server command number")
     h.last_command=n
     tokenize(h,client.text(&cl.incoming[n&63]))
+    if cl.defer_config && !client.apply_config(cl,h.args) do return 0,fault(h,"Invalid configstring update")
     switch arg(h,0) {
     case "disconnect": return 0,fault(h,"Server disconnected")
     case "bcs0","bcs1","clientLevelShot": return 0,.None
@@ -62,7 +63,7 @@ server_command :: proc(h:^Modules,n:i32) -> (result:i32,err:core.Kind) {
         index:=c.integer(arg(h,1))
         if index<0 || index>=len(cl.config) do return 0,fault(h,"Bad configstring index")
         if arg(h,0)=="bcs2" {
-            // The connection has reassembled the fragments in its config bank.
+            // The final fragment now completes this command’s value.
             buf:[16384]byte
             tokenize(h,fmt.bprintf(buf[:],"cs %d \"%s\"",index,cl.config[index]))
         }

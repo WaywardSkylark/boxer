@@ -11,6 +11,10 @@ SDL_AUDIODRIVER=dummy odin test src/sound -thread-count:2 -define:ODIN_TEST_THRE
 The mixer fixture uses deterministic sample bytes. It compares two resampling
 ratios, stereo output across paint blocks, four raw formats, local and spatial
 effects, merged and moving loops and the order of replacement in a full pool.
+For music and movie samples the C driver uses unity effects volume to
+match the original independent raw gain. Spatial streams keep ioquake3's
+effects gain. The sound tests check music smoothing and the movie slider
+independently of that comparison.
 The C allocator zeroes its chunks. The port treats unused Doppler padding as
 zero rather than reading uninitialized memory.
 

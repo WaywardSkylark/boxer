@@ -313,3 +313,150 @@ tick_deadline :: proc(t:^testing.T) {
     c.execute(&s.console)
     testing.expect(t,wait_msec(s,0)==25)
 }
+
+@(test)
+lost_connect_reply :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    cap:Capture
+    s.host,s.send=&cap,capture
+    s.event=proc(s:^Server,k:Event,n:int)->(i32,core.Kind) {
+        if k==.Connect do s.serial+=1
+        return 0,.None
+    }
+    addr,_:=net.parse("127.0.0.1:29000")
+    token:=issue(s,addr)
+    buf,reply:[128]byte
+    info:=fmt.bprintf(buf[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",token)
+    testing.expect(t,connect(s,addr,info)==.None)
+    joins:=s.serial
+    s.now+=3100
+    testing.expect(t,connect(s,addr,info)==.None && cap.count==2 && s.serial==joins)
+    testing.expect(t,string(cap.data[:cap.n])==string(net.connect_reply(reply[:],token)))
+    testing.expect(t,connect(s,addr,info)==.None && cap.count==2)
+    s.now+=3100
+    s.clients[0].state=.Primed
+    testing.expect(t,connect(s,addr,info)==.None && s.clients[0].state==.Primed)
+    testing.expect(t,string(cap.data[:cap.n])!=string(net.connect_reply(reply[:],token)))
+}
+
+@(test)
+local_commands :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    s.event=proc(s:^Server,k:Event,n:int)->(i32,core.Kind) {
+        if k==.Command do s.serial+=1
+        return 0,.None
+    }
+    // Only the in-process player is exempt, including on a listen server.
+    for host,i in ([]string{"localhost","127.0.0.1:29999"}) {
+        addr,_:=net.parse(host)
+        cl:=&s.clients[0]
+        cl^=Client{state=.Active,address=addr}
+        s.serial=0
+        testing.expect(t,client_command(s,cl,"say hello")==.None)
+        s.now+=200
+        testing.expect(t,client_command(s,cl,"team red")==.None)
+        testing.expect(t,s.serial==2-i32(i))
+        s.now+=1000
+        testing.expect(t,client_command(s,cl,"team blue")==.None && s.serial==3-i32(i))
+    }
+}
+
+@(test)
+fragment_pacing :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    cap:Capture
+    s.host,s.send=&cap,capture
+    cl:=&s.clients[0]
+    cl.address,_=net.parse("203.0.113.1")
+    cl.state,cl.channel.outgoing,cl.rate=.Primed,1,3000
+    data:[2*p.FRAGMENT]byte
+    data[p.FRAGMENT]=42
+    m:=p.Message{data=data[:],bit=len(data)*8,oob=true}
+    transmit(s,cl,&m)
+    testing.expect(t,cap.count==1 && cap.n==1312 && cl.fragment_due==446)
+    data[p.FRAGMENT]=0
+    testing.expect(t,advance(s,400)==.None && cap.count==1)
+    testing.expect(t,advance(s,50)==.None && cap.count==2 && cap.data[12]==42)
+    testing.expect(t,advance(s,450)==.None && cap.count==3 && cap.n==12)
+    testing.expect(t,cl.channel.outgoing==2 && cl.fragments==nil && cl.next_snapshot==913)
+    transmit(s,cl,&m)
+    cancel_fragments(cl)
+    testing.expect(t,cl.channel.outgoing==3 && cl.channel.sent==0 && cl.fragments==nil)
+    cl.address={}
+    transmit(s,cl,&m)
+    testing.expect(t,cap.count==7 && cl.channel.outgoing==4 && cl.fragments==nil)
+}
+
+@(test)
+lan_ping_limits :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    c.set(&s.console,"sv_minPing","80",.Engine)
+    c.set(&s.console,"sv_maxPing","100",.Engine)
+    for host,i in ([]string{"203.0.113.1","203.0.113.2","127.0.0.1","192.168.1.2"}) {
+        addr,_:=net.parse(host)
+        buf:[128]byte
+        info:=fmt.bprintf(buf[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",issue(s,addr))
+        if i%2==1 do s.now+=110
+        testing.expect(t,connect(s,addr,info)==.None)
+        if i<2 { testing.expect(t,s.clients[0].state==.Free) }
+        else { testing.expect(t,s.clients[i-2].state==.Connected) }
+    }
+}
+
+@(test)
+only_host_can_reclaim_bot_arena :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    a,b:=&s.clients[0],&s.clients[1]
+    addr,_:=net.parse("127.0.0.1")
+    a.state,a.address=.Active,addr
+    b.state,b.bot,b.number=.Active,true,1
+    host:="\\protocol\\71\\qport\\8\\name\\host"
+    testing.expect(t,connect(s,{},host)==.None && b.bot && a.state==.Active)
+    a.bot=true
+    buf:[128]byte
+    info:=fmt.bprintf(buf[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",issue(s,addr))
+    testing.expect(t,connect(s,addr,info)==.None && a.bot && b.bot)
+    testing.expect(t,connect(s,{},host)==.None && a.bot && !b.bot && b.state==.Connected)
+}
+
+@(test)
+local_snapshot_cadence :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    for &cl in s.clients {
+        cl.state=.Active
+        cl.history=make([]Snapshot,32)
+        cl.interval,cl.rate=50,25000
+        cl.channel.outgoing=1
+    }
+    s.clients[1].address,_=net.parse("192.168.1.8")
+    for i in 1..=10 {
+        testing.expect(t,advance(s,10)==.None)
+        testing.expect(t,s.clients[0].channel.outgoing==i32(i+1) && !s.clients[0].delayed)
+        testing.expect(t,s.clients[1].channel.outgoing==i32(2+i/5))
+        testing.expect(t,s.level.time==i32(i/5*50))
+    }
+}

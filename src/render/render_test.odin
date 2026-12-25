@@ -11,6 +11,7 @@ import "core:testing"
 import vk "vendor:vulkan"
 import engine "../core"
 import fs "../files"
+import ms "mapscene"
 
 @(test)
 picture_order :: proc(t: ^testing.T) {
@@ -202,5 +203,44 @@ window_pixels :: proc(t:^testing.T) {
 		p,ok:=decode(data[:],jpg ? "jpg" : "tga")
 		defer delete(p.rgba)
 		testing.expect(t,ok && p.width==16 && p.height==16 && p.rgba[0]>240 && p.rgba[255*4+2]>240)
+	}
+}
+
+@(test)
+display_correction :: proc(t:^testing.T) {
+	r:=Renderer{gamma=1}
+	s:ms.Scene
+	r.level.scene=&s
+	testing.expect(t,!needs_gamma(&r))
+	s.settings.overbright=1
+	testing.expect(t,needs_gamma(&r))
+	set_gamma(&r,1.6)
+	testing.expect(t,!r.dirty && needs_gamma(&r))
+	set_gamma(&r,1)
+	testing.expect(t,!r.dirty && needs_gamma(&r))
+	s.settings.overbright=0
+	set_gamma(&r,1.6)
+	testing.expect(t,r.dirty && needs_gamma(&r))
+}
+
+@(test)
+wrapped_mips :: proc(t:^testing.T) {
+	data:[4*4*4]byte
+	data[0]=255
+	data[4*15+3]=255
+	simple:=data
+	_=picture_base({4,4,simple[:]},true,1)
+	testing.expect(t,simple[0]==63)
+	base:=picture_base({4,4,data[:]},true,1,true)
+	testing.expect(t,base.width==2 && base.height==2)
+	for expected,i in ([4]byte{28,14,14,7}) {
+		testing.expect(t,data[4*i]==expected && data[4*(3-i)+3]==expected)
+	}
+	w,h:=reduce(base.rgba,2,2,true,true)
+	testing.expect(t,w==1 && h==1 && data[0]==15 && data[3]==15)
+	for size in ([2][2]int{{1,4},{4,1}}) {
+		tail:=[16]byte{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}
+		p:=picture_base({size.x,size.y,tail[:]},true,1,true)
+		testing.expect(t,len(p.rgba)==8 && p.rgba[0]==0 && p.rgba[7]==7)
 	}
 }

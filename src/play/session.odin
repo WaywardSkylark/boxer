@@ -174,6 +174,11 @@ demo_message :: proc(p:^Program)->core.Kind {
     case .End:
         report_demo(p)
         leave(p) or_return
+        if next:=get(p,"nextdemo"); next!="" {
+            c.add(&p.shell.console,next)
+            c.add(&p.shell.console,"\n")
+            c.set(&p.shell.console,"nextdemo","",.Engine) or_return
+        }
         return menu(p)
     case .Message:
         if gen!=x.generation do return load_game(p)

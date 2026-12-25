@@ -124,6 +124,15 @@ server_command :: proc(cl:^Client,m:^p.Message)->bool {
         set(&cl.reason,len(args)>1 ? args[1] : "Disconnected")
         return true
     }
+    if cl.defer_config do return true
+    return apply_config(cl,args)
+}
+
+// Standalone clients apply changes at receive time. With a game module,
+// defer even the partial strings until CG_GETSERVERCOMMAND consumes them.
+apply_config :: proc(cl:^Client,args:[]string)->bool {
+    if len(args)==0 do return true
+    op:=args[0]
     if op!="cs" && op!="bcs0" && op!="bcs1" && op!="bcs2" do return true
     if len(args)<2 do return false
     i:=int(c.integer(args[1]))
