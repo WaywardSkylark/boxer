@@ -173,3 +173,13 @@ round_picture :: proc(p:^Pixels) {
 	p.width,p.height=w,h
 	p.rgba=p.rgba[:4*w*h]
 }
+
+picture_base :: proc(p:Pixels,round,picmip:bool) -> (base:Pixels) {
+	base=p
+	if round do round_picture(&base)
+	if picmip {
+		base.width,base.height=reduce(base.rgba,base.width,base.height,true)
+		base.rgba=base.rgba[:4*base.width*base.height]
+	}
+	return
+}

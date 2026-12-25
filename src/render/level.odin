@@ -92,12 +92,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			continue
 		}
 		// Default r_picmip 1. Sky and explicitly unscaled stages retain level zero.
-		base := p
-		if !source.video do round_picture(&base)
-		if source.flags&sh.PICMIP!=0 {
-			base.width,base.height = reduce(base.rgba,p.width,p.height,true)
-			base.rgba = base.rgba[:4*base.width*base.height]
-		}
+		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}
