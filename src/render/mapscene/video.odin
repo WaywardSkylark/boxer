@@ -30,7 +30,7 @@ video_frame :: proc(g:^Game,slot:int,name:string,width,height:int,rgba:[]byte) -
 	}
 	v:=&g.video[slot]
 	if v.handle==0 {
-		if len(g.materials)>=16384 {return 0,bad(g,"Shader limit")}
+		if len(g.materials)>=16384 {return 0,.None}
 		m:=new(Material)
 		m.name=fmt.aprintf("*scratch%d",slot)
 		m.lm= -4

@@ -148,7 +148,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 		if m.lm==lm && strings.equal_fold(m.name,path) {return api.Handle(i+1),.None}
 	}
 	if missed(g,.Shader,path) {return 0,.None}
-	if len(g.materials)>=16384 {return 0,bad(g,"Shader limit")}
+	if len(g.materials)>=16384 {return 0,.None}
 	m:=new(Material)
 	m.name=strings.clone(path)
 	m.lm=lm
@@ -181,7 +181,7 @@ register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Ki
 	for m,i in g.models do if strings.equal_fold(m.name,name) {return api.Handle(i+1),.None}
 	if name=="" || len(name)>=64 {return 0,.None}
 	if missed(g,.Model,name) {return 0,.None}
-	if len(g.models)>=1024 {return 0,bad(g,"Model limit")}
+	if len(g.models)>=1024 {return 0,.None}
 	m:=new(Mesh)
 	defer if id==0 {md3.release(&m.levels);free(m)}
 	if name[0]=='*' {
@@ -209,7 +209,7 @@ register_skin :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Kin
 	for c,i in g.skins do if strings.equal_fold(c.name,name) {return api.Handle(i+1),.None}
 	if name=="" || len(name)>=64 {return 0,.None}
 	if missed(g,.Skin,name) {return 0,.None}
-	if len(g.skins)>=1024 {return 0,bad(g,"Skin limit")}
+	if len(g.skins)>=1024 {return 0,.None}
 	c:=new(Costume)
 	defer if id==0 {md3.free_skin(&c.skin);free(c)}
 	if len(name)>=5 && strings.equal_fold(name[len(name)-5:],".skin") {

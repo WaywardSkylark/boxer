@@ -417,3 +417,25 @@ remap_beyond_buffers :: proc(t:^testing.T) {
 	emit(&s,&c,wall,0)
 	testing.expect(t,len(s.output)==0 && cap(s.output)==5 && len(s.indices)==0 && len(s.batches)==0 && s.dropped==1)
 }
+
+@(test)
+registration_limits :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:=fs.System{errors=&err}
+	g:=Game{files=&files}
+	defer delete(g.models)
+	defer delete(g.skins)
+	defer delete(g.materials)
+	model:Mesh
+	skin:Costume
+	shader:Material
+	for _ in 0..<1024 {append(&g.models,&model);append(&g.skins,&skin)}
+	for _ in 0..<16384 do append(&g.materials,&shader)
+	for call in ([3]proc(rawptr,string)->(api.Handle,engine.Kind){register_model,register_skin,register_shader}) {
+		h,kind:=call(&g,"extra")
+		testing.expect(t,h==0 && kind==.None)
+	}
+	h,kind:=video_frame(&g,0,"movie",1,1,[]byte{0,0,0,255})
+	testing.expect(t,h==0 && kind==.None && err.pending==.None)
+	testing.expect(t,len(g.models)==1024 && len(g.skins)==1024 && len(g.materials)==16384)
+}
