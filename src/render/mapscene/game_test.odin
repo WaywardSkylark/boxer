@@ -4,6 +4,7 @@ package mapscene
 import "core:testing"
 import engine "../../core"
 import fs "../../files"
+import world "../../world"
 import "../api"
 import "../md3"
 import sh "../script"
@@ -307,4 +308,29 @@ crossing_translucent_sprites :: proc(t:^testing.T) {
 	testing.expect(t,a.shader_order<b.shader_order && b.shader_order==c.shader_order)
 	testing.expect(t,b.first==c.first && b.first!=a.first)
 	testing.expect(t,s.modes[b.mode].state&255==0x65 && s.modes[c.mode].state&255==0x22)
+}
+
+@(test)
+missing_outer_sky_keeps_clouds :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	s:Scene
+	defer destroy(&s)
+	data:[dynamic]byte
+	append(&data,"sky { skyparms full 128 -\n { map low\n depthWrite }\n { map high\n blendfunc add }\n}")
+	append(&s.library.files,data)
+	sh.index_files(&s.library)
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-1}}}
+	w.leaves=[]world.Leaf{{}}
+	w.models=[]world.Model{{}}
+	w.shaders=[]world.Shader{{flags=SKY}}
+	copy(w.shaders[0].name[:],"sky")
+	testing.expect(t,build(&s,&w,&files,true)==.None)
+	testing.expect(t,!s.has_sky && len(s.sources)==2 && len(s.vertices)==0)
+	c:=camera({},1)
+	draw_clouds(&s,&c)
+	testing.expect(t,len(s.batches)==2 && s.batches[0].sky && s.batches[1].sky)
 }

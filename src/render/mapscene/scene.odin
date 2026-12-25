@@ -166,6 +166,11 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 		set_sun(s,&mat)
 		sky_flags[id]=mat.sky
 		if mat.sky && !have_sky {
+			// RB_StageIteratorSky checks the first outer image. A missing
+			// box still leaves the independent cloud stages active.
+			if mat.outer!="" && files!=nil && !picture_exists(files,fmt.tprintf("%s_rt.tga",mat.outer)) {
+				mat.outer=""
+			}
 			add_sky(s,&mat)
 			have_sky=true
 		}
