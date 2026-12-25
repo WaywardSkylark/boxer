@@ -258,7 +258,8 @@ visible_flare_sources :: proc(t:^testing.T) {
 	w:world.World
 	w.nodes=[]world.Node{{children={-1,-1}}}
 	w.planes=[]world.Plane{{}}
-	w.leaves=[]world.Leaf{{cluster= -1,bounds={{5,-1,-1},{9,1,1}},surfaces=2}}
+	w.clusters,w.stride,w.visibility=1,1,[]byte{1}
+	w.leaves=[]world.Leaf{{cluster=0,bounds={{5,-1,-1},{9,1,1}},surfaces=2}}
 	w.leaf_surfaces=[]i32{1,1}
 	w.surfaces=[]world.Surface{{kind=4},{kind=4}}
 	s:=Scene{w=&w,cluster= -2,faces=[]Face{{picture=FLARE_FACE},{picture=FLARE_FACE}},
@@ -328,4 +329,34 @@ sky_visibility_per_view :: proc(t:^testing.T) {
 	c=camera(View{eye=inside,yaw=180},1)
 	collect(&s,&c)
 	testing.expect(t,!s.sky_visible && len(s.batches)==0)
+}
+
+@(test)
+outside_pvs_origin :: proc(t:^testing.T) {
+	// A portal or mirror can have a different PVS origin from the player
+	// whose snapshot supplied the area mask. R_MarkLeaves bypasses both
+	// area and cluster tests outside the map, then resumes them inside.
+	w:world.World
+	w.nodes=[]world.Node{{children={-1,-2}}}
+	w.planes=[]world.Plane{{normal={1,0,0}}}
+	w.leaves=[]world.Leaf{{cluster=0,area=1,bounds={{5,-1,-1},{9,1,1}},surfaces=1},{cluster= -1,area= -1}}
+	w.clusters,w.stride=1,1
+	w.visibility=[]byte{1}
+	w.leaf_surfaces=[]i32{0}
+	w.surfaces=[]world.Surface{{kind=3}}
+	s:=Scene{w=&w,cluster= -2,faces=[]Face{{}},heads=[]int{0},leaf_order=make([dynamic]int,2)}
+	defer delete(s.visible)
+	defer delete(s.leaf_order)
+	s.leaf_order[1]=1
+	s.area_mask[0]=2
+	c:=camera(View{eye={1,0,0}},1)
+	mark(&s,&c)
+	testing.expect(t,s.heads[0]== -1)
+	outside:=Vec{-1,0,0}
+	s.pvs_origin=&outside
+	mark(&s,&c)
+	testing.expect(t,s.cluster== -1 && s.heads[0]==0)
+	s.pvs_origin=nil
+	mark(&s,&c)
+	testing.expect(t,s.heads[0]== -1)
 }

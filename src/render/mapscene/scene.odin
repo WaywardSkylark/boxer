@@ -295,7 +295,8 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		l := &w.leaves[i]
 		// Only the server knows which doors are open. This copy of the
 		// map never hears of it, so its own area links say nothing.
-		if l.area>=0 && l.area<256 && s.area_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
+		// R_MarkLeaves bypasses both filters for an outside PVS origin.
+		if s.cluster>=0 && l.area>=0 && l.area<256 && s.area_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
 		bounds: world.Bounds
 		for b,k in l.bounds do bounds[k] = Vec{f32(b.x),f32(b.y),f32(b.z)}
 		if !in_view(c,bounds) { continue }
