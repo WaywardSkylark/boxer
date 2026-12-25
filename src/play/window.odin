@@ -183,7 +183,8 @@ window_events :: proc(p:^Program)->core.Kind {
     }
     if rescan do scan_pads(p) or_return
     poll_pad(p)
-    if d.resize_at!=0 && p.wall>=d.resize_at {
+    // A pending resize must not tear down a running startup cinematic.
+    if d.resize_at!=0 && p.wall>=d.resize_at && p.fullscreen==0 {
         d.resize_at=0
         c.add(&p.shell.console,"vid_restart\n")
     }

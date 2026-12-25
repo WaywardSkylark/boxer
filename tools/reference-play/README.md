@@ -80,3 +80,22 @@ build/iodinquake3 +set dedicated 1 +set fs_basepath "$GAME" +set net_ip 127.0.0.
 ```
 
 Choose Multiplayer, select Favorites, refresh, select the local server and join.
+
+## Startup playback
+
+Run `sh tools/reference-play/startup.sh "$GAME"` with the same test binary. It uses a single temporary home. The explicit intro must reach the renderer on the first frame and leave the first-run flag untouched. A launch with only settings plays the logo, chains the intro via nextmap and archives com_introplayed. The next launch plays just the logo. A non-video startup command suppresses both. The check decodes the logo to completion and skips the longer intro after verifying its first draw.
+
+## Remaining startup and frame differences
+
+Suggested order for the client program, based on the reference Com_Init, CL_Init and CL_Frame. Optional features depend on the C build.
+
+| Order | C entry point | Work remaining |
+| --- | --- | --- |
+| 1 | Com_Init | Honour safe mode, execute config files separately, implement writeconfig and game_restart, and reset the UI startup flags. |
+| 2 | CL_Init | Complete userinfo and client settings, generate the local qkey and update cl_guid, and expose protocol compatibility settings. |
+| 3 | CL_Frame | Check userinfo and timeout before sending, handle the missing-media dialog and disconnected sound reset, and animate the console after cinematics. |
+| 4 | CL_Init, CL_Frame | Complete download settings and optional HTTP setup, service transfers, and continue drawing and mixing while disconnected for downloads. |
+| 5 | CL_Init, CL_Frame | Add automatic demo recording, demo name completion, timedemo logging and AVI commands with fixed-rate capture. |
+| 6 | CL_Init | Add clientinfo, configstrings, model, showip, pak listings, sayto, rcon and applicable command completion. |
+| 7 | Com_Init, CL_Frame | Add event journaling, PID and abnormal-exit handling, logging, diagnostics, timing graphs and optional command pipe input. |
+| 8 | CL_Init, CL_Frame | Add optional voice capture and Mumble integration. |

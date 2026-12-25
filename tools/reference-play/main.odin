@@ -49,6 +49,7 @@ run :: proc(p:^play.Program)->core.Kind {
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480},
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
+    if len(os.args)>5 && os.args[4]=="startup" do return startup(p,media)
     if len(os.args)>5 && os.args[4]=="remote" {
         p.trace=nil
         return remote(p,media,os.args[1],os.args[2],os.args[5])

@@ -105,6 +105,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
         {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT},{"fs_homepath",home,c.INIT},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
+        {"com_introplayed","0",c.ARCHIVE},
         {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",0},
@@ -161,10 +162,21 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
     c.add(con,"execq default.cfg\nexecq q3config.cfg\nexecq autoexec.cfg\n")
     c.execute(con) or_return
+    queued:=con.used
     settings(con,args,true) or_return
     restart_input(con,nil) or_return
     con.modified &~= c.ARCHIVE
-    return menu(p)
+    // Com_AddStartupCommands excludes +set assignments. An explicit
+    // action takes precedence and leaves the first-run flag untouched.
+    if con.used==queued {
+        c.add(con,"cinematic idlogo.RoQ\n")
+        if number(p,"com_introplayed")==0 {
+            c.set(con,"com_introplayed","1",.Engine) or_return
+            c.set(con,"nextmap","cinematic intro.RoQ",.Engine) or_return
+        }
+    }
+    // Let the first frame run startup commands before activating the menu.
+    return menu(p,false)
 }
 
 unload :: proc(p:^Program) {
@@ -181,12 +193,12 @@ unload :: proc(p:^Program) {
     p.ready=false
 }
 
-menu :: proc(p:^Program)->core.Kind {
+menu :: proc(p:^Program,activate:=true)->core.Kind {
     p.shell.disconnected=true
     begin_level(p) or_return
     sh.start_ui(&p.modules,false) or_return
     core.mark(&p.engine.hunk)
-    sh.invoke(&p.modules.ui.image,7,1) or_return
+    if activate do sh.invoke(&p.modules.ui.image,7,1) or_return
     return end_level(p)
 }
 

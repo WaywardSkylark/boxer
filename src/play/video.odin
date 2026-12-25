@@ -130,7 +130,15 @@ media_command :: proc(con:^c.Console,args:[]string)->core.Kind {
     }
     flags:=option=="2" ? 3 : option=="1" ? 5 : 1
     close_movie(p,p.fullscreen-1)
-    if open_movie(p,args[1],{0,0,640,480},flags)<0 do c.say(con,"Could not play %s\n",args[1])
+    sound.stop_all(&p.audio.mixer)
+    id:=open_movie(p,args[1],{0,0,640,480},flags)
+    if id<0 {
+        c.say(con,"Could not play %s\n",args[1])
+        return .None
+    }
+    if p.modules.ui.started do sh.invoke(&p.modules.ui.image,7,0) or_return
+    // CL_PlayCinematic_f primes the first image before SCR_UpdateScreen.
+    if advance_movie(p,id)==2 do return end_movie(p)
     return .None
 }
 
