@@ -23,6 +23,9 @@ Target :: struct {
 	arena: Arena,
 	readback: Buffer,
 	mode: vk.PresentModeKHR,
+	pending: enum {Idle, Ready, Skip},
+	index: u32,
+	suboptimal: bool,
 }
 
 destroy_target :: proc(r: ^Renderer) {
@@ -49,6 +52,27 @@ surface_error :: proc(r: ^Renderer, result: vk.Result, operation: string) -> eng
 		return .None
 	}
 	return check(r, result, operation)
+}
+
+unthrottled_mode :: proc(modes: []vk.PresentModeKHR) -> vk.PresentModeKHR {
+	best: vk.PresentModeKHR = .FIFO
+	for mode in modes {
+		if mode == .IMMEDIATE { return mode }
+		if mode == .MAILBOX { best = mode }
+	}
+	return best
+}
+
+// Keep FIFO short. An extra image lets mailbox replace a pending frame.
+image_count :: proc(mode: vk.PresentModeKHR, caps: vk.SurfaceCapabilitiesKHR) -> u32 {
+	count := max(u32(2), caps.minImageCount)
+	if mode == .MAILBOX do count += 1
+	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
+	return count
+}
+
+frame_slots :: proc(mode: vk.PresentModeKHR) -> int {
+	return mode == .FIFO ? 1 : FRAME_COUNT
 }
 
 swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
@@ -85,20 +109,16 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	t.mode = .FIFO
 	if !r.vsync {
 		if res := vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, nil); res != .SUCCESS {
-		return surface_error(r, res, "PresentModes")
-	}
+			return surface_error(r, res, "PresentModes")
+		}
 		modes := make([]vk.PresentModeKHR, n)
 		defer delete(modes)
 		if res := vk.GetPhysicalDeviceSurfacePresentModesKHR(r.physical, r.surface, &n, raw_data(modes)); res != .SUCCESS {
-		return surface_error(r, res, "PresentModes")
-	}
-		for mode in modes[:n] {
-			if mode == .MAILBOX { t.mode = mode }
-			if mode == .IMMEDIATE { t.mode = mode; break }
+			return surface_error(r, res, "PresentModes")
 		}
+		t.mode = unthrottled_mode(modes[:n])
 	}
-	count := caps.minImageCount+1
-	if caps.maxImageCount != 0 do count = min(count, caps.maxImageCount)
+	count := image_count(t.mode, caps)
 	info := vk.SwapchainCreateInfoKHR{sType = .SWAPCHAIN_CREATE_INFO_KHR, surface = r.surface, minImageCount = count,
 		imageFormat = t.format, imageColorSpace = chosen.colorSpace, imageExtent = t.size, imageArrayLayers = 1,
 		imageUsage = {.COLOR_ATTACHMENT}, preTransform = caps.currentTransform, presentMode = t.mode, clipped = true}
@@ -154,6 +174,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 			attachmentCount = 2, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
 		check(r, vk.CreateFramebuffer(r.device, &info, nil, &a.framebuffer), "CreateFramebuffer") or_return
 	}
+	r.next = 0
 	r.dirty = false
 	return .None
 }

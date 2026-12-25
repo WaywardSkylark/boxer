@@ -53,37 +53,82 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	}
 }
 
-// A skipped frame returns false without consuming a fence or counting a
-// presentation. The caller continues pumping events while minimized.
+// Call after rate limiting, before sampling the game clock and input.
+// A menu or level transition may skip drawing or replace the device.
+// Only one acquisition may be outstanding on a given swapchain.
+wait_frame :: proc(r: ^Renderer) -> engine.Kind {
+	if r.window == nil || r.device == nil || r.target.pending != .Idle { return .None }
+	if .MINIMIZED in sdl.GetWindowFlags(r.window) {
+		r.target.pending = .Skip
+		return .None
+	}
+	size := r.target.size
+	if r.dirty {
+		w, h: i32
+		if !sdl.GetWindowSizeInPixels(r.window, &w, &h) { return fail(r, string(sdl.GetError())) }
+		if w <= 0 || h <= 0 {
+			r.target.pending = .Skip
+			return .None
+		}
+		size = {u32(w), u32(h)}
+	}
+	return prepare_window(r, size)
+}
+
+prepare_window :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
+	t := &r.target
+	if r.dirty {
+		resize(r, size) or_return
+		if r.dirty { t.pending = .Skip; return .None }
+	}
+	wait(r, &r.frames[r.next]) or_return
+	// Acquire can return an index before the display releases the image.
+	// Wait for that release on the host so the input sample follows it.
+	check(r, vk.ResetFences(r.device, 1, &r.acquire), "Reset acquire fence") or_return
+	result := vk.AcquireNextImageKHR(r.device, t.swapchain, 50_000_000, 0, r.acquire, &t.index)
+	#partial switch result {
+	case .TIMEOUT, .NOT_READY:
+		t.pending = .Skip
+		return .None
+	case .ERROR_OUT_OF_DATE_KHR:
+		r.dirty = true
+		t.pending = .Skip
+		return .None
+	case .SUBOPTIMAL_KHR: t.suboptimal = true
+	case: check(r, result, "AcquireNextImage") or_return
+	}
+	check(r, vk.WaitForFences(r.device, 1, &r.acquire, true, max(u64)), "Wait for image") or_return
+	t.pending = .Ready
+	return .None
+}
+
+// A skipped frame leaves the submission fence signaled. If an event
+// invalidates a prepared image, retire its chain at the next resize.
 frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, kind: engine.Kind) {
+	t := &r.target
 	if size.width == 0 || size.height == 0 || (r.window != nil && .MINIMIZED in sdl.GetWindowFlags(r.window)) {
+		if t.pending == .Ready do r.dirty = true
+		t.pending = .Idle
 		return false, .None
 	}
-	t := &r.target
-	if r.dirty || (r.window == nil && t.size != size) {
-		resize(r, size) or_return
-		if r.dirty { return false, .None }
+	if r.window != nil {
+		if t.pending == .Idle do prepare_window(r, size) or_return
+		ready := t.pending == .Ready
+		t.pending = .Idle
+		if !ready || r.dirty { return false, .None }
+		r.dirty = t.suboptimal
+	} else {
+		if r.dirty || t.size != size do resize(r, size) or_return
+		wait(r, &r.frames[r.next]) or_return
 	}
 	flush_uploads(r) or_return
 	f := &r.frames[r.next]
-	wait(r, f) or_return
-	index: u32
-	if r.window != nil {
-		result := vk.AcquireNextImageKHR(r.device, t.swapchain, 1_000_000_000, f.ready, 0, &index)
-		#partial switch result {
-		case .TIMEOUT, .NOT_READY: return false, .None
-		case .ERROR_OUT_OF_DATE_KHR:
-			r.dirty = true
-			return false, .None
-		case .SUBOPTIMAL_KHR: r.dirty = true
-		case: check(r, result, "AcquireNextImage") or_return
-		}
-	}
+	index := t.index
 	a := &t.attachments[index]
 	begin(r, f) or_return
 	record(r, f.cmd, a, draws)
 	submit(r, f, a.finished) or_return
-	r.next = (r.next+1)%FRAME_COUNT
+	r.next = (r.next+1)%frame_slots(t.mode)
 	if r.window != nil {
 		info := vk.PresentInfoKHR{sType = .PRESENT_INFO_KHR, swapchainCount = 1, pSwapchains = &t.swapchain,
 			pImageIndices = &index, waitSemaphoreCount = 1, pWaitSemaphores = &a.finished}
