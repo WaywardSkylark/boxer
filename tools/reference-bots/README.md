@@ -185,12 +185,35 @@ on q3dm17 and reuse of a freed bot slot. The timed loop covers only the
 q3dm1 match. A second run tracks allocations through shutdown and checks
 that the q3dm1 samples and commands agree with the timed run.
 
-In the fixed-seed comparison, the first 646 frames agreed for every bot.
-At frame 647 Sarge sent zero movement in Odin and (89, -89, 127) in
-ioq3ded. The cause remains open. Final scores in spawn order were
-20/15/17/23 in Odin and 24/12/10/17 in ioq3ded. One Release comparison
-measured 2.05 ms and 0.46 ms of CPU per frame respectively, including
-command logging. These timings describe the whole dedicated simulation.
+At frame 647, Sarge was falling at 120 units/s with the game ground flag
+clear. The AAS ten-unit ground probe hit a walkable plane. Skipping that
+probe made the port take the airborne path without predicting the jump.
+The reference predicted ground contact after eight steps and issued
+(89, -89, 127). Checking the probe before air control restores that input.
+The four command streams now agree through frame 2606. The next difference
+at frame 2607 remains open. Scores in spawn order were 25/7/12/16 in Odin
+and 24/12/10/17 in ioq3ded.
 
 Developer visualization, diagnostic dumps and training file output are
 outside the stock match path and remain inactive.
+
+### Four-bot CPU comparison
+
+Measure process CPU time over the 6,000 q3dm1 frames only. For the
+reference with bytecode interpretation enabled, run
+`python3 tools/reference-bots/ded.py "$Q3_ROOT" --interpreted`.
+The default reference build compiled qagame to native code on this run.
+
+| Engine and game VM | CPU ms/frame |
+| --- | ---: |
+| Odin before interpreter changes, with ground fix | 1.95 |
+| Odin after interpreter changes | 1.47 |
+| ioq3ded interpreted | 1.28–1.38 |
+| ioq3ded compiled | 0.50 |
+
+These are individual runs including command logging. A separate CPU profile
+of the two-map driver (`perf record -e cpu-clock:u -F 499`) attributed
+79.6% of samples to `vm::call`. The next function accounted for 1.9%.
+Each Odin run produced the same log after excluding timing lines, including
+all commands, samples, item pickups, deaths and chat. The two reference
+modes also agreed with each other.

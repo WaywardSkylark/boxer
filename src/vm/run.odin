@@ -91,6 +91,16 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
         // The pc guard above covers the fetch, including fall-through.
         ins := code[pc]
         pc += 1
+        // Constants usually supply the very next operation (calls, branches,
+        // offsets). Push normally, then dispatch its consumer in this iteration.
+        if ins.op == .CONST && remaining>0 && pc<count {
+            if top == len(slots)-1 do return 0, core.raise_error(e, .Drop, "VM operand overflow")
+            top += 1
+            stack[top] = ins.arg
+            remaining -= 1
+            ins = code[pc]
+            pc += 1
+        }
         if top-base < int(ins.need) do return 0, core.raise_error(e, .Drop, "VM operand underflow")
         arg := int(ins.arg)
         b := stack[top]
@@ -114,25 +124,26 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
                 return b, .None
             }
             pc = rt.frames[rt.used-1].pc
-            if ret != m.code[pc-1].next_word {
+            if ret != m.code[pc-1].arg {
                 return 0, core.raise_error(e, .Drop, "bad VM return address")
             }
             rt.used -= 1
             parent := rt.frames[rt.used-1]
             frame_sp, base = parent.sp, parent.base
         case .CALL:
-            store(mem, sp, ins.next_word)
+            store(mem, sp, ins.arg)
             if b < 0 {
                 if m.host == nil || sp+68 > len(mem) {
                     return 0, core.raise_error(e, .Drop, "invalid VM syscall")
                 }
                 store(mem,sp+4,-1-b)
                 params: [16]i32
-                for &v,i in params do v = word(mem,sp+4+i*4)
+                // The syscall span check above covers all sixteen words.
+                for &v,i in params do v = i32(intrinsics.unaligned_load(cast(^i32le)&image[sp+4+i*4]))
                 m.stack = sp-4
                 result := m.host(m,params)
                 if e.pending != .None do return 0, e.pending
-                if word(mem,sp) != ins.next_word {
+                if word(mem,sp) != ins.arg {
                     return 0, core.raise_error(e, .Drop, "bad VM syscall return")
                 }
                 stack[top] = result
@@ -151,7 +162,24 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
             if top == len(slots)-1 do return 0, core.raise_error(e, .Drop, "VM operand overflow")
             top += 1
             if ins.op == .CONST do stack[top] = ins.arg
-            if ins.op == .LOCAL do stack[top] = i32(sp)+ins.arg
+            if ins.op == .LOCAL {
+                v := i32(sp)+ins.arg
+                // Near the budget or stack limit take the regular path so errors
+                // still occur at the same guest instruction.
+                extra := int(ins.extra)
+                if extra!=0 && remaining>=extra && top<len(slots)-1 {
+                    v = i32(intrinsics.unaligned_load(cast(^i32le)&image[int(v)&mask]))
+                    if extra>=3 {
+                        offset := code[pc+1].arg
+                        stack[top+1] = offset // PUSH can expose the popped operand.
+                        v += offset
+                        if extra==4 do v = i32(intrinsics.unaligned_load(cast(^i32le)&image[int(v)&mask]))
+                    }
+                    pc += extra
+                    remaining -= extra
+                }
+                stack[top] = v
+            }
         case .POP: top -= 1
         case .JUMP:
             if b < 0 || int(b) >= len(m.code) || m.code[b].op == .ENTER {

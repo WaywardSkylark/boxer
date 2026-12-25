@@ -208,6 +208,8 @@ move_direction :: proc(lib: ^Library,ms: ^Move_State,direction: Vec,speed: f32,k
         move_input(bi,dir,speed)
         return true
     }
+    // The game flag can still be clear within the AAS ground probe range.
+    if grounded(lib,ms.origin,ms.presence,ms.entity) do ms.flags |= 2
     if ms.flags&2==0 {
         if ms.flags&1!=0 && ms.velocity.z<50 do move_input(bi,dir,speed)
         return true
