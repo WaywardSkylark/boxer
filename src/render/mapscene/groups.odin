@@ -134,10 +134,13 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	if program.clamp_time>0 do t=min(t,program.clamp_time)
 	first:=len(s.indices)
 	clear(&s.scratch)
+	lit:=len(s.lights)>0
+	track:=lit && len(s.light_bounds)>0 && program.deform_count==0
 	for i:=head;i>=0;i=s.faces[i].next {
 		f:=&s.faces[i]
 		start:=u32(len(s.scratch))
-		append(&s.scratch,..s.vertices[f.start:f.start+f.count])
+		non_zero_resize(&s.scratch,int(start+f.count))
+		copy(s.scratch[start:],s.vertices[f.start:f.start+f.count])
 		if f.grid!=nil {
 			patch_indices(f.grid,start,c.eye,c.forward,&s.indices)
 		} else {
@@ -146,6 +149,7 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 			non_zero_resize(&s.indices,offset+int(surf.indices))
 			for n,j in s.w.indices[surf.first_index:surf.first_index+surf.indices] do s.indices[offset+j]=start+u32(n)
 		}
+		if track do s.light_bounds[i].end_index=len(s.indices)
 		for &d in program.deforms[:program.deform_count] do deform(s.scratch[start:],&d,c,t)
 	}
 	for d in program.deforms[:program.deform_count] {
@@ -180,7 +184,7 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order})
 	}
-	project_lights(s,g,first,count)
+	if lit do project_lights(s,g,first,count,nil,head)
 	if src.fog>=0 && g.fog_mode>=0 {
 		fog:=&s.fogs[src.fog]
 		base:=len(s.output)

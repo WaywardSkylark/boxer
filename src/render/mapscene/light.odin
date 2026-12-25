@@ -136,9 +136,20 @@ project_vertex :: proc(v:^Vertex,l:Light) -> (out:Draw_Vertex,clip:int) {
 	return
 }
 
+Light_Bounds :: struct {box:world.Bounds,end_index:int}
+
+// The extreme coordinates have the same monotone projection as every
+// vertex. Use its exact comparisons so touching faces stay in the draw.
+outside_light :: #force_inline proc(b:^world.Bounds,l:Light) -> bool {
+	scale:=1/l.radius
+	lo:=(l.origin-b[1])*scale
+	hi:=(l.origin-b[0])*scale
+	return 0.5+lo.x>1 || 0.5+hi.x<0 || 0.5+lo.y>1 || 0.5+hi.y<0 || lo.z>1 || hi.z< -1
+}
+
 // Copy only hit triangles. A separate budget keeps all subsequent
 // surface and fog draws within the original buffer reservation.
-project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil) {
+project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:= -1) {
 	if g.program.sort>3 || g.program.surface&(SKY|0x20000)!=0 {return}
 	for light in s.lights {
 		l:=light
@@ -146,7 +157,17 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil) {
 		if len(s.batches)>=cap(s.batches) {overflow(s);return}
 		if l.radius<=0 {continue}
 		base,start:=len(s.output),len(s.indices)
+		face,end:=head,first
+		// Only undeformed world surfaces retain their load-time bounds.
+		if g.program.deform_count!=0 || len(s.light_bounds)==0 do face= -1
 		for k:=first;k+2<first+count && s.light_left>=3;k+=3 {
+			for face>=0 && k>=end {
+				i:=face
+				end=s.light_bounds[i].end_index
+				face=s.faces[i].next
+				if outside_light(&s.light_bounds[i].box,l) do k=end
+			}
+			if k+2>=first+count {break}
 			tri:[3]Draw_Vertex
 			mask:=63
 			for &out,j in tri {
