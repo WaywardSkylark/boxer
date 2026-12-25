@@ -27,12 +27,13 @@ cloud_uv :: proc(dir:Vec,height:f32) -> UV {
 add_sky :: proc(s:^Scene,program:^sh.Shader) {
 	s.has_sky=program.outer!=""
 	if s.has_sky {
+		light:=byte(255>>s.settings.overbright)
 		for side,i in ([6]string{"rt","lf","bk","ft","up","dn"}) {
 			name:=strings.concatenate({program.outer,"_",side,".tga"})
 			defer delete(name)
 			s.sky[i]=source(s,name,sh.MIP|sh.PICMIP|sh.CLAMP)
 			for uv in ([4]UV{{0,0},{0,1},{1,1},{1,0}}) {
-				append(&s.vertices,Vertex{pos=sky_direction(i,uv),uv=uv,color={255,255,255,255}})
+				append(&s.vertices,Vertex{pos=sky_direction(i,uv),uv=uv,color={light,light,light,255}})
 			}
 		}
 		s.max_indices=36
@@ -71,7 +72,7 @@ draw_clouds :: proc(s:^Scene,c:^Camera) {
 		pass:=&s.cloud.passes[i]
 		base:=len(s.output)
 		for &v in s.clouds {
-			append(&s.output,Draw_Vertex{v.pos,coordinates(&p,&v,c,s.time),shade(program,&p,&v,c,s.time)})
+			append(&s.output,Draw_Vertex{v.pos,coordinates(&p,&v,c,s.time),shade(program,&p,&v,c,s.time,nil,s.settings.overbright)})
 		}
 		append(&s.batches,Batch{pass.pictures[animation(&p,s.time)],u32(first),u32(len(s.indices)-first),true,pass.mode,i32(base),2,false})
 	}

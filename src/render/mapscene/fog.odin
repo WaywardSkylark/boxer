@@ -22,7 +22,8 @@ read_fogs :: proc(s:^Scene) {
 		out:=&s.fogs[i]
 		p:sh.Shader
 		if body,ok:=sh.lookup(&s.library,world.name(f.name[:]));ok do _=sh.parse(body,&p)
-		out.color={channel(p.fog.x),channel(p.fog.y),channel(p.fog.z),255}
+		rgb:=p.fog*identity_light(s.settings.overbright)
+		out.color={channel(rgb.x),channel(rgb.y),channel(rgb.z),255}
 		out.scale=1/(8*max(f32(1),p.depth))
 		if f.visible>=0 {
 			plane:=w.planes[w.brushes[f.brush].sides[f.visible].plane]

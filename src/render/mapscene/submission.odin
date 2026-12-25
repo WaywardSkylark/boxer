@@ -118,7 +118,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 		non_zero_resize(&s.output,base+len(s.scratch))
 		for &v,j in s.scratch {
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
-			color:=shade(p,&stage,&v,c,t,input)
+			color:=shade(p,&stage,&v,c,t,input,s.settings.overbright)
 			if fog>=0 && stage.adjust!=.None {
 				adjust_fog(&color,stage.adjust,fog_factor(fog_uv(&s.fogs[fog],g.view,pos)))
 			}

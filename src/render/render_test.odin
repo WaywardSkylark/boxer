@@ -11,6 +11,7 @@ import "core:testing"
 import vk "vendor:vulkan"
 import engine "../core"
 import fs "../files"
+import ms "mapscene"
 
 @(test)
 picture_order :: proc(t: ^testing.T) {
@@ -203,4 +204,21 @@ window_pixels :: proc(t:^testing.T) {
 		defer delete(p.rgba)
 		testing.expect(t,ok && p.width==16 && p.height==16 && p.rgba[0]>240 && p.rgba[255*4+2]>240)
 	}
+}
+
+@(test)
+display_correction :: proc(t:^testing.T) {
+	r:=Renderer{gamma=1}
+	s:ms.Scene
+	r.level.scene=&s
+	testing.expect(t,!needs_gamma(&r))
+	s.settings.overbright=1
+	testing.expect(t,needs_gamma(&r))
+	set_gamma(&r,1.6)
+	testing.expect(t,!r.dirty && needs_gamma(&r))
+	set_gamma(&r,1)
+	testing.expect(t,!r.dirty && needs_gamma(&r))
+	s.settings.overbright=0
+	set_gamma(&r,1.6)
+	testing.expect(t,r.dirty && needs_gamma(&r))
 }

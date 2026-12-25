@@ -172,10 +172,12 @@ coordinates :: proc(p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> 
 
 channel :: proc(x:f32) -> byte {return byte(clamp(x,0,1)*255)}
 
-shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil) -> (rgba:[4]byte) {
+shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=nil,bits:=uint(0)) -> (rgba:[4]byte) {
 	rgba={255,255,255,255}
 	switch p.rgb {
-	case .Bad,.Identity,.Identity_Lighting,.Fog:
+	case .Identity,.Fog:
+	case .Bad,.Identity_Lighting:
+		rgba=byte(255>>bits)
 	case .Entity:
 		if input!=nil do rgba=input.entity.shader_rgba
 	case .Diffuse:
@@ -184,14 +186,19 @@ shade :: proc(s:^sh.Shader,p:^sh.Stage,v:^Vertex,c:^Camera,t:f32,input:^Inputs=n
 			k:=max(f32(0),world.dot(v.normal,l.direction))
 			for i in 0..<3 do rgba[i]=byte(clamp(l.ambient[i]+k*l.directed[i],0,255))
 		}
-	case .Vertex,.Exact:rgba=v.color
+	case .Exact:rgba=v.color
+	case .Vertex:
+		rgba=v.color
+		for i in 0..<3 do rgba[i]>>=bits
 	case .Const:rgba=p.color
-	case .Inverse_Vertex:for i in 0..<3 do rgba[i]=255-v.color[i]
+	case .Inverse_Vertex:for i in 0..<3 do rgba[i]=(255-v.color[i])>>bits
 	case .Inverse_Entity:
 		rgba={}
 		if input!=nil do for &x,i in rgba {x=255-input.entity.shader_rgba[i]}
 	case .Wave:
-		x:=channel(sample_wave(p.rgb_wave,t))
+		value:=sample_wave(p.rgb_wave,t)
+		if p.rgb_wave.fn!=.Noise do value*=identity_light(bits)
+		x:=channel(value)
 		rgba={x,x,x,255}
 	}
 	switch p.alpha {

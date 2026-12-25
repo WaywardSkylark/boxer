@@ -87,12 +87,13 @@ destroy :: proc(s: ^Scene) {
 	s^ = {}
 }
 
-// R_ColorShiftLightingBytes, mapOverBrightBits 2, windowed overBrightBits
-// 0, default gamma and intensity 1. Normalize by the brightest channel.
-lighting :: proc(rgb: [3]byte) -> [4]byte {
-	scale := max(255,4*int(max(rgb[0],rgb[1],rgb[2])))
+// R_ColorShiftLightingBytes. Maps have two bits of headroom. Reserve
+// the display's share until after blending, then normalize by peak.
+lighting :: proc(rgb: [3]byte, bits:=uint(0)) -> [4]byte {
+	gain := int(4)>>bits
+	scale := max(255,gain*int(max(rgb[0],rgb[1],rgb[2])))
 	c: [4]byte
-	for v,i in rgb do c[i] = byte(4*int(v)*255/scale)
+	for v,i in rgb do c[i] = byte(gain*int(v)*255/scale)
 	c[3] = 255
 	return c
 }
@@ -105,16 +106,16 @@ atlas :: proc(s: ^Scene) -> []byte {
 		x,y := (i%s.tile_count)*128,(i/s.tile_count)*128
 		for k in 0..<128*128 {
 			a := 4*((y+k/128)*size+x+k%128)
-			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]})
+			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright)
 			copy(pixels[a:a+4],c[:])
 		}
 	}
 	return pixels
 }
 
-vertex :: proc(v:world.Vertex,lm:int) -> Vertex {
+vertex :: proc(v:world.Vertex,lm:int,bits:uint) -> Vertex {
 	out:=Vertex{pos=v.xyz,normal=v.normal,uv=v.st,lm=v.light,tile=max(0,lm)}
-	out.color=lighting({v.color[0],v.color[1],v.color[2]})
+	out.color=lighting({v.color[0],v.color[1],v.color[2]},bits)
 	out.color[3]=v.color[3]
 	return out
 }
@@ -194,13 +195,13 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			p.origin = (surf.axes[0]+surf.axes[1])*0.5
 			v := p.origin-surf.axes[0]
 			p.radius = math.sqrt(world.dot(v,v))
-			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm)
+			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.settings.overbright)
 			subdivide(g,p,s.settings.subdivisions)
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
 			for v in verts {
-				point:=vertex(v,lm)
+				point:=vertex(v,lm,s.settings.overbright)
 				if surf.kind==1 do point.normal=surf.axes[2]
 				append(&s.vertices,point)
 			}

@@ -136,7 +136,7 @@ emit :: proc(s:^Scene,c:^Camera,g:^Group,head:int) {
 			for &v,j in s.scratch {
 				uv:=coordinates(&p,&v,c,t)
 				if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
-				color:=shade(program,&p,&v,c,t)
+				color:=shade(program,&p,&v,c,t,nil,s.settings.overbright)
 				if g.fog>=0 && p.adjust!=.None {
 					adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[g.fog],c,v.pos)))
 				}

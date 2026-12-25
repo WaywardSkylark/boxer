@@ -39,6 +39,23 @@ graphics_controls :: proc(t:^testing.T) {
     testing.expect(t,s.settings==ms.defaults && g.shadows==1 && !g.flares)
     testing.expect(t,render.sampler_info(d.textures,8).mipmapMode==.LINEAR)
 
+    // A successful Alt+Enter changes the actual mode before registration.
+    // Keep the requested value while the window forces zero.
+    testing.expect(t,number(p,"r_overBrightBits")==1 && s.settings.overbright==0)
+    g.config.fullscreen=1
+    restart(p)
+    testing.expect(t,s.settings.overbright==1)
+    c.set(con,"r_overBrightBits","3")
+    testing.expect(t,number(p,"r_overBrightBits")==1)
+    restart(p)
+    testing.expect(t,s.settings.overbright==2)
+    g.config.color_bits=16
+    restart(p)
+    testing.expect(t,s.settings.overbright==1)
+    g.config.color_bits,g.config.fullscreen=32,0
+    restart(p)
+    testing.expect(t,s.settings.overbright==0 && number(p,"r_overBrightBits")==3)
+
     data:[8*8*4]byte
     mip:=proc(d:^Display,data:[]byte)->int {
         return render.picture_base({8,8,data},true,d.textures.picmip).width

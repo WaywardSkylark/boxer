@@ -219,3 +219,30 @@ projection_material :: proc(t:^testing.T) {
 	testing.expect(t,s.modes[b.mode].state==sh.DEPTH_WRITE)
 	testing.expect(t,s.output[0].pos==Vec{1,2,2} && s.output[0].color==[4]byte{0,0,0,255})
 }
+
+@(test)
+overbright_hud_and_video :: proc(t:^testing.T) {
+	err:engine.Errors
+	files:fs.System
+	fs.init(&files,&err,"")
+	defer fs.destroy(&files)
+	g:=Game{files=&files,config={width=640,height=480}}
+	defer shutdown(&g)
+	cfg:api.Config
+	testing.expect(t,begin_level(&g,&cfg)==.None)
+	g.scene.settings.overbright=1
+	hud,k:=register_no_mip(&g,"$whiteimage")
+	testing.expect(t,hud!=0 && k==.None)
+	testing.expect(t,end_level(&g)==.None)
+	begin_frame(&g,100)
+	color:=api.Color{1,0.5,0,0.75}
+	_=set_color(&g,&color)
+	_=draw_stretch_pic(&g,4,8,10,20,0,0,1,1,hud)
+	testing.expect(t,g.color==[4]byte{255,127,0,191})
+	testing.expect(t,g.scene.output[0].color==[4]byte{127,63,0,191})
+	_=set_color(&g,nil)
+	movie,status:=video_frame(&g,0,"clip",1,1,[]byte{80,160,255,255})
+	testing.expect(t,status==.None && g.video[0].pixels[0]==80)
+	_=draw_stretch_pic(&g,0,0,640,480,0,0,1,1,movie)
+	testing.expect(t,g.scene.output[4].color==[4]byte{127,127,127,255})
+}
