@@ -4,6 +4,7 @@ package play
 import "core:strings"
 import c "../console"
 import "../core"
+import ms "../render/mapscene"
 import sh "../shell"
 import "../sound"
 import "../video"
@@ -13,7 +14,7 @@ Movie :: struct {
     name:string,
     decoder:video.Decoder,
     rect:[4]i32,
-    started,frames,flags:int,
+    started,last,frames,flags:int,
     shader:i32,
 }
 
@@ -45,6 +46,7 @@ open_movie :: proc(p:^Program,name:string,rect:[4]i32,flags:int)->int {
     if !found || err!=.None do return -1
     v:=new(Movie)
     v.file,v.name,v.rect,v.started,v.flags=file,strings.clone(path),rect,p.real,flags
+    v.last=p.real
     p.movies[slot]=v
     if !video.open(&v.decoder,file[:],flags&2!=0,flags&4!=0) {
         close_movie(p,slot)
@@ -58,11 +60,27 @@ open_movie :: proc(p:^Program,name:string,rect:[4]i32,flags:int)->int {
     return slot
 }
 
+movie_submitted :: proc(s:^ms.Scene,name:string)->bool {
+    key:=ms.video_name(name)
+    for &b in s.batches {
+        if b.picture<0 || b.picture>=len(s.sources) {continue}
+        src:=&s.sources[b.picture]
+        if src.video && strings.equal_fold(ms.video_name(src.name),key) do return true
+    }
+    return false
+}
+
 // Keep a monotonically increasing presentation count across decoder loops.
 advance_movie :: proc(p:^Program,id:int)->i32 {
     if id<0 || id>=len(p.movies) || p.movies[id]==nil do return 2
     v:=p.movies[id]
     d:=&v.decoder
+    // CIN_RunCinematic skips long gaps between shader binds.
+    if v.flags&16!=0 {
+        gap:=p.real-v.last
+        if abs(gap)>100 do v.started+=gap
+        v.last=p.real
+    }
     target:=(p.real-v.started)*d.fps/1000+1
     before:=v.frames
     decode: for v.frames<target && v.frames-before<64 {
