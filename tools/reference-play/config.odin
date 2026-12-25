@@ -49,5 +49,12 @@ audio_settings :: proc(p:^play.Program,media:sh.Media)->core.Kind {
     if !play.mute_audio(p,false) do return play.fail(p,"Lost focus across restart")
     p.audio.focused=true
     if play.mute_audio(p,false) do return play.fail(p,"Still muted after restore")
+    c.execute_line(con,"play sound/weapons/machinegun/machgf1b.wav") or_return
+    m:=&p.audio.mixer
+    if m.available==len(m.pool) do return play.fail(p,"No test sound")
+    for cmd in ([]string{"s_list","s_info","s_stop","condump refused.cfg","condump nested/audio"}) {
+        c.execute_line(con,cmd) or_return
+    }
+    if m.available!=len(m.pool) do return play.fail(p,"s_stop left active sounds")
     return .None
 }

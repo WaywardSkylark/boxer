@@ -179,6 +179,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     for name in ([]string{"map","devmap","spmap","spdevmap","map_restart","killserver","connect","disconnect",
         "reconnect","record","stoprecord","demo","vid_restart","snd_restart","quit"}) { c.register(con,name,command) }
     c.register(con,"writeconfig",write_command)
+    c.register(con,"condump",dump_console)
+    for name in ([]string{"s_list","s_info","s_stop"}) do c.register(con,name,sound_command)
     c.register(con,"game_restart",command)
     for arg in args do p.safe_start=p.safe_start || safe_arg(arg)
     execute_configs(p,p.safe_start) or_return

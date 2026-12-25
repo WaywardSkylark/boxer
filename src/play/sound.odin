@@ -3,6 +3,7 @@ package play
 
 import "core:strings"
 import c "../console"
+import "../core"
 import sh "../shell"
 import s "../sound"
 import "../sound/output"
@@ -153,4 +154,27 @@ pump :: proc(p:^Program) {
     muted:=mute_audio(p,minimized)
     if muted!=(number(p,"s_muted")!=0) do c.set(&p.shell.console,"s_muted",muted ? "1" : "0",.Engine)
     output.pump(&a.device,&a.mixer,&a.cursor,!muted,&a.track)
+}
+
+sound_command :: proc(con:^c.Console,args:[]string)->core.Kind {
+    a:=&owner(con.host).audio
+    switch {
+    case c.same(args[0],"s_stop"):
+        stop_music(a)
+        s.stop_all(&a.mixer)
+        if a.device.stream!=nil do sdl.ClearAudioStream(a.device.stream)
+        a.device.started=false
+    case c.same(args[0],"s_info"):
+        c.say(con,"Sound output: %s, stereo, %d Hz, %d effects\n",
+            a.device.stream==nil ? "closed" : "open",a.mixer.rate,a.count)
+    case c.same(args[0],"s_list"):
+        total:=0
+        for i in 1..=a.count {
+            size:=len(a.effects[i].pcm)*size_of(i16)
+            total+=size
+            c.say(con,"%8d %s\n",size,a.names[i])
+        }
+        c.say(con,"%d bytes of sound effects\n",total)
+    }
+    return .None
 }

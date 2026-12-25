@@ -125,3 +125,37 @@ write_config :: proc(p:^Program,name:string)->core.Kind {
     defer delete(path)
     return files.write_home(&p.fs,path,transmute([]byte)text)
 }
+
+dump_console :: proc(con:^c.Console,args:[]string)->core.Kind {
+    if len(args)!=2 || !files.safe_path(args[1]) {
+        c.say(con,"Usage: condump <filename.txt>\n")
+        return .None
+    }
+    p:=owner(con.host)
+    name:=args[1]
+    ext:=""
+    if strings.last_index_byte(name,'.')<=strings.last_index_byte(name,'/') do ext=".txt"
+    path:=strings.concatenate({current_game(p),"/",name,ext})
+    defer delete(path)
+    if !files.mutable(path) || !files.suffix(path,".txt") {
+        c.say(con,"Expected a relative .txt filename\n")
+        return .None
+    }
+    b:=&p.shell.screen
+    text:[dynamic]byte
+    defer delete(text)
+    for row in b.current-b.rows+1..=b.current {
+        cells:=sh.line(b,row)
+        end:=len(cells)
+        for end>0 && cells[end-1].glyph==' ' do end-=1
+        if end==0 && len(text)==0 do continue
+        for cell in cells[:end] do append(&text,cell.glyph)
+        append(&text,'\n')
+    }
+    if p.fs.home=="" || !files.replace_home(p.fs.home,path,text[:]) {
+        c.say(con,"Could not write %s\n",path)
+    } else {
+        c.say(con,"Dumped console text to %s\n",path)
+    }
+    return .None
+}

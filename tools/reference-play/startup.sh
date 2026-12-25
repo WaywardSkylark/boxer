@@ -37,5 +37,10 @@ for enabled in 0 1; do
     sound_home=$(mktemp -d "$home/audio.XXXXXX")
     mkdir "$sound_home/baseq3"
     printf 'set s_initsound %s\n' "$enabled" > "$sound_home/baseq3/q3config.cfg"
-    SDL_AUDIODRIVER=dummy build/play-test "$game" "$sound_home" "$sound_home/trace" audio "$enabled"
+    SDL_AUDIO_DRIVER=dummy build/play-test "$game" "$sound_home" "$sound_home/trace" audio "$enabled"
+    dump="$sound_home/baseq3/nested/audio.txt"
+    test ! -e "$sound_home/baseq3/refused.cfg"
+    grep -q "machgf1b" "$dump"
+    grep -q "bytes of sound effects" "$dump"
+    grep -q "Sound output:" "$dump"
 done
