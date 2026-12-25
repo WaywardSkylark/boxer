@@ -117,7 +117,12 @@ static void end(int *front,int *back) {
     int shot=number%10==5;
     int measure=!shot && number>5 && !late;
     unsigned query=0;
-    if(shot) gl.TakeVideoFrame(W,H,pixels,encoded,qfalse);
+    if(shot) {
+        // RB_TakeVideoFrameCmd reads immediately. Flush the last HUD batch
+        // as RB_SwapBuffers would, by switching to a clipped default quad.
+        gl.DrawStretchPic(-2,-2,1,1,0,0,1,1,0);
+        gl.TakeVideoFrame(W,H,pixels,encoded,qfalse);
+    }
     if(measure) {
         glGenQueries(1,&query);
         glBeginQuery(GL_TIME_ELAPSED,query);

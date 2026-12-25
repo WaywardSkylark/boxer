@@ -32,8 +32,13 @@ for map in ${MAPS:-q3dm1 q3dm17 ojfc-16}; do
     export PREFIX="$out/$map" STREAM="$out/$map.calls" HOME="$out/home-$map"
     if [[ -z ${REPLAY:-} ]]; then
         mkdir -p "$HOME/baseq3"
-        echo 'wait 80;record sample;+right;+attack;wait 80;-attack;-right;+forward;wait 60;-forward;+left;wait 80;-left;+attack;wait 60;-attack;stoprecord;quit' >"$HOME/baseq3/path.cfg"
-        run "$PREFIX.record" +set cl_renderer opengl1 +set fixedtime 16 +map "$map" +exec path.cfg
+        if [[ -n ${DEMO_DIR:-} ]]; then
+            mkdir -p "$HOME/baseq3/demos"
+            cp "$DEMO_DIR/home-$map/baseq3/demos/sample.dm_71" "$HOME/baseq3/demos/"
+        else
+            echo 'wait 80;record sample;+right;+attack;wait 80;-attack;-right;+forward;wait 60;-forward;+left;wait 80;-left;+attack;wait 60;-attack;stoprecord;quit' >"$HOME/baseq3/path.cfg"
+            run "$PREFIX.record" +set cl_renderer opengl1 +set fixedtime 16 +map "$map" +exec path.cfg
+        fi
         test -s "$HOME/baseq3/demos/sample.dm_71" || { tail -20 "$PREFIX.record"; exit 1; }
         run "$PREFIX.gl" +set cl_renderer frames +set fixedtime 0 +set timedemo 1 +set nextdemo quit +demo sample.dm_71
         grep -E 'GL_RENDERER|[0-9]+ frames .*fps' "$PREFIX.gl"
