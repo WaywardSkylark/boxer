@@ -85,3 +85,15 @@ demo_exit :: proc(t:^testing.T) {
         key_event(s,k,false,25)
     }
 }
+
+@(test)
+escape_overlay :: proc(t:^testing.T) {
+    e:core.Errors
+    s:=new(Shell)
+    defer free(s)
+    init(s,&e)
+    defer destroy(s)
+    set_catcher(s,8)
+    key_event(s,27,true,10)
+    testing.expect(t,s.catcher==0)
+}

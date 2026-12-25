@@ -202,6 +202,12 @@ set_catcher :: proc(s:^Shell, mask:int) {
     s.catcher=mask
 }
 
+stops_playback :: proc(s:^Shell,k:int)->bool {
+    if s.catcher!=0 || k<0 || (k>=128 && k!=key_number("MOUSE1")) do return false
+    camera:=c.find(&s.console,"com_cameraMode")
+    return k==27 || camera==nil || camera.number==0
+}
+
 key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
     if k<0 || k>=KEY_COUNT do return
     if down && !s.down[k] do s.any_down+=1
@@ -211,18 +217,21 @@ key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
         if down do toggle(s)
         return
     }
-    if down && s.catcher==0 && s.connection!=nil && s.connection.playback &&
-       (k<128 || k==key_number("MOUSE1")) {
-        camera:=c.find(&s.console,"com_cameraMode")
-        if k==27 || camera==nil || camera.number==0 {
-            // Defer teardown until key dispatch has returned to the command loop.
-            c.set(&s.console,"nextdemo","",.Engine)
-            c.add(&s.console,"disconnect\n")
-            return
-        }
+    if down && s.connection!=nil && s.connection.playback && stops_playback(s,k) {
+        // Defer teardown until key dispatch has returned to the command loop.
+        c.set(&s.console,"nextdemo","",.Engine)
+        c.add(&s.console,"disconnect\n")
+        return
     }
     if down && k==27 {
-        if s.catcher&4!=0 { message_key(s,k) } else if s.module_key!=nil { s.module_key(s,k,true) }
+        if s.catcher&4!=0 {
+            message_key(s,k)
+        } else if s.catcher&8!=0 {
+            s.catcher &~= 8
+            if h:=s.modules; h!=nil && h.cg.started do invoke(&h.cg.image,8,0) // CG_EVENT_HANDLING, NONE
+        } else if s.module_key!=nil {
+            s.module_key(s,k,true)
+        }
         return
     }
     defer route_key(s,k,down)
