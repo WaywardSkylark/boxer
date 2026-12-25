@@ -82,3 +82,26 @@ virtual_gamepad :: proc(t:^testing.T) {
     c.set_number(&s.console,"in_joystick",0)
     testing.expect(t,scan_pads(p)==.None && p.display.pad.device==nil)
 }
+
+@(test)
+pad_release_after_clear :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    s:=&p.shell
+    testing.expect(t,sh.init(s,&p.engine.errors)==.None)
+    defer sh.destroy(s)
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    testing.expect(t,pad_settings(&s.console)==.None)
+    sh.bind_key(s,sh.key_number("PAD0_A"),"+attack")
+    sh.bind_key(s,sh.key_number("PAD0_LEFTSTICK_UP"),"+forward")
+    pad_state(p,{0=true},{0,-20000,0,0,0,0})
+    testing.expect(t,s.any_down==2)
+    // Focus loss and menu transitions release keys before the next pad poll.
+    sh.clear_keys(s)
+    used:=s.console.used
+    sh.key_event(s,'w',true,16)
+    pad_state(p,{},{})
+    testing.expect(t,s.console.used==used)
+    testing.expect(t,s.down['w'] && s.any_down==1)
+}
