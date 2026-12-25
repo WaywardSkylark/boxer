@@ -179,3 +179,24 @@ jump_directions :: proc(t:^testing.T) {
         testing.expect(t,result.dir==Vec{1,0,0} && bi.dir==result.dir && bi.speed==400)
     }
 }
+
+@(test)
+first_pad_exit :: proc(t:^testing.T) {
+    lib:Library
+    defer shutdown(&lib)
+    m:=test_map(5)
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    w:=&lib.nav
+    // Reverse flight crosses two pads. Skip the non-pad link and take
+    // the first pad exit in the first area encountered in reverse.
+    links:=[5]Reach{{},{travel=18,area=2},{travel=2,area=1},
+                   {travel=18,area=1,end={-10,0,0}},{travel=18,area=2}}
+    w.reaches=links[:]
+    w.settings[1].contents|=128
+    w.settings[2].contents|=128
+    w.settings[2].first_reach,w.settings[2].num_reach=2,3
+    ms:Move_State
+    init_move(&ms,{origin={10,0,0},velocity={100,0,0},think=0.1,presence=NORMAL})
+    result:=move_goal(&lib,&ms,Goal{area=1},TFL_DEFAULT)
+    testing.expect(t,result.travel==18 && ms.previous==2 && ms.reach==3)
+}

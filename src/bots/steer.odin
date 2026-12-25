@@ -607,10 +607,13 @@ move_goal :: proc(lib: ^Library,ms: ^Move_State,g: Goal,flags: int,prior: ^Move_
     } else {
         ids: [16]int
         n := trace_areas(w,ms.origin,ms.origin-ms.velocity*(2*ms.think),ids[:])
-        #reverse for a in ids[:n] {
+        pads: #reverse for a in ids[:n] {
             if w.settings[a].contents&128==0 do continue
             for id:=next_reach(w,a,0); id!=0; id=next_reach(w,a,id) {
-                if w.reaches[id].travel&TRAVEL_MASK==18 do ms.reach,ms.previous = id,a
+                if w.reaches[id].travel&TRAVEL_MASK==18 {
+                    ms.reach,ms.previous = id,a
+                    break pads
+                }
             }
         }
     }
