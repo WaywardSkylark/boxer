@@ -224,7 +224,10 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
 }
 
 frame :: proc(p:^Program,elapsed:int)->core.Kind {
-    err:=update(p,elapsed)
+    return finish_frame(p,update(p,elapsed))
+}
+
+finish_frame :: proc(p:^Program,err:core.Kind)->core.Kind {
     e:=&p.engine
     if p.local.errors.pending!=.None do e=&p.local
     if err==.None && e.errors.pending==.None do return .None

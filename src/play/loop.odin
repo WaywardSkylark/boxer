@@ -9,6 +9,7 @@ import "core:time"
 import "core:sync"
 import c "../console"
 import "../core"
+import "../render"
 import sv "../server"
 import sh "../shell"
 
@@ -43,6 +44,15 @@ loop :: proc(p:^Program)->core.Kind {
         for now-previous<delay-bias {
             time.sleep(time.Duration(max(1,delay-bias-(now-previous)-1))*time.Millisecond)
             now=int(time.tick_since(start)/time.Millisecond)
+        }
+        if p.display!=nil {
+            err:=render.wait_frame(&p.display.gpu)
+            now=int(time.tick_since(start)/time.Millisecond)
+            if err!=.None {
+                finish_frame(p,err) or_return
+                previous,bias=now,0
+                continue
+            }
         }
         bias=clamp(bias+now-previous-delay,0,delay-1)
         when FRAME_RECORD>0 do mark(.Wait)
