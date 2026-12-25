@@ -1,24 +1,90 @@
 # iOdinquake3
 
-An Odin engine project for running unmodified Quake III Arena game modules.
-So far it has the protocol, console, file system, game bytecode runner, maps
-and collision, network and server, each compared with the C engine. The client
-side can join a server and record and play demos, without showing anything
-yet, and a Vulkan renderer draws Quake III's maps in a
-[map viewer](tools/map-viewer/README.md). The program is a
-dedicated server (see [its notes](tools/reference-server/README.md)). It
-cannot be played yet.
+iOdinquake3 is an Odin engine for Quake III Arena. The same executable
+runs the Vulkan client, a local game with bots, or a dedicated UDP server.
+The original UI, client game and server game run as interpreted QVM
+bytecode. The engine includes its own bot library.
 
-See [the reference build](docs/reference.md) for the pinned upstream source,
-build options and headless check. Game data is required separately and is
-never distributed here.
+You need a separate Quake III Arena installation with
+`baseq3/pak0.pk3` through `pak8.pk3`. Set the base path to the **parent**
+of `baseq3`. Game data and game modules are not included.
 
-The project is licensed under [GPL-2.0-or-later](LICENSE). The reference
-checkout remains separate and retains its own notices.
+## Build and play
 
-## Source graph
+Use a fresh checkout with a matched Odin compiler and library tree.
+The Linux build runs with Odin dev-2026-12-nightly revision `709b1cf`.
+The compiler needs its normal native linker, the SDL3 bindings and the
+Vulkan bindings from its distribution. The client needs a Vulkan 1.2
+driver and loader. Both modes link SDL3. The four compiled shaders are
+checked in. Building the program and running the unit tests require no
+game data or ioquake3 checkout.
 
-Run `odin-graph-refresh .` from the root after adding or changing source files.
-Use `graphify query "symbol"` to trace a definition. The index covers the
-implementation in this repository. The reference tree, generated builds
-and runtime data are excluded.
+### Linux x86-64
+
+Install Odin on PATH, the native C development and linker tools, and the
+SDL3 development package (including the unversioned `libSDL3.so`).
+From the repository root in a shell, run
+
+```sh
+odin version
+./build.sh
+./build.sh test
+GAME="/path/to/Quake 3 Arena"
+./build/iodinquake3 +set fs_basepath "$GAME"
+```
+
+### Windows x64
+
+Use the native Windows Odin distribution with the Visual Studio x64
+C++ build tools and Windows SDK available to the linker. Keep the x64
+`SDL3.lib` import library in Odin's `vendor/sdl3` directory and put the
+matching `SDL3.dll` on PATH for the tests and executable. For example, from
+a PowerShell prompt in the repository root, using an extracted x64 SDL3
+development kit, run
+
+```powershell
+odin version
+$SDL = 'C:\path\to\SDL3\lib\x64'
+$env:Path = "$SDL;$env:Path"
+$Bindings = Join-Path (odin root) 'vendor\sdl3'
+if (!(Test-Path "$Bindings\SDL3.lib")) { Copy-Item "$SDL\SDL3.lib" $Bindings }
+.\build.ps1
+.\build.ps1 test
+$Game = 'C:\path\to\Quake 3 Arena'
+.\build\iodinquake3.exe +set fs_basepath "$Game"
+```
+
+Both test commands use SDL's dummy audio driver and two test threads.
+For an optimized build, add `-o:speed` to the Odin build command as in
+`odin build src -thread-count:2 -o:speed -out:build/iodinquake3` on Linux.
+On Windows use `-out:build/iodinquake3.exe`.
+
+## Running a game
+
+Launch without a map to open the menu. Append any of these arguments
+after the base path.
+
+| Action | Arguments |
+| --- | --- |
+| Start a single-player arena | `+spmap q3dm1` |
+| Host a local match with a bot | `+map q3dm1 +addbot sarge 4` |
+| Join a protocol 71 server | `+connect 127.0.0.1:27960` |
+| Start a dedicated server | `+set dedicated 1 +set net_port 27960 +map q3dm1` |
+| Play a recorded demo | `+demo walk` |
+
+The client stores settings in `~/.local/share/iodinquake3` on Linux and
+`%APPDATA%\iodinquake3` on Windows. Use `+set fs_homepath` with a separate
+writable directory to isolate a profile or give a dedicated server a home.
+In the console, `record walk` and `stoprecord` create a protocol 71 demo.
+Use `status` and `kick allbots` on the server.
+
+## Verification and scope
+
+- [Supported features and omissions](docs/scope.md)
+- [Engine source and dependency check](docs/verification.md)
+- [Client, controls and interactive checks](tools/reference-play/README.md)
+- [Server checks](tools/reference-server/README.md) and [bot matches](tools/reference-bots/README.md)
+- [Optional C reference build](docs/reference.md) and [engineering roadmap](docs/roadmap.md)
+
+The engine is licensed under [GPL-2.0-or-later](LICENSE).
+See [source and library notices](NOTICE.md).
