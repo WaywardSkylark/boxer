@@ -93,7 +93,7 @@ The default bind address is 127.0.0.1. Select another numeric address with
 
 ```sh
 ./build.sh
-build/iodinquake3 +set fs_basepath "$Q3_ROOT" +set net_port 27960 +map q3dm17
+build/iodinquake3 +set dedicated 1 +set fs_basepath "$Q3_ROOT" +set net_port 27960 +map q3dm17
 ```
 
 The terminal accepts map, devmap, map_restart, killserver, kick, clientkick,

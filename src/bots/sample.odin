@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// Portions adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
 package bots
 
 import "core:math"

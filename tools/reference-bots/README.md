@@ -230,3 +230,61 @@ of the two-map driver (`perf record -e cpu-clock:u -F 499`) attributed
 Each Odin run produced the same log after excluding timing lines, including
 all commands, samples, item pickups, deaths and chat. The two reference
 modes also agreed with each other.
+
+## Full single-player matches
+
+From the repository root, set `Q3_ROOT` to the installation directory
+containing `baseq3`. Run
+
+```sh
+mkdir -p build/finish
+odin build tools/reference-bots/tiers -thread-count:2 -o:speed -out:build/finish/tiers
+sh tools/reference-bots/tiers.sh "$Q3_ROOT"
+```
+
+Append arena names to select or repeat maps in order, for example
+`q3dm1 q3dm2 q3dm1 q3dm2`. The wrapper creates a fresh home.
+The full run keeps one client and local server process alive for the first
+two tiers, disconnecting between arenas. It runs the stock game modules
+with 50 ms frames, skill 3, placeholder media handles and sound off.
+Each `spmap` uses the arena's own opponents and frag limit. The local
+player moves forward, turns, jumps and presses attack periodically to fire
+and respawn. A stationary player can go a long time without meeting the
+opponent on q3dm2.
+
+The check requires intermission with the winning score at or above the
+arena limit within 30 minutes of game time. Every expected bot must have
+moved on more than ten frames and pressed attack. Either side can win.
+For menu progression and saved awards see the separate
+[campaign check](../reference-play/README.md#single-player-campaign).
+
+Every 30 seconds of game time and at intermission, `memory` reports arena,
+elapsed milliseconds, leading score, live bytes, live allocations and peak
+bytes since initialization. The same counters are sampled after disconnect.
+`activity` reports cumulative bot movement and attack frames, followed by
+permanent bytes in the engine and local server hunks. `settings` gives the
+number and logical size of retained shell variables including strings.
+`outstanding` counts
+live allocations after teardown and must be zero, as must
+`bad_frees`. The tracker measures
+Odin allocations through the context allocator. It excludes process RSS,
+stack space, external libraries and GPU memory.
+
+### Linux x86-64 run on engine revision `d98a3c0`
+
+| Arena | Active bots | Winning score | Game seconds | Live bytes after disconnect |
+| --- | ---: | ---: | ---: | ---: |
+| q3dm1 | 1 | 10 | 156.95 | 140,817,944 |
+| q3dm2 | 1 | 10 | 285.95 | 140,818,074 |
+| q3dm3 | 2 | 15 | 418.20 | 140,818,240 |
+| q3tourney1 | 1 | 10 | 160.35 | 140,818,245 |
+| q3dm4 | 3 | 20 | 349.60 | 140,818,406 |
+| q3dm5 | 2 | 15 | 395.45 | 140,818,406 |
+| q3dm6 | 5 | 20 | 314.00 | 140,818,739 |
+| q3tourney2 | 1 | 10 | 297.70 | 140,818,744 |
+
+All eight games finished in 39 minutes 38.2 seconds of simulated play.
+Peak tracked memory was 187,544,787 bytes. Permanent hunk usage stayed at
+6,682,080 and 5,367,712 bytes at each sample. Live allocations after
+disconnect rose from 1,812 to 1,830 across the arenas, an increase of
+800 bytes. Teardown released all tracked allocations.
