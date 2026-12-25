@@ -8,6 +8,7 @@ import "../../src/play"
 import sh "../../src/shell"
 
 draws:int
+rect:[4]f32
 
 startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
     media:=initial
@@ -16,8 +17,8 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
         "+set","net_port","0","+set","s_initsound","0")
     defer delete(args)
     append(&args,..os.args[6:])
-    media.render.draw_stretch_pic=proc(_:rawptr,_,_,_,_,_,_,_,_:f32,id:i32)->core.Kind {
-        if id==42 do draws+=1
+    media.render.draw_stretch_pic=proc(_:rawptr,x,y,w,h,_,_,_,_:f32,id:i32)->core.Kind {
+        if id==42 { draws+=1; rect={x,y,w,h} }
         return .None
     }
     p.upload=proc(_: ^play.Program,_:int,_:string,w,h:int,rgba:[]byte)->(i32,core.Kind) {
@@ -35,6 +36,19 @@ startup :: proc(p:^play.Program,initial:sh.Media)->core.Kind {
         movie:=p.movies[p.fullscreen-1]
         fmt.eprintln("Startup",movie.name,"frames",movie.frames)
         if movie.name!=expected || draws==0 do return play.fail(p,"Wrong or missing first draw")
+        // Simulate a configure after the first upload, retaining the
+        // recorder and the old module config until the movie ends.
+        {
+            before,slot:=movie.frames,p.fullscreen
+            p.display=new(play.Display)
+            defer play.close_display(p)
+            play.set_pixels(p.display,1280,800)
+            p.display.resize_at=p.wall+200
+            draws=0
+            play.frame(p,100) or_return
+            if draws==0 || rect!=([4]f32{0,0,1280,800}) || p.fullscreen!=slot ||
+               p.movies[slot-1]!=movie || movie.frames<=before { return play.fail(p,"Movie resize failed") }
+        }
         if expected=="video/idlogo.RoQ" {
             for _ in 0..<300 {
                 play.frame(p,50) or_return

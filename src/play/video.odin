@@ -94,7 +94,13 @@ draw_movie :: proc(p:^Program,id:int)->core.Kind {
     if id<0 || id>=len(p.movies) || p.movies[id]==nil do return .None
     m,v:=&p.modules.media,p.movies[id]
     if m.render.draw_stretch_pic==nil || v.shader==0 do return .None
-    w,h:=f32(m.config.width)/640,f32(m.config.height)/480
+    // System movies draw directly into the live 2D viewport. The VM's
+    // cached dimensions stay fixed until the deferred vid_restart.
+    width,height:=m.config.width,m.config.height
+    if d:=p.display; d!=nil && p.fullscreen==id+1 {
+        width,height=d.scene.config.width,d.scene.config.height
+    }
+    w,h:=f32(width)/640,f32(height)/480
     r:=v.rect
     return m.render.draw_stretch_pic(m.render.data,f32(r[0])*w,f32(r[1])*h,f32(r[2])*w,f32(r[3])*h,0,0,1,1,v.shader)
 }
