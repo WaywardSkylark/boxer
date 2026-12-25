@@ -29,6 +29,24 @@ static void attach(refEntity_t *p,refEntity_t *e,const char *key) {
 static void fixed_scene(const char *job,refdef_t *r) {
     refEntity_t e[4]={0};
     int n=0;
+    if(!strcmp(job,"weapon")) {
+        fixed_model(e,"models/weapons2/machinegun/machinegun.md3",NULL,2102,70,610,180);
+        fixed_model(e+1,"models/weapons2/machinegun/machinegun_flash.md3",NULL,0,0,0,0);
+        attach(e,e+1,"tag_flash");
+        for(int i=0;i<2;i++) {
+            e[i].renderfx=RF_DEPTHHACK|RF_FIRST_PERSON|RF_NOSHADOW;
+            gl.AddRefEntityToScene(e+i);
+        }
+        gl.AddLightToScene(e[1].origin,200,1,1,0);
+        return;
+    }
+    if(!strcmp(job,"fog")) {
+        fixed_model(e,"models/powerups/armor/armor_yel.md3",NULL,
+                    r->vieworg[0]-80,r->vieworg[1],r->vieworg[2]-10,45);
+        gl.AddRefEntityToScene(e);
+        return;
+    }
+    if(!strcmp(job,"metal") || !strcmp(job,"lava") || !strcmp(job,"curve")) return;
     if(!strcmp(job,"world") || !strcmp(job,"sky") || !strcmp(job,"flare")) return;
     int lit=!strcmp(job,"lit");
     if(!lit) {
@@ -55,6 +73,17 @@ static void fixed_scene(const char *job,refdef_t *r) {
                 e[i].shadowPlane=pos[2]-23;
             }
             gl.AddLightToScene(light,180,1,0.7f,0.3f);
+#ifdef VIEW_HD
+            if(host.Cvar_VariableIntegerValue("cg_shadows")==1) {
+                polyVert_t v[4]={0};
+                for(int i=0;i<4;i++) {
+                    v[i].st[0]=(i==1 || i==2); v[i].st[1]=(i>=2);
+                    VectorSet(v[i].xyz,pos[0]+(v[i].st[0]-0.5f)*48,pos[1]+(v[i].st[1]-0.5f)*48,pos[2]-23.9f);
+                    memset(v[i].modulate,207,4);
+                }
+                gl.AddPolyToScene(gl.RegisterShader("markShadow"),4,v,1);
+            }
+#endif
         }
     } else if(!strcmp(job,"items")) {
         const char *path[]={"models/powerups/armor/armor_yel.md3","models/weapons2/rocketl/rocketl.md3",
@@ -84,4 +113,15 @@ static void fixed_scene(const char *job,refdef_t *r) {
         n=1;
     }
     for(int i=0;i<n;i++) gl.AddRefEntityToScene(&e[i]);
+#ifdef VIEW_HD
+    if(lit) {
+        qhandle_t quad=gl.RegisterShader("powerups/quad");
+        if(!quad) exit(9);
+        for(int i=0;i<n;i++) {
+            e[i].customShader=quad;
+            e[i].renderfx=RF_NOSHADOW;
+            gl.AddRefEntityToScene(e+i);
+        }
+    }
+#endif
 }

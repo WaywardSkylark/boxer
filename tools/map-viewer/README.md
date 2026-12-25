@@ -445,3 +445,32 @@ following checks use half-open bounds in frame 35.
   distant beams and textured edges. Their distribution is consistent
   with triangle coverage, depth and texture sampling differences.
   The exact cause of every isolated pixel has not been established.
+
+### Fullscreen quality comparison
+
+Use the existing Release build of ioquake3 made with CMake and Unix
+Makefiles. Set `REF` to the matching source tree and `IOQ_BIN` to its
+`build/Release` directory. From the repository root run
+
+```sh
+sh tools/map-viewer/build.sh
+VIEW_CASES=quality bash tools/map-viewer/views.sh "$Q3_ROOT"
+```
+
+Use `VIEW_CASES=menu-best`, `max` or `max-aniso` to isolate one profile.
+Set e.g. `VIEW_JOBS="sky lit"` to run a subset. Each profile uses
+1920×1080, full texture resolution, no compression, trilinear filtering,
+lightmaps, dynamic lights, detail textures and sky. The menu profile
+uses curve error 4, LOD bias 0 and a fixed shadow mark. Max uses error
+1, bias −2, high quality mipmaps, flares and stencil shadows. Its lit
+view repeats with projected shadows. Max-aniso requests the device
+limit on each backend as a separate ioquake3 comparison.
+
+The offscreen GL1 module is relinked in temporary storage. It enables
+fullscreen and hardware gamma for the original color mapping calculations.
+The AVI readback applies the resulting table once. The harness checks
+that 64 maps to 128 at gamma 1 with one overbright bit. No display ramp
+is installed. The viewer submits the same controls through client setup
+and logs unimplemented controls. It does no brightness compensation.
+The usual error limits still apply and all views run after a comparison
+failure. See `tools/map-viewer/build/last-views` for the output folder.
