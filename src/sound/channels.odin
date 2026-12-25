@@ -13,7 +13,7 @@ RING :: 16384
 Channel :: struct {
     effect:^Effect,
     entity,kind,allocated,start:int,
-    fixed,full:bool,
+    fixed:bool,
     origin:Vec,
     gain:Pair,
     scale:f32,
@@ -120,8 +120,7 @@ start :: proc(m:^Mixer,fx:^Effect,entity,kind,ms:int,origin:^Vec=nil,local:=fals
     if id<0 do return false
     pos:=origin!=nil ? origin^ : m.sources[entity].origin
     m.channels[id]=Channel{effect=fx,entity=entity,kind=kind,allocated=ms,start= -1,
-        fixed=origin!=nil,origin=pos,gain={127,127},scale=1,
-        full=entity==m.listener && square(pos-m.head)<=48*48}
+        fixed=origin!=nil,origin=pos,gain={127,127},scale=1}
     return true
 }
 
@@ -148,7 +147,12 @@ listen :: proc(m:^Mixer,entity:int,head,left:Vec)->bool {
     if entity<0 || entity>=len(m.sources) do return false
     m.listener,m.head,m.left=entity,head,left
     for &ch in m.channels {
-        if ch.effect==nil || ch.full do continue
+        if ch.effect==nil do continue
+        // The player followed by a spectator may change mid-sound.
+        if ch.entity==entity {
+            ch.gain={127,127}
+            continue
+        }
         ch.gain=spatial(m,ch.fixed ? ch.origin : m.sources[ch.entity].origin,127)
     }
     merged:[1024]bool

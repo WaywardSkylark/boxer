@@ -107,3 +107,30 @@ raw_levels :: proc(t:^testing.T) {
     mix(&m,8*RING,out[:])
     testing.expect(t,out[0].x==138)
 }
+
+@(test)
+listener_change :: proc(t:^testing.T) {
+    m:Mixer
+    init(&m)
+    defer stop_all(&m)
+    data:=fixture()
+    fx,ok:=load(data[:],m.rate)
+    defer release(&fx)
+    testing.expect(t,ok && position(&m,0,{100,0,0}))
+    testing.expect(t,start(&m,&fx,0,1,0))
+    testing.expect(t,start(&m,&fx,1,1,0))
+    for listener in ([3]int{0,1,0}) {
+        testing.expect(t,listen(&m,listener,{},{0,1,0}))
+        count:=0
+        for ch in m.channels {
+            if ch.effect==nil do continue
+            count+=1
+            if ch.entity==listener {
+                testing.expect(t,ch.gain==Pair{127,127})
+            } else {
+                testing.expect(t,ch.gain.x<127 && ch.gain.y<127)
+            }
+        }
+        testing.expect(t,count==2)
+    }
+}
