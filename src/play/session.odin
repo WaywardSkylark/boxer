@@ -176,6 +176,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         return connect(p,arg,peer)
     case c.same(cmd,"game_restart"): return restart_game(p,arg)
     case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):
+        mode_settings(con) or_return
         // The original UI selects a mod with fs_game followed by vid_restart.
         if mod:=get(p,"fs_game"); !p.shell.server.active && mod!=p.mounted {
             return restart_game(p,mod)
