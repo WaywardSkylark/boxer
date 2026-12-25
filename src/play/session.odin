@@ -89,34 +89,40 @@ load_game :: proc(p:^Program,restart:=false)->core.Kind {
     return .None
 }
 
-stop_record :: proc(p:^Program)->core.Kind {
-    if p.recording=="" do return .None
-    defer {
-        delete(p.recording)
-        delete(p.recorded)
-        p.recording,p.recorded="",nil
-    }
+finish_record :: proc(p:^Program,ok:bool) {
+    if p.demo_stream==nil do return
+    closed:=files.close_append(p.demo_stream)
+    p.demo_stream=nil
+    if !closed || !ok do c.say(&p.shell.console,"Demo recording stopped: write failed.\n")
+}
+
+stop_record :: proc(p:^Program) {
+    if p.demo_stream==nil do return
     if p.client.recording!=nil do cl.stop_recording(&p.client)
-    if p.recorder.failed do return fail(p,"Demo recording failed")
-    return files.write_home(&p.fs,p.recording,p.recorded[:])
+    finish_record(p,!p.recorder.failed)
 }
 
 demo_path :: proc(name:string)->string {
     return strings.concatenate({"demos/",name,strings.has_suffix(name,".dm_71") ? "" : ".dm_71"})
 }
 record :: proc(p:^Program,name:string)->core.Kind {
-    if p.recording!="" || p.client.playback || p.client.state!=.Active do return .None
+    if p.demo_stream!=nil || p.client.playback || p.client.state!=.Active do return .None
     path:=demo_path(name)
     defer delete(path)
-    if !files.safe_path(path) do return fail(p,"Bad demo name")
+    target:=strings.concatenate({current_game(p),"/",path})
+    defer delete(target)
+    if files.safe_path(path) do p.demo_stream=files.open_append(&p.fs,target,true)
+    if p.demo_stream==nil {
+        c.say(&p.shell.console,"Could not open demo for recording.\n")
+        return .None
+    }
     p.recorder={dst=p,write=proc(host:rawptr,data:[]byte)->bool {
-        buf:=&(cast(^Program)host).recorded
-        n:=len(buf)
-        append(buf,..data)
-        return len(buf)==n+len(data)
+        game:=cast(^Program)host
+        if files.append_bytes(game.demo_stream,data) do return true
+        finish_record(game,false)
+        return false
     }}
-    p.recording=strings.concatenate({current_game(p),"/",path})
-    if !cl.record(&p.client,&p.recorder) do return fail(p,"Cannot record demo")
+    if !cl.record(&p.client,&p.recorder) do finish_record(p,false)
     return .None
 }
 
@@ -235,7 +241,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
             if !ok do return record(p,name)
             files.close(&f)
         }
-    case c.same(cmd,"stoprecord"): return stop_record(p)
+    case c.same(cmd,"stoprecord"): stop_record(p)
     case c.same(cmd,"demo"):
         if arg=="" do return .None
         leave(p) or_return

@@ -6,13 +6,14 @@ import "core:mem"
 import "core:os"
 import "core:strings"
 import "../../src/play"
+import "../../src/files"
 import "../../src/core"
 import c "../../src/console"
 import sh "../../src/shell"
 
 stream:^os.File
 calls,images:int
-timing_line:bool
+timing_line,write_warning:bool
 
 save :: proc(ptr:rawptr,n:int) {
     wrote,err:=os.write_ptr(stream,ptr,n)
@@ -49,6 +50,7 @@ run :: proc(p:^play.Program)->core.Kind {
     p.log=proc(msg:string){
         if strings.contains(msg," frames ") && strings.contains(msg," seconds ") &&
            strings.contains(msg," fps ") && strings.has_suffix(msg," ms\n") { timing_line=true }
+        if strings.contains(msg,"Demo recording stopped") do write_warning=true
         fmt.eprint(msg)
     }
     if len(os.args)>4 && os.args[4]=="scene" do play.display(p,false) or_return
@@ -92,7 +94,27 @@ run :: proc(p:^play.Program)->core.Kind {
     }
     if p.audio.count==0 || p.audio.cursor<=0 do return play.fail(p,"No sound submitted")
     p.trace=nil
-    c.add(con,"stoprecord\nset cl_freezeDemo 1\ndemo loop\n")
+    path:=strings.concatenate({dir,"/demos/loop.dm_71"})
+    defer delete(path)
+    f,err:=os.open(path,{.Read})
+    if err!=nil do return play.fail(p,"Missing live recording")
+    size,stat_err:=os.file_size(f)
+    os.close(f)
+    if stat_err!=nil || size<=8 do return play.fail(p,"Demo was buffered until stoprecord")
+    play.stop_record(p)
+    play.record(p,"broken") or_return
+    // Force the same sticky writer failure as a disk error, then deliver packets.
+    large:=make([]byte,256*1024+1)
+    defer delete(large)
+    if p.demo_stream==nil || files.append_bytes(p.demo_stream,large) do return play.fail(p,"Writer failure setup")
+    for _ in 0..<30 {
+        play.frame(p,16) or_return
+        if p.client.recording==nil do break
+    }
+    if !write_warning || p.client.state!=.Active || p.demo_stream!=nil || p.client.recording!=nil {
+        return play.fail(p,"Demo failure did not stop only the recording")
+    }
+    c.add(con,"set cl_freezeDemo 1\ndemo loop\n")
     for _ in 0..<10 {
         play.frame(p,16) or_return
         if p.clock.active do break

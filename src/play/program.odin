@@ -41,8 +41,7 @@ Program :: struct {
     demo:[dynamic]byte,
     remaining:[]byte,
     recorder:cl.Recorder,
-    recorded:[dynamic]byte,
-    recording:string,
+    demo_stream:^files.Append_Stream,
     frames,played,packets:int,
     benchmark:Demo_Timing,
     events,draw:proc(^Program)->core.Kind,
@@ -233,7 +232,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 }
 
 leave :: proc(p:^Program)->core.Kind {
-    record_err:=stop_record(p)
+    stop_record(p)
     cl.disconnect(&p.client,"")
     if p.initialized do update_guid(p)
     unload(p)
@@ -245,7 +244,6 @@ leave :: proc(p:^Program)->core.Kind {
     p.client.playback=false
     p.modules.connect_count=0
     p.clock={}
-    if record_err!=.None do return record_err
     if server_err!=.None do return server_err
     c.set(&p.shell.console,"sv_running","0",.Engine) or_return
     return p.engine.errors.pending
