@@ -5,10 +5,13 @@ import sys
 from PIL import Image, ImageChops, ImageStat
 
 base = Path(sys.argv[1])
-raw = base.with_suffix(".bgr")
-ref = Image.frombytes("RGB", (960, 600), raw.read_bytes(), "raw", "BGR", 0, -1)
+if len(sys.argv) > 2:
+    ref = Image.open(sys.argv[2]).convert("RGB")
+else:
+    raw = base.with_suffix(".bgr")
+    ref = Image.frombytes("RGB", (960, 600), raw.read_bytes(), "raw", "BGR", 0, -1)
+    raw.unlink()
 ref.save(base.with_suffix(".gl.png"))
-raw.unlink()
 viewer = Image.open(base.with_suffix(".png")).convert("RGB")
 diff = ImageChops.difference(ref, viewer)
 diff.save(base.with_suffix(".diff.png"))

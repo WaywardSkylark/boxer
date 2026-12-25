@@ -21,6 +21,8 @@ Options :: struct {
 	view: scene.View,
 	fixed, benchmark, validation, inspect, frozen: bool,
 	ms:int,
+	probe:string,
+	passes:int,
 }
 
 options :: proc(args: []string) -> (o: Options, ok: bool) {
@@ -31,6 +33,12 @@ options :: proc(args: []string) -> (o: Options, ok: bool) {
 			if args[i] == "--root" { o.root = args[i+1] }
 			else { o.png = args[i+1] }
 			i += 1
+		case "--passes":
+			if i+2>=len(args) {return}
+			o.probe=args[i+1]
+			o.passes,_=strconv.parse_int(args[i+2])
+			if o.passes<1 || o.passes>8 {return}
+			i+=2
 		case "--job":
 			i+=1
 			if i>=len(args) {return}
@@ -203,6 +211,16 @@ run :: proc(a: ^App) -> engine.Kind {
 	read_map(a) or_return
 	if a.o.job!="" {return job(a)}
 	scene.build(&a.level,&a.w,&a.files) or_return
+	if a.o.probe!="" {
+		found:=false
+		for &group in a.level.groups {
+			if strings.equal_fold(world.name(a.w.shaders[group.shader].name[:]),a.o.probe) {
+				group.program.count=min(group.program.count,a.o.passes)
+				found=true
+			}
+		}
+		if !found {return engine.raise_error(&a.e.errors,.Drop,"No surface for shader probe")}
+	}
 	a.level.time=f32(a.o.ms)*0.001
 	a.view = a.o.fixed ? a.o.view : scene.spawn(a.w.entities)
 	if a.o.inspect { return inspect(a) }
