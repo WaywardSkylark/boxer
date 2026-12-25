@@ -56,6 +56,14 @@ static void scene(const refdef_t *input) {
     const char *job=getenv("VIEW_JOB");
     if(job && *job) fixed_scene(job,&v);
     else for(int i=0;i<nentities;i++) gl.AddRefEntityToScene(&entities[i]);
+    // Allow a complete fade-in between two successive GL1 frames.
+    static int warmed;
+    if(job && !strcmp(job,"flare") && !warmed) {
+        warmed=1;
+        v.time-=200;
+        gl.RenderScene(&v);
+        return;
+    }
     gl.RenderScene(&v);
     gl.TakeVideoFrame(W,H,readback,encoded,qfalse);
     requested=1;

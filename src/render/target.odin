@@ -193,7 +193,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 		           {.COLOR_ATTACHMENT, .TRANSFER_SRC}, {.COLOR}) or_return
 		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
 	}
-	if r.gamma!=1 && r.window!=nil do gamma_setup(r) or_return
+	if r.gamma!=1 do gamma_setup(r) or_return
 	create_pass(r) or_return
 	create_pipeline(r) or_return
 	for &a in t.attachments {

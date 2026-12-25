@@ -29,19 +29,33 @@ static void attach(refEntity_t *p,refEntity_t *e,const char *key) {
 static void fixed_scene(const char *job,refdef_t *r) {
     refEntity_t e[4]={0};
     int n=0;
-    axis(r->viewaxis,180);
-    VectorSet(r->vieworg,2112,64,616);
-    if(!strcmp(job,"player")) {
+    if(!strcmp(job,"world") || !strcmp(job,"sky") || !strcmp(job,"flare")) return;
+    int lit=!strcmp(job,"lit");
+    if(!lit) {
+        axis(r->viewaxis,180);
+        VectorSet(r->vieworg,2112,64,616);
+    }
+    if(lit || !strcmp(job,"player")) {
+        vec3_t pos={2032,64,606};
+        if(lit && sscanf(getenv("VIEW_PLAYER"),"%f %f %f",pos,pos+1,pos+2)!=3) exit(8);
         const char *part[]={"lower","upper","head"};
         for(int i=0;i<3;i++) {
             char name[64],skin[64];
             snprintf(name,sizeof name,"models/players/sarge/%s.md3",part[i]);
             snprintf(skin,sizeof skin,"models/players/sarge/%s_default.skin",part[i]);
-            fixed_model(&e[i],name,skin,2032,64,606,25);
+            fixed_model(&e[i],name,skin,pos[0],pos[1],pos[2],lit?110:25);
         }
         fixed_model(&e[3],"models/weapons2/machinegun/machinegun.md3",NULL,0,0,0,0);
         attach(e,e+1,"tag_torso");attach(e+1,e+2,"tag_head");attach(e+1,e+3,"tag_weapon");
         n=4;
+        if(lit) {
+            vec3_t light={pos[0]+48,pos[1]+40,pos[2]+96};
+            for(int i=0;i<n;i++) {
+                e[i].renderfx|=RF_SHADOW_PLANE;
+                e[i].shadowPlane=pos[2]-23;
+            }
+            gl.AddLightToScene(light,180,1,0.7f,0.3f);
+        }
     } else if(!strcmp(job,"items")) {
         const char *path[]={"models/powerups/armor/armor_yel.md3","models/weapons2/rocketl/rocketl.md3",
                             "models/powerups/health/medium_cross.md3"};

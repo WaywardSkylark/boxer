@@ -18,6 +18,7 @@ import scene "../../src/render/mapscene"
 
 Options :: struct {
 	root, name, png, job: string,
+	setting, value:string,
 	view: scene.View,
 	fixed, benchmark, validation, inspect, frozen: bool,
 	ms:int,
@@ -38,6 +39,10 @@ options :: proc(args: []string) -> (o: Options, ok: bool) {
 			o.probe=args[i+1]
 			o.passes,_=strconv.parse_int(args[i+2])
 			if o.passes<1 || o.passes>8 {return}
+			i+=2
+		case "--setting":
+			if i+2>=len(args) {return}
+			o.setting,o.value=args[i+1],args[i+2]
 			i+=2
 		case "--job":
 			i+=1
@@ -66,6 +71,7 @@ options :: proc(args: []string) -> (o: Options, ok: bool) {
 			o.name = strings.trim_suffix(strings.trim_prefix(args[i],"maps/"),".bsp")
 		}
 	}
+	if o.setting!="" && (o.job=="" || (o.png=="" && !o.inspect)) {return}
 	ok = o.name != "" && o.root != "" && fs.safe_path(o.name) && (!o.benchmark || o.png != "")
 	return
 }
@@ -210,6 +216,7 @@ fly :: proc(a: ^App) -> engine.Kind {
 run :: proc(a: ^App) -> engine.Kind {
 	start := time.tick_now()
 	read_map(a) or_return
+	if a.o.setting!="" {return setting_view(a)}
 	if a.o.job!="" {return job(a)}
 	scene.build(&a.level,&a.w,&a.files) or_return
 	if a.o.probe!="" {
@@ -256,7 +263,7 @@ execute :: proc(o: Options) -> bool {
 main :: proc() {
 	o,ok := options(os.args[1:])
 	if !ok {
-		fmt.eprintln("usage: map-viewer --root DIR MAP [--png FILE] [--view X Y Z PITCH YAW] [--time MS] [--benchmark] [--validation] [--inspect]")
+		fmt.eprintln("usage: map-viewer --root DIR MAP [--png FILE] [--view X Y Z PITCH YAW] [--time MS] [--benchmark] [--validation] [--inspect] [--job NAME --setting CVAR VALUE]")
 		os.exit(2)
 	}
 	tracker: mem.Tracking_Allocator

@@ -27,6 +27,14 @@ gamma_setup :: proc(r:^Renderer)->engine.Kind {
 	sub:=vk.SubpassDescription{pipelineBindPoint=.GRAPHICS,colorAttachmentCount=1,pColorAttachments=&color}
 	info:=vk.RenderPassCreateInfo{sType=.RENDER_PASS_CREATE_INFO,attachmentCount=1,pAttachments=&desc,
 		subpassCount=1,pSubpasses=&sub}
+	// Offscreen comparisons copy the same final image instead of presenting it.
+	dep:=vk.SubpassDependency{srcSubpass=0,dstSubpass=vk.SUBPASS_EXTERNAL,
+		srcStageMask={.COLOR_ATTACHMENT_OUTPUT},srcAccessMask={.COLOR_ATTACHMENT_WRITE},
+		dstStageMask={.TRANSFER},dstAccessMask={.TRANSFER_READ}}
+	if r.window==nil {
+		desc.finalLayout=.TRANSFER_SRC_OPTIMAL
+		info.dependencyCount,info.pDependencies=1,&dep
+	}
 	check(r,vk.CreateRenderPass(r.device,&info,nil,&g.pass),"Gamma pass") or_return
 	vert:=shader(r,#load("shaders/gamma.vert.spv")) or_return
 	defer vk.DestroyShaderModule(r.device,vert,nil)
