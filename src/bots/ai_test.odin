@@ -200,3 +200,45 @@ first_pad_exit :: proc(t:^testing.T) {
     result:=move_goal(&lib,&ms,Goal{area=1},TFL_DEFAULT)
     testing.expect(t,result.travel==18 && ms.previous==2 && ms.reach==3)
 }
+
+@(test)
+airborne_movers :: proc(t:^testing.T) {
+    lib:Library
+    defer shutdown(&lib)
+    lib.imports.model_bounds=test_bounds
+    m:=test_map(5)
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    mover:=&lib.nav.entities[1]
+    mover.kind,mover.model=4,7
+    r:=Reach{travel=19,face=(1<<16)|7,edge=0xffc0,end={70,0,40}}
+    ms:Move_State
+    for x in ([3]f32{10,5,150}) {
+        ms.origin={x,0,8}
+        bi:Input
+        result:Move_Result
+        travel(&lib,&ms,r,&bi,&result,true)
+        if x==5 {
+            testing.expect(t,bi.speed==0 && result.dir==Vec{})
+        } else {
+            testing.expect(t,bi.speed==min(4*x,400) && bi.dir==Vec{-1,0,0} && result.dir==bi.dir)
+        }
+    }
+    // Signed endpoint -64. At 16 units the bot still aims at the center.
+    ms.origin={10,0,8}
+    mover.origin.x= -48
+    bi:Input
+    result:Move_Result
+    travel(&lib,&ms,r,&bi,&result,true)
+    testing.expect(t,bi.speed==232 && bi.dir.x== -1)
+    mover.origin.x= -54
+    travel(&lib,&ms,r,&bi,&result,true)
+    testing.expect(t,bi.speed==360 && bi.dir==Vec{10,0,0} && result.dir==bi.dir)
+    // The elevator chooses whichever endpoint is closer in height.
+    r.travel=11
+    for z in ([2]f32{0,40}) {
+        result={}
+        ms.origin.z=z
+        travel(&lib,&ms,r,&bi,&result,true)
+        testing.expect(t,bi.speed==300 && bi.dir.x==(z==0 ? -1 : 1) && result.dir==Vec{})
+    }
+}

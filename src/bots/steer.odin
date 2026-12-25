@@ -309,21 +309,65 @@ steer_physics :: proc(lib: ^Library) -> Physics {
     return Physics{step=variable(lib,"sv_step","18").value,barrier=variable(lib,"sv_maxbarrier","32").value,
         gravity=variable(lib,"sv_gravity","800").value}
 }
-ride :: proc(lib: ^Library,ms: ^Move_State,r: Reach,res: ^Move_Result) -> (Vec,f32) {
+
+mover_geometry :: proc(lib:^Library,r:Reach) -> (center:Vec,height:f32,ok:bool) {
     model := int(r.face&65535)
-    center,ok := mover_origin(&lib.nav,model)
-    if !ok || lib.imports.model_bounds==nil {
+    origin,found := mover_origin(&lib.nav,model)
+    if !found || lib.imports.model_bounds==nil do return
+    lo,hi,valid := lib.imports.model_bounds(lib.host,model,{})
+    return origin+(lo+hi)*0.5,hi.z-lo.z,valid
+}
+
+bob_axis :: proc(r:Reach) -> int {
+    return r.face>>16&1!=0 ? 0 : r.face>>16&2!=0 ? 1 : 2
+}
+
+// BotFinishTravel_Elevator and BotFinishTravel_FuncBobbing.
+finish_ride :: proc(lib:^Library,ms:^Move_State,r:Reach,bi:^Input,res:^Move_Result) {
+    center,_,ok := mover_geometry(lib,r)
+    if !ok {res.failure=1; return}
+    bottom := center
+    bottom.z = r.start.z
+    dir := bottom-ms.origin
+    exit := r.end-ms.origin
+    if r.travel&TRAVEL_MASK==11 {
+        if abs(exit.z)<=abs(dir.z) do dir=exit
+        normalize(&dir)
+        move_input(bi,dir,300)
+        return
+    }
+    axis := bob_axis(r)
+    delta := center[axis]-f32(i16(r.edge))
+    if abs(delta)<16 {
+        // id uses the distance to the exit for speed, but sends the
+        // platform's remaining signed displacement as the direction.
+        if ms.flags&4==0 do exit.z=0
+        else do res.flags|=2
+        speed := 360-(360-6*min(normalize(&exit),60))
+        res.dir[axis]=delta
+        if speed>5 do move_input(bi,res.dir,speed)
+        return
+    }
+    if ms.flags&4==0 do dir.z=0
+    dist := normalize(&dir)
+    if dist>5 {
+        res.dir=dir
+        move_input(bi,dir,400-(400-4*min(dist,100)))
+    }
+}
+
+ride :: proc(lib: ^Library,ms: ^Move_State,r: Reach,res: ^Move_Result) -> (Vec,f32) {
+    center,height,ok := mover_geometry(lib,r)
+    if !ok {
         res.failure = 1
         return {},0
     }
-    lo,hi,_ := lib.imports.model_bounds(lib.host,model,{})
-    center += (lo+hi)*0.5
     bob := r.travel&TRAVEL_MASK==19
     dist := length(r.end-ms.origin)
     // Bobbing platforms pack their axis and two signed endpoints in the reach.
-    axis := r.face>>16&1!=0 ? 0 : r.face>>16&2!=0 ? 1 : 2
+    axis := bob_axis(r)
     at_end := abs(center[axis]-f32(i16(r.edge)))<24
-    waiting := bob ? abs(center[axis]-f32(r.edge>>16))>16 : center.z+(hi.z-lo.z)*0.5>=r.start.z
+    waiting := bob ? abs(center[axis]-f32(r.edge>>16))>16 : center.z+height*0.5>=r.start.z
     if res.flags&(64|128)!=0 {
         if (!bob && abs(ms.origin.z-r.end.z)<steer_physics(lib).barrier) || (bob && at_end) {
             d := flat(r.end-ms.origin)
@@ -381,13 +425,16 @@ travel :: proc(lib: ^Library,ms: ^Move_State,r: Reach,bi: ^Input,res: ^Move_Resu
             res.view,res.dir = angles(dir),dir
             res.flags |= 1
             return
-        case 5,11,19:
-            if kind==5 && ms.jump==0 do return
+        case 11,19:
+            finish_ride(lib,ms,r,bi,res)
+            return
+        case 5:
+            if ms.jump==0 do return
             dir = flat(r.end-p)
             dist := normalize(&dir)
             v := flat(r.end-r.start)
             normalize(&v)
-            if kind==5 && dot(dir,v)< -0.5 && dist<24 do return
+            if dot(dir,v)< -0.5 && dist<24 do return
             res.dir = dir
             move_input(bi,dir,400)
             return
