@@ -5,7 +5,7 @@ Start at the root of a new checkout with the prerequisites in the
 source, reference binaries, shader compiler or generated files from a previous
 build are required for the steps in this section.
 
-| Platform | Build | Run the 19 unit-test packages |
+| Platform | Build | Run the 20 unit-test packages |
 | --- | --- | --- |
 | Linux x86-64 | `./build.sh` | `./build.sh test` |
 | Windows x64, PowerShell | `.\build.ps1` | `.\build.ps1 test` |
@@ -27,7 +27,7 @@ An unexpected library name alone will not fail the check. The script
 deletes the temporary build on exit.
 
 The entry point is `src/main.odin`. The client and server call the
-interpreter in `src/vm` and the bot code in `src/bots`. The program uses
+QVM runner in `src/vm` and the bot code in `src/bots`. The program uses
 Odin's core and vendor packages, system libraries, SDL3 and a dynamically
 loaded Vulkan implementation. None of the ioquake3 C code is compiled,
 linked or loaded by the engine. The game supplies QVM bytecode in PK3

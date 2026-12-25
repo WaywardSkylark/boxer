@@ -99,6 +99,20 @@ pause_menu :: proc(p:^play.Program)->core.Kind {
             return play.fail(p,"Restart stranded paused game")
         }
     }
+    // Leave a paused match for a new map, as the menus do.
+    escape_menu(p)
+    for _ in 0..<3 do play.frame(p,50) or_return
+    if play.number(p,"sv_paused")==0 do return play.fail(p,"Expected a paused match")
+    c.add(&p.shell.console,"spmap q3dm17\n")
+    for _ in 0..<250 {
+        play.frame(p,50) or_return
+        if sv.value(&p.server,"mapname")=="q3dm17" && p.client.state==.Active do break
+    }
+    level:=p.server.level.time
+    for _ in 0..<4 do play.frame(p,50) or_return
+    if sv.value(&p.server,"mapname")!="q3dm17" || p.client.state!=.Active || play.number(p,"sv_paused")!=0 || p.server.level.time!=level+200 {
+        return play.fail(p,"New map stayed paused")
+    }
     // A connected human counts before entering the world.
     for &cl in p.server.clients {
         if cl.state!=.Free do continue

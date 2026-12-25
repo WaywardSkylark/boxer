@@ -70,6 +70,8 @@ load_game :: proc(p:^Program,restart:=false)->core.Kind {
     unload(p)
     if !restart {
         sh.system_info(s,x) or_return
+        // A menu left open in the last match must not pause this one.
+        c.set(&s.console,"cl_paused","0",.Engine) or_return
         h.last_command=x.server_seq
         p.clock={}
         s.angles={}
@@ -197,6 +199,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         con.used=0
     case c.same(cmd,"disconnect"),c.same(cmd,"killserver"):
         leave(p) or_return
+        c.set(con,"ui_singlePlayerActive","0",.Engine) or_return
         return menu(p)
     case c.same(cmd,"map"),c.same(cmd,"devmap"),c.same(cmd,"spmap"),c.same(cmd,"spdevmap"):
         if arg=="" do return .None
@@ -224,6 +227,9 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         peer,ok:=resolve(arg)
         if !ok || peer.address==nil { c.say(con,"Bad server address\n"); return .None }
         leave(p) or_return
+        c.set(con,"ui_singlePlayerActive","0",.Engine) or_return
+        // The stock server page adds this address to the favorites.
+        c.set(con,"cl_currentServerAddress",arg,.Engine) or_return
         return connect(p,arg,peer)
     case c.same(cmd,"game_restart"): return restart_game(p,arg)
     case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):

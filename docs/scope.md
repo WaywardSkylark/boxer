@@ -7,7 +7,7 @@ executable. The following features are outside this target.
 | Area | Available | Left out |
 | --- | --- | --- |
 | Systems | Linux x86-64 and Windows x64 | Other targets, including macOS, web browsers and 32-bit systems |
-| Games | Quake III Arena data, interpreted QVM modules, prebuilt BSP and AAS maps | Team Arena, a general compatibility guarantee for mods, native game libraries, QVM machine-code compilation and map or navigation compilation |
+| Games | Quake III Arena data, QVM modules translated to x86-64 code or interpreted (`vm_game`, `vm_cgame`, `vm_ui`), prebuilt BSP and AAS maps | Team Arena, a general compatibility guarantee for mods, native game libraries, and map or navigation compilation |
 | Graphics | Vulkan 1.2, MD3 models and Quake III shader scripts | OpenGL, runtime renderer plug-ins, MDR and IQM models. Stencil shadows require a stencil attachment. |
 | Sound | SDL3 output, PCM WAV music and effects, RoQ audio | OpenAL, voice capture and voice chat, Mumble, Opus and in-game Ogg Vorbis playback. The separate Vorbis decoder has a standalone test. |
 | Video and demos | RoQ playback, manual recording and playback of protocol 71 demos | AVI or other video capture, automatic demo recording, demo name completion and timedemo log files. RoQ JPEG and hang chunks are skipped. |

@@ -16,7 +16,7 @@ try {
             $packages = @(
                 'core','protocol','console','files','vm','net','server','render',
                 'render/md3','render/script','render/mapscene','world','client',
-                'sound','sound/output','video','bots','shell','play'
+                'sound','sound/output','video','bots','shell','shell/sdl','play'
             )
             foreach ($package in $packages) {
                 $name = $package.Split('/')[-1]

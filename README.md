@@ -2,8 +2,8 @@
 
 iOdinquake3 is an Odin engine for Quake III Arena. The same executable
 runs the Vulkan client, a local game with bots, or a dedicated UDP server.
-The original UI, client game and server game run as interpreted QVM
-bytecode. The engine includes its own bot library.
+The original UI, client game and server game run from their QVM files,
+translated to x86-64 code as they load. The engine includes its own bot library.
 
 You need a separate Quake III Arena installation with
 `baseq3/pak0.pk3` through `pak8.pk3`. Set the base path to the **parent**
