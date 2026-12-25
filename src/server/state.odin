@@ -47,7 +47,7 @@ Client :: struct {
 Level :: struct {
     id, feed, time, first_id, restart_at: i32,
     residual: int,
-    loading: bool,
+    loading, restarting: bool,
     config: [1024]string,
     baseline: [1024]p.Entity,
 }

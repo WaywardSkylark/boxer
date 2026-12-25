@@ -81,6 +81,8 @@ bot_read :: proc(host: rawptr,name: string) -> (string,bool) {
 bot_command :: proc(host: rawptr,client: int,text: string) {
     s := cast(^Server)host
     if client<0 || client>=len(s.clients) || !s.clients[client].bot do return
+    // Bots speak while the game shuts down, after it closed its log.
+    if s.level.loading || s.level.restarting do return
     // EA commands enter ClientCommand directly and never the server console.
     line := strings.clone(text)
     defer delete(line)

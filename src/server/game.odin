@@ -139,6 +139,7 @@ initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
         s.level.time += 100
         s.now += 100
     }
+    s.level.restarting = false
     if !restart {
         for i in 1..<min(g.count,1023) {
             ent := shared(g,i)

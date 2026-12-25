@@ -202,3 +202,28 @@ link_reserved_slot :: proc(t:^testing.T) {
         testing.expect(t,e.errors.pending==.Drop)
     }
 }
+
+@(test)
+quiet_restart :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    commands:int
+    s.game=&commands
+    defer s.game=nil
+    s.event=proc(s:^Server,kind:Event,n:int)->(i32,core.Kind) {
+        if kind==.Command do (cast(^int)s.game)^+=1
+        return 0,.None
+    }
+    s.clients[0].bot=true
+    s.level.loading,s.level.restarting=false,true
+    bot_command(s,0,"say goodbye")
+    s.level.loading,s.level.restarting=true,false
+    bot_command(s,0,"say hello")
+    testing.expect_value(t,commands,0)
+    s.level.loading=false
+    bot_command(s,0,"say hello")
+    testing.expect_value(t,commands,1)
+}

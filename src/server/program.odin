@@ -109,6 +109,7 @@ restart_map :: proc(s: ^Server,delay: i32) -> core.Kind {
     for &cl in s.clients {
         if cl.state == .Primed do cl.old_time = s.level.restart_at
     }
+    s.level.restarting = true
     stop_game(s,true) or_return
     cm.reset_portals(&s.bsp)
     copy(g.module.memory,g.initial)
