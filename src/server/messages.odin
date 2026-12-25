@@ -152,6 +152,12 @@ send_snapshot :: proc(s: ^Server,cl: ^Client) -> core.Kind {
     m := p.Message{data=buf[:]}
     if !snapshot(s,cl,&m,snap,old) do return drop(s,cl,"Snapshot overflow")
     transmit(s,cl,&m)
+    // The in-process host can receive updated command acknowledgements
+    // between simulation ticks. UDP clients still observe their snaps interval.
+    if cl.address.address==nil {
+        cl.next_snapshot,cl.delayed=s.now,false
+        return .None
+    }
     interval:=int(f32(cl.interval)*c_scale(s))
     delay:=rate_delay(s,cl)
     cl.delayed=delay>interval

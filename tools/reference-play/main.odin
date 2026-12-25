@@ -84,15 +84,26 @@ run :: proc(p:^play.Program)->core.Kind {
     }
     if !p.ready || p.client.state!=.Active do return play.fail(p,"No active client")
     c.add(con,"record loop\n+forward\n")
+    repeats:=0
     for i in 0..<300 {
+        seq,stamp,clock:=p.client.latest.seq,p.client.latest.time,p.clock.time
         if i==40 do c.add(con,"-forward\n")
         if i==120 do c.add(con,"map_restart 0\n")
         play.frame(p,16) or_return
         if p.client.state!=.Active do return play.fail(p,"Lost active client")
+        // Drive the stock cgame through equal-time snapshots before restart.
+        if i>0 && i<120 {
+            snap:=p.client.latest
+            if snap.seq!=seq+1 || snap.time<stamp || p.clock.time<clock || snap.flags&1!=0 {
+                return play.fail(p,"Local snapshot gap, time reversal or rate delay")
+            }
+            if snap.time==stamp do repeats+=1
+        }
         if i==0 && (play.get(p,"activeAction")!="" || play.get(p,"first_snapshot")!="yes") {
             return play.fail(p,"First snapshot action did not run and clear")
         }
     }
+    if repeats==0 do return play.fail(p,"Missing equal-time snapshots")
     if p.audio.count==0 || p.audio.cursor<=0 do return play.fail(p,"No sound submitted")
     p.trace=nil
     path:=strings.concatenate({dir,"/demos/loop.dm_71"})

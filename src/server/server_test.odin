@@ -438,3 +438,25 @@ only_host_can_reclaim_bot_arena :: proc(t:^testing.T) {
     testing.expect(t,connect(s,addr,info)==.None && a.bot && b.bot)
     testing.expect(t,connect(s,{},host)==.None && a.bot && !b.bot && b.state==.Connected)
 }
+
+@(test)
+local_snapshot_cadence :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    for &cl in s.clients {
+        cl.state=.Active
+        cl.history=make([]Snapshot,32)
+        cl.interval,cl.rate=50,25000
+        cl.channel.outgoing=1
+    }
+    s.clients[1].address,_=net.parse("192.168.1.8")
+    for i in 1..=10 {
+        testing.expect(t,advance(s,10)==.None)
+        testing.expect(t,s.clients[0].channel.outgoing==i32(i+1) && !s.clients[0].delayed)
+        testing.expect(t,s.clients[1].channel.outgoing==i32(2+i/5))
+        testing.expect(t,s.level.time==i32(i/5*50))
+    }
+}
