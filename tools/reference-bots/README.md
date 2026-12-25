@@ -121,7 +121,9 @@ the following records with cmp.
 - Five initial chat categories per file with four attempts each, alternating
   synonym contexts, plus eight reply inputs and the next random draws
 - Direction components, action flags, result flags and speed for 64 starts
-  across eight travel types in empty space
+  across eight travel types in empty space. For jump pads the C driver
+  follows the original BotTravel_JumpPad normalization before the obstacle
+  check and move. The pinned ioquake3 version omits this step.
 
 The installed overlay gave 34,625 matching lines. The two readers reject
 bots/cadaver_t.c at a missing separator. This diagnostic is expected. The

@@ -48,7 +48,15 @@ void steer_records(void) {
             case 8: out=BotTravel_Swim(&m,&r); break;
             case 9: out=BotTravel_WaterJump(&m,&r); break;
             case 10: out=BotTravel_Teleport(&m,&r); break;
-            case 18: out=BotTravel_JumpPad(&m,&r); break;
+            case 18:
+                // id be_ai_move.c BotTravel_JumpPad normalizes before
+                // checking the path and calling EA_Move. io omits this.
+                VectorSubtract(r.start,m.origin,out.movedir);
+                out.movedir[2]=0;
+                VectorNormalize(out.movedir);
+                BotCheckBlocked(&m,out.movedir,qtrue,&out);
+                EA_Move(m.client,out.movedir,400);
+                break;
             }
             printf("move %d %d %d %d %u %u %u %u\n",i,modes[j],out.flags,bi.actionflags,
                    raw(bi.speed),raw(out.movedir[0]),raw(out.movedir[1]),raw(out.movedir[2]));

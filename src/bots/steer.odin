@@ -366,6 +366,7 @@ travel :: proc(lib: ^Library,ms: ^Move_State,r: Reach,bi: ^Input,res: ^Move_Resu
         case 4:
             if ms.velocity.z<250 {
                 res.dir = flat(r.end-p)
+                normalize(&res.dir)
                 blocked(lib,ms,res.dir,res)
                 move_input(bi,res.dir,400)
             }
@@ -502,7 +503,6 @@ travel :: proc(lib: ^Library,ms: ^Move_State,r: Reach,bi: ^Input,res: ^Move_Resu
         grapple(lib,ms,r,bi,res)
         return
     case 18:
-        dir = flat(r.start-p)
         blocked(lib,ms,dir,res)
     case: res.failure = 1; return
     }

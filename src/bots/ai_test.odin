@@ -157,3 +157,25 @@ airborne_without_reach_keeps_guest_aim :: proc(t: ^testing.T) {
     out = move_goal(&lib,&ms,Goal{area=2},TFL_DEFAULT,&out)
     testing.expect(t,out==Move_Result{weapon=5,dir={15,15,-8},view={3,4,5}})
 }
+
+@(test)
+jump_directions :: proc(t:^testing.T) {
+    probe:Vec
+    lib:=Library{host=&probe}
+    defer shutdown(&lib)
+    lib.imports.trace=proc(host:rawptr,start,mins,maxs,end:Vec,entity,pass,mask:int)->Hit {
+        (cast(^Vec)host)^=end-start
+        return Hit{entity=1}
+    }
+    ms:Move_State
+    ms.presence=NORMAL
+    for kind in ([2]i32{18,4}) {
+        reach:=Reach{travel=kind,start={32,0,8},end={32,0,24}}
+        bi:Input
+        result:Move_Result
+        probe={}
+        travel(&lib,&ms,reach,&bi,&result,kind==4)
+        testing.expect(t,probe==Vec{3,0,0})
+        testing.expect(t,result.dir==Vec{1,0,0} && bi.dir==result.dir && bi.speed==400)
+    }
+}
