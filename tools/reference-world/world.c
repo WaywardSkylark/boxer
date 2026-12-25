@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Include the engine implementation for its private search path and file handles.
 #include "files.c"
 #include "cm_local.h"
