@@ -9,7 +9,7 @@ import tempfile
 import time
 
 with tempfile.TemporaryDirectory(prefix="empty game ") as root:
-    cmd = ["build/iodinquake3", "+set", "fs_basepath", root,
+    cmd = ["build/iodinquake3", "+set", "dedicated", "1", "+set", "fs_basepath", root,
            "+set", "net_ip", "127.0.0.1", "+set", "net_port", "0"]
     def start(*tail):
         return subprocess.Popen(cmd + list(tail), stdin=subprocess.PIPE,
@@ -61,7 +61,7 @@ print("program\tterminal\tok")
 if len(sys.argv) == 2:
     import socket
 
-    cmd = ["build/iodinquake3", "+set", "fs_basepath", sys.argv[1],
+    cmd = ["build/iodinquake3", "+set", "dedicated", "1", "+set", "fs_basepath", sys.argv[1],
            "+set", "g_log", "", "+set", "net_ip", "127.0.0.1",
            "+set", "net_port", "0", "+map", "q3dm17"]
     with start() as p, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:

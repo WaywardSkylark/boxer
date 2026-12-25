@@ -34,7 +34,7 @@ files. The four embedded shaders have GLSL sources beside them. To
 regenerate them after editing, run `sh src/render/shaders/build.sh` with
 `glslc` installed and review the resulting SPIR-V changes.
 
-A clean Linux x86-64 build at `059b07f` passed 140 tests in 19 packages.
+A clean optimized Linux x86-64 build at `cb5993f` passed 140 tests in 19 packages.
 The isolated build reported 179 engine and 490 toolchain Odin files,
 plus four shaders. The direct shared dependencies were `libSDL3.so.0`,
 `libm.so.6`, `libc.so.6` and `ld-linux-x86-64.so.2`. Counts and system
