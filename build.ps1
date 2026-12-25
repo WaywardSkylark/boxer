@@ -5,7 +5,7 @@ Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force -Path build | Out-Null
     if ($Action -eq 'build') {
-        odin build src -o:speed -out:build/iodinquake3.exe -thread-count:2
+        odin build src -o:speed -source-code-locations:filename -out:build/iodinquake3.exe -thread-count:2
         if ($LASTEXITCODE -ne 0) { throw 'Engine build failed' }
     } else {
         $oldAudio = $env:SDL_AUDIO_DRIVER
