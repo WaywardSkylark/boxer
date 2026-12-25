@@ -368,3 +368,33 @@ local_commands :: proc(t:^testing.T) {
         testing.expect(t,client_command(s,cl,"team blue")==.None && s.serial==3-i32(i))
     }
 }
+
+@(test)
+fragment_pacing :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    cap:Capture
+    s.host,s.send=&cap,capture
+    cl:=&s.clients[0]
+    cl.address,_=net.parse("203.0.113.1")
+    cl.state,cl.channel.outgoing,cl.rate=.Primed,1,3000
+    data:[2*p.FRAGMENT]byte
+    data[p.FRAGMENT]=42
+    m:=p.Message{data=data[:],bit=len(data)*8,oob=true}
+    transmit(s,cl,&m)
+    testing.expect(t,cap.count==1 && cap.n==1312 && cl.fragment_due==446)
+    data[p.FRAGMENT]=0
+    testing.expect(t,advance(s,400)==.None && cap.count==1)
+    testing.expect(t,advance(s,50)==.None && cap.count==2 && cap.data[12]==42)
+    testing.expect(t,advance(s,450)==.None && cap.count==3 && cap.n==12)
+    testing.expect(t,cl.channel.outgoing==2 && cl.fragments==nil && cl.next_snapshot==913)
+    transmit(s,cl,&m)
+    cancel_fragments(cl)
+    testing.expect(t,cl.channel.outgoing==3 && cl.channel.sent==0 && cl.fragments==nil)
+    cl.address={}
+    transmit(s,cl,&m)
+    testing.expect(t,cap.count==7 && cl.channel.outgoing==4 && cl.fragments==nil)
+}

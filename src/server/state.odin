@@ -30,6 +30,8 @@ Client :: struct {
     address: net.Address,
     channel: p.Channel,
     assembly: [p.MAX_MESSAGE]byte,
+    fragments: []byte,
+    fragment_due: int,
     number: int,
     userinfo, name: string,
     connected, last_packet, timeouts, next_snapshot, last_size, interval, rate, next_command: int,
@@ -159,6 +161,7 @@ release_client :: proc(cl: ^Client) {
     delete(cl.userinfo)
     for text in cl.reliable do delete(text)
     delete(cl.history)
+    delete(cl.fragments)
     cl^ = {}
 }
 
@@ -249,6 +252,7 @@ begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
     s.console.modified |= c.SERVERINFO|c.SYSTEMINFO
     for &cl in s.clients {
         if cl.state < .Connected do continue
+        cancel_fragments(&cl)
         cl.state,cl.delta,cl.gamestate,cl.pure = .Connected,-1,-1,false
         cl.last,cl.pending,cl.old_time = {},{},old_time
     }
