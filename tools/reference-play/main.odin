@@ -53,6 +53,7 @@ run :: proc(p:^play.Program)->core.Kind {
         if strings.contains(msg,"Demo recording stopped") do write_warning=true
         fmt.eprint(msg)
     }
+    if len(os.args)>4 && os.args[4]=="doors" do return doors(p)
     if len(os.args)>4 && os.args[4]=="scene" do play.display(p,false) or_return
     p.upload=proc(p: ^play.Program,slot:int,name:string,w,h:int,data:[]byte)->(i32,core.Kind) {
         assert(slot>=0 && slot<16 && w*h>0 && len(data)==4*w*h)

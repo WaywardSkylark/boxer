@@ -128,3 +128,19 @@ game in the home directory. Only relative text file names are accepted.
 Use `clientinfo`, `configstrings`, `showip`, `fs_openedList` and `fs_referencedList` to inspect the client. The userinfo display omits passwords, keys and the GUID. `model` sets both body and head. Tab completes player names after `sayto` and commands and variables after `rcon`. The rcon test uses a synthetic credential on loopback and checks that a quoted argument reaches the server parser intact. The original rcon protocol sends its password in cleartext.
 
 See [version 1 scope](../../docs/scope.md) for remaining differences in startup, recording, downloads and voice support.
+
+## Door visibility and restarts
+
+Run `sh tools/reference-play/doors.sh "$GAME"` with the headless test binary.
+The harness positions a player on q3dm8. The installed game module operates
+the two doors, and the installed client module submits the world to the CPU
+renderer. Neither door state nor the area mask is injected.
+
+At each door the test checks the server's reference count, the snapshot and
+scene masks, and the draw lists for triangles linked only to area 1. The
+player steps back into area 3 and holds still through closure so that a
+cached visibility cluster cannot hide a stale area mask. A fast restart
+while a door is open must leave no portal references from the old entities.
+Replaying the recording must show the same four visibility transitions.
+The test needs the stock game files and a fresh temporary home. It opens
+no window and checks scene submission before GPU rasterization.

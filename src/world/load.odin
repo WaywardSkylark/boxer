@@ -257,7 +257,7 @@ load :: proc(dst: ^World, bytes: []byte, errors: ^engine.Errors) -> engine.Kind 
 	}
 	w.portals=make([]i32,w.areas*w.areas)
 	w.flood=make([]i32,w.areas)
-	for &a,i in w.flood do a=i32(i)
+	reset_portals(&w)
 	if !build_patches(&w) do return engine.raise_error(errors,.Drop,"BSP patch limit")
 	destroy(dst)
 	dst^=w
