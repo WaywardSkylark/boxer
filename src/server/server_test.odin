@@ -195,3 +195,30 @@ departure_order :: proc(t: ^testing.T) {
     testing.expect(t,peer.sequence == 3 && peer.reliable[1] == "pending")
     testing.expect(t,peer.reliable[2] == line && peer.reliable[3] == "game callback")
 }
+
+@(test)
+bot_clock :: proc(t: ^testing.T) {
+    e: core.Engine
+    s := new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    testing.expect(t,dedicated(s)==.None)
+    s.bots = new(Bot_Server)
+    defer { free(s.bots); s.bots=nil }
+    s.bots.ready = true
+    stamp := -1
+    s.host = &stamp
+    s.event = proc(s: ^Server,kind: Event,n: int) -> (i32,core.Kind) {
+        if kind==.Bot_Frame do (cast(^int)s.host)^ = n
+        return 0,.None
+    }
+    s.level.time = 1000
+    testing.expect(t,advance(s,8)==.None && stamp==1000)
+    _,err := c.set(&s.console,"dedicated","0",.Engine)
+    testing.expect(t,err==.None)
+    testing.expect(t,advance(s,8)==.None && stamp==1016)
+    testing.expect(t,advance(s,40)==.None && stamp==1056)
+    testing.expect(t,advance(s,8)==.None && stamp==1064)
+    testing.expect(t,bot_frame(s)==.None && stamp==1050)
+}
