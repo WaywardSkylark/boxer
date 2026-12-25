@@ -1,7 +1,7 @@
 # iOdinquake3 | Engine roadmap
 
 The engine runs the original game modules in an Odin client and server.
-See [build and play](../README.md#build-and-play), [version 1 scope](scope.md)
+See [building](building.md), [version 1 scope](scope.md)
 and [verification](verification.md) for current requirements and checks.
 
 The stages below record the original goals and acceptance criteria. They

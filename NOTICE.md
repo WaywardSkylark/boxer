@@ -38,10 +38,10 @@ assets remain separate. The project licence covers the engine and tools.
 
 - The compiler supplies the Odin runtime, core packages and bindings.
   The [toolchain notices](docs/notices/odin.txt) include the Odin and
-  component notices from the build described in the README. See also
+  component notices from the build described in [docs/building.md](docs/building.md). See also
   the [compiler runtime licence](docs/notices/compiler-rt.txt).
 - SDL3 is linked dynamically. Its [zlib notice](docs/notices/SDL3.txt)
-  accompanies the bindings. The client loads the system Vulkan loader at
+  accompanies the bindings. The Windows package includes SDL3.dll. The client loads the system Vulkan loader at
   runtime through Odin's Vulkan bindings. The declarations are generated
   from Khronos Vulkan-Headers. No driver, SDK or loader ships here.
 - The optional Vorbis test compiles the public-domain stb_vorbis decoder

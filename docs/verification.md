@@ -1,7 +1,7 @@
 # Verifying an engine checkout
 
 Start at the root of a new checkout with the prerequisites in the
-[build notes](../README.md#build-and-play). No game installation, C engine
+[build notes](building.md). No game installation, C engine
 source, reference binaries, shader compiler or generated files from a previous
 build are required for the steps in this section.
 
