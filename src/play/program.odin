@@ -44,6 +44,7 @@ Program :: struct {
     recorded:[dynamic]byte,
     recording:string,
     frames,played,packets:int,
+    benchmark:Demo_Timing,
     events,draw:proc(^Program)->core.Kind,
     trace:proc(^Program,[]byte),
     log:proc(string),

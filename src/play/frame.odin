@@ -41,19 +41,28 @@ set_time :: proc(p:^Program)->core.Kind {
     snap:=x.latest
     if x.state!=.Active || snap==nil do return .None
     if !t.active {
+        if action:=get(p,"activeAction"); action!="" {
+            c.add(&p.shell.console,action)
+            c.set(&p.shell.console,"activeAction","",.Engine) or_return
+        }
         t.active=true
         t.delta,t.time,t.base,t.seq=snap.time-now,snap.time,snap.time,snap.seq
     } else if snap.time<t.last do return fail(p,"Server time went backwards")
     t.last=snap.time
-    t.time=max(t.time,now+t.delta-i32(clamp(number(p,"cl_timeNudge"),-30,30)))
-    if now+t.delta>=snap.time-5 do t.extra=true
+    if !x.playback || number(p,"cl_freezeDemo")==0 {
+        t.time=max(t.time,now+t.delta-i32(clamp(number(p,"cl_timeNudge"),-30,30)))
+        if now+t.delta>=snap.time-5 do t.extra=true
+    }
     if t.seq!=snap.seq && !x.playback {
         adjust(t,snap.time,now,sh.value(&p.shell,"timescale"))
         t.seq=snap.seq
     }
     if x.playback {
         p.played+=1
-        if number(p,"timedemo")!=0 do t.time=t.base+i32(p.played)*50
+        if number(p,"timedemo")!=0 {
+            sample_demo(&p.benchmark)
+            t.time=t.base+i32(p.benchmark.frames)*50
+        }
         for x.playback && x.latest!=nil && t.time>=x.latest.time do demo_message(p) or_return
     }
     return .None

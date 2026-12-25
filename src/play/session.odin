@@ -3,6 +3,8 @@ package play
 
 import "core:crypto"
 import "core:fmt"
+import "core:math"
+import "core:time"
 import "core:strings"
 import cl "../client"
 import c "../console"
@@ -118,11 +120,45 @@ record :: proc(p:^Program,name:string)->core.Kind {
     return .None
 }
 
+// Accumulate frame durations without keeping an unbounded sample list.
+Demo_Timing :: struct {
+    start,last:time.Tick,
+    frames:int,
+    shortest,longest,mean,m2:f64,
+}
+
+sample_demo :: proc(b:^Demo_Timing) {
+    now:=time.tick_now()
+    if b.frames==0 {
+        b.start=now
+    } else {
+        ms:=f64(time.tick_diff(b.last,now))/f64(time.Millisecond)
+        if b.frames==1 || ms<b.shortest do b.shortest=ms
+        b.longest=max(b.longest,ms)
+        delta:=ms-b.mean
+        b.mean+=delta/f64(b.frames)
+        b.m2+=delta*(ms-b.mean)
+    }
+    b.last=now
+    b.frames+=1
+}
+
+report_demo :: proc(p:^Program) {
+    b:=&p.benchmark
+    if b.frames==0 || number(p,"timedemo")==0 do return
+    ms:=f64(time.tick_since(b.start))/f64(time.Millisecond)
+    if ms<=0 do return
+    deviation:=math.sqrt(max(0.0,b.m2)/f64(max(1,b.frames-1)))
+    c.say(&p.shell.console,"%d frames %.1f seconds %.1f fps %.1f/%.1f/%.1f/%.1f ms\n",
+          b.frames,ms/1000,f64(b.frames)*1000/ms,b.shortest,ms/f64(b.frames),b.longest,deviation)
+}
+
 demo_message :: proc(p:^Program)->core.Kind {
     x:=&p.client
     gen:=x.generation
     switch cl.read_demo(x,&p.remaining) {
     case .End:
+        report_demo(p)
         leave(p) or_return
         return menu(p)
     case .Message:
@@ -210,6 +246,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         p.demo,p.remaining=data,data[:]
         p.shell.disconnected=false
         p.played=0
+        p.benchmark={}
         cl.play(x)
         for x.state==.Connected do demo_message(p) or_return
     }
