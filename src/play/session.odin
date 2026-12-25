@@ -233,6 +233,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):
         mode_settings(con) or_return
         // The original UI selects a mod with fs_game followed by vid_restart.
+        c.set(con,"cl_paused","0",.Engine) or_return
         if mod:=get(p,"fs_game"); !p.shell.server.active && mod!=p.mounted {
             return restart_game(p,mod)
         }

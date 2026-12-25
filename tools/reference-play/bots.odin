@@ -87,6 +87,18 @@ pause_menu :: proc(p:^play.Program)->core.Kind {
     if p.server.level.time!=time+200 || p.clock.time<=clock || p.clock.time>clock+250 || p.packets==packets {
         return play.fail(p,"Pause resume jumped or stayed frozen")
     }
+    for restart in ([]string{"vid_restart","snd_restart"}) {
+        escape_menu(p)
+        for _ in 0..<3 do play.frame(p,50) or_return
+        if play.number(p,"sv_paused")==0 do return play.fail(p,"Expected a paused match")
+        before,stamp:=p.server.level.time,p.clock.time
+        c.execute_line(&p.shell.console,restart) or_return
+        for _ in 0..<4 do play.frame(p,50) or_return
+        if p.shell.catcher!=0 || play.number(p,"cl_paused")!=0 || play.number(p,"sv_paused")!=0 ||
+           p.server.level.time!=before+200 || p.clock.time<=stamp {
+            return play.fail(p,"Restart stranded paused game")
+        }
+    }
     // A connected human counts before entering the world.
     for &cl in p.server.clients {
         if cl.state!=.Free do continue
