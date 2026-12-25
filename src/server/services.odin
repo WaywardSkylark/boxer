@@ -133,12 +133,12 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
     return 0,.None
 }
 
-entity_index :: proc(s: ^Server,g: ^Game,m: ^vm.Module,addr: i32) -> (answer: int, failure: core.Kind) {
-    if addr == 0 || g.stride == 0 do return 0,bad(s,"missing entity")
-    data := vm.span(m,addr,size_of(Shared)) or_return
-    offset := int(uintptr(raw_data(data))-uintptr(raw_data(g.entities)))
-    if offset < 0 || offset%g.stride != 0 || offset/g.stride >= g.count do return 0,bad(s,"invalid entity")
-    return offset/g.stride,.None
+entity_record :: proc(s: ^Server,g: ^Game,m: ^vm.Module,addr: i32,limit: int) -> (ent: ^Shared, failure: core.Kind) {
+    if addr == 0 || g.stride == 0 do return nil,bad(s,"missing entity")
+    ent = pointer(m,addr,Shared) or_return
+    offset := int(uintptr(ent)-uintptr(raw_data(g.entities)))
+    if offset < 0 || offset%g.stride != 0 || offset/g.stride >= limit do return nil,bad(s,"invalid entity")
+    return ent,.None
 }
 
 world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Kind) {
@@ -146,17 +146,23 @@ world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: 
     op,x,y,z := a[0],a[1],a[2],a[3]
     switch op {
     case 23,28,30,31:
-        n := entity_index(s,g,m,x) or_return
+        // SV_SvEntityForGentity uses s.number for the server link, but
+        // updates the supplied record. A reserved slot can lie past the
+        // active count. Never extend the active slice to reach it.
+        limit := op == 30 || op == 31 ? len(g.links) : g.count
+        ent := entity_record(s,g,m,x,limit) or_return
+        n := int(ent.state.number)
+        if n < 0 || n >= len(g.links) do return 0,bad(s,"invalid entity number")
         if op == 23 {
             name := guest_string(m,y) or_return
-            return 0,set_model(s,g,n,name)
+            return 0,set_model(s,g,ent,name)
         } else if op == 28 {
             areas := g.links[n].areas
             if w.adjust_portal != nil && areas[1] >= 0 {
                 return 0,w.adjust_portal(w.data,int(areas[0]),int(areas[1]),y != 0,&s.engine.errors)
             }
-        } else if op == 30 { link_entity(g,n) }
-        else { shared(g,n).linked = 0 }
+        } else if op == 30 { link_entity(g,ent) }
+        else { ent.linked = 0 }
     case 24,43:
         dst := pointer(m,x,Trace) or_return
         start := pointer(m,y,Vec) or_return
@@ -196,9 +202,8 @@ world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: 
     case 33,44:
         mins := pointer(m,x,Vec) or_return
         maxs := pointer(m,y,Vec) or_return
-        n := entity_index(s,g,m,z) or_return
+        ent := entity_record(s,g,m,z,g.count) or_return
         if w.transformed_trace == nil do return 0,.None
-        ent := shared(g,n)
         model := clip_model(s,w,ent) or_return
         hit := w.transformed_trace(w.data,{},{},{mins^,maxs^},model,-1,ent.origin,ent.angles,op == 44)
         return hit.startsolid,.None
