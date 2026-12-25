@@ -398,3 +398,23 @@ fragment_pacing :: proc(t:^testing.T) {
     transmit(s,cl,&m)
     testing.expect(t,cap.count==7 && cl.channel.outgoing==4 && cl.fragments==nil)
 }
+
+@(test)
+lan_ping_limits :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,2)==.None)
+    defer destroy(s)
+    c.set(&s.console,"sv_minPing","80",.Engine)
+    c.set(&s.console,"sv_maxPing","100",.Engine)
+    for host,i in ([]string{"203.0.113.1","203.0.113.2","127.0.0.1","192.168.1.2"}) {
+        addr,_:=net.parse(host)
+        buf:[128]byte
+        info:=fmt.bprintf(buf[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",issue(s,addr))
+        if i%2==1 do s.now+=110
+        testing.expect(t,connect(s,addr,info)==.None)
+        if i<2 { testing.expect(t,s.clients[0].state==.Free) }
+        else { testing.expect(t,s.clients[i-2].state==.Connected) }
+    }
+}

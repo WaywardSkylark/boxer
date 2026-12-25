@@ -115,6 +115,8 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
             }
         }
         if match == nil { notice(s,from,"No or bad challenge for your address.\n"); return .None }
+    }
+    if match!=nil && !net.local_address(from) {
         ping := s.now-match.issued
         if ping < number(s,"sv_minPing") || (number(s,"sv_maxPing")>0 && ping > number(s,"sv_maxPing")) {
             notice(s,from,"Server ping limit.\n")
