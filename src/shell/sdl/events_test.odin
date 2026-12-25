@@ -23,3 +23,9 @@ wheel_steps :: proc(t:^testing.T) {
     }
     testing.expect(t,string(h.console.queue[:h.console.used])=="up\nup\nup\ndown\ndown\n" && h.any_down==0)
 }
+
+@(test)
+gui_keys :: proc(t:^testing.T) {
+    k:=shell.key_number(ODIN_OS==.Darwin ? "COMMAND" : "WINDOWS")
+    testing.expect(t,k>=0 && translate(sdl.K_LGUI,sdl.Scancode(0))==k && translate(sdl.K_RGUI,sdl.Scancode(0))==k)
+}

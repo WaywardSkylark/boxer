@@ -72,7 +72,7 @@ translate :: proc(k:sdl.Keycode, scan:sdl.Scancode) -> int {
     case sdl.K_SCROLLLOCK: return shell.key_number("SCROLLOCK")
     case sdl.K_NUMLOCKCLEAR: return shell.key_number("KP_NUMLOCK")
     case sdl.K_CAPSLOCK: return shell.key_number("CAPSLOCK")
-    case sdl.K_LGUI,sdl.K_RGUI: return shell.key_number(ODIN_OS==.Darwin ? "COMMAND" : "SUPER")
+    case sdl.K_LGUI,sdl.K_RGUI: return shell.key_number(ODIN_OS==.Darwin ? "COMMAND" : "WINDOWS")
     }
     return -1
 }
