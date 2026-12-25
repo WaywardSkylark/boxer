@@ -66,6 +66,7 @@ begin_level :: proc(data:rawptr,config:^api.Config) -> engine.Kind {
 	g:=game(data)
 	shutdown(g)
 	config^=g.config
+	g.scene.settings=defaults
 	g.scene.tile_count=1
 	md3.init_sines(&g.scene.sines)
 	_=mode(&g.scene,{sh.DEPTH_WRITE,.Both,false})
@@ -160,6 +161,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 		}
 		p^=sh.implicit(m.name,lm,mip)
 	}
+	if g.scene.settings.vertex_light && lm!= -4 do vertex_lighting(p,lm)
 	register(&g.scene,p,&m.group,false)
 	material_fog(&g.scene,&m.group)
 	append(&g.materials,m)

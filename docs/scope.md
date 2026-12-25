@@ -20,3 +20,19 @@ A server can advertise protocol 68 to the browser and also accept a
 protocol 71 connection. The browser label alone does not indicate support
 for a legacy session. A demo records network messages for playback with
 the corresponding game assets.
+
+### Graphics controls
+
+The stock menus control display mode, fullscreen, brightness, texture
+quality and filtering, geometry detail, vertex lighting, sky and dynamic
+lights. Brightness affects the game window only. Anisotropic filtering
+requires device support. The OpenGL extensions toggle and the texture,
+colour, depth and stencil bit selectors cannot change Vulkan formats.
+Textures use RGBA8. The window and depth/stencil formats depend on the
+device. Stereo, driver gamma, refresh-rate selection and most GL1 debug
+and tuning variables (including r_fullbright, r_lightmap and r_nocurves)
+are outside the target.
+
+The screenshot and screenshotJPEG commands save TGA and JPEG files under
+the current game's screenshots directory. Capture requires a readable
+RGBA8 or BGRA8 swapchain. The levelshot thumbnail command is omitted.

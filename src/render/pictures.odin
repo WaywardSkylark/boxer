@@ -14,7 +14,7 @@ Pixels :: struct {
 	width, height: int,
 	rgba: []byte,
 }
-Texture :: struct { image: Image, set: vk.DescriptorSet, levels: u32 }
+Texture :: struct { image: Image, set: vk.DescriptorSet, levels: u32, edge:bool }
 
 grid :: proc() -> Pixels {
 	p := Pixels{64, 64, make([]byte, 64*64*4)}
@@ -148,7 +148,13 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 		descriptorSetCount = 1, pSetLayouts = &r.set_layout}
 	check(r, vk.AllocateDescriptorSets(r.device, &info, &t.set), "AllocateDescriptorSets") or_return
 	r.sets_left -= 1
-	image_info := vk.DescriptorImageInfo{sampler = edge ? r.edge : r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
+	t.edge=edge
+	bind_texture(r,t)
+	return
+}
+
+bind_texture :: proc(r:^Renderer,t:^Texture) {
+	image_info := vk.DescriptorImageInfo{sampler = t.edge ? r.edge : r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
 	write := vk.WriteDescriptorSet{sType = .WRITE_DESCRIPTOR_SET, dstSet = t.set, descriptorCount = 1,
 		descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &image_info}
 	vk.UpdateDescriptorSets(r.device, 1, &write, 0, nil)
@@ -179,10 +185,11 @@ round_picture :: proc(p:^Pixels) {
 	p.rgba=p.rgba[:4*w*h]
 }
 
-picture_base :: proc(p:Pixels,round,picmip:bool) -> (base:Pixels) {
+picture_base :: proc(p:Pixels,round:bool,picmip:int) -> (base:Pixels) {
 	base=p
 	if round do round_picture(&base)
-	if picmip {
+	for i in 0..<picmip {
+		if base.width==1 && base.height==1 {break}
 		base.width,base.height=reduce(base.rgba,base.width,base.height,true)
 		base.rgba=base.rgba[:4*base.width*base.height]
 	}

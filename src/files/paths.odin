@@ -66,3 +66,8 @@ disk_path :: proc(full: string, prefix: int, want: os.File_Type) -> bool {
 	}
 	return true
 }
+
+// Optional output such as screenshots must not disconnect the player.
+try_write_home :: proc(fs:^System,path:string,data:[]byte)->bool {
+	return fs.home!="" && mutable(path) && replace_home(fs.home,path,data)
+}

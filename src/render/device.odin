@@ -7,6 +7,7 @@ import "core:strings"
 import vk "vendor:vulkan"
 import sdl "vendor:sdl3"
 import engine "../core"
+import "api"
 
 FRAME_COUNT :: 2
 Frame :: struct {
@@ -39,6 +40,9 @@ Renderer :: struct {
 	pools: [dynamic]vk.DescriptorPool,
 	sets_left: u32,
 	sampler,edge: vk.Sampler,
+	textures:Texture_Settings,
+	gamma:f32,
+	capture:bool,
 	pictures: [dynamic]Texture,
 	images: Arena,
 	upload: Ring,
@@ -61,8 +65,8 @@ check :: proc(r: ^Renderer, result: vk.Result, operation: string) -> engine.Kind
 
 // SDL owns the window and its loader. Offscreen rendering needs neither a
 // video driver nor a window-system extension.
-start :: proc(r: ^Renderer, errors: ^engine.Errors, window: ^sdl.Window, vsync := true, validation := false) -> engine.Kind {
-	r^ = {errors = errors, window = window, vsync = vsync, dirty = true}
+start :: proc(r: ^Renderer, errors: ^engine.Errors, window: ^sdl.Window, vsync := true, validation := false, textures:=Texture_Settings{picmip=1}) -> engine.Kind {
+	r^ = {gamma=1,textures=textures, errors = errors, window = window, vsync = vsync, dirty = true}
 	app := vk.ApplicationInfo{sType = .APPLICATION_INFO, pApplicationName = "iOdinquake3", apiVersion = vk.API_VERSION_1_2}
 	info := vk.InstanceCreateInfo{sType = .INSTANCE_CREATE_INFO, pApplicationInfo = &app}
 	layer: cstring = "VK_LAYER_KHRONOS_validation"
@@ -190,6 +194,14 @@ create_device :: proc(r: ^Renderer) -> engine.Kind {
 	}
 	info := vk.DeviceCreateInfo{sType = .DEVICE_CREATE_INFO, pQueueCreateInfos = &queues[0],
 	                            queueCreateInfoCount = r.graphics == r.present ? 1 : 2}
+	features:vk.PhysicalDeviceFeatures
+	if r.textures.anisotropy>1 {
+		supported:vk.PhysicalDeviceFeatures
+		vk.GetPhysicalDeviceFeatures(r.physical,&supported)
+		features.samplerAnisotropy=supported.samplerAnisotropy
+		if !features.samplerAnisotropy do r.textures.anisotropy=0
+		info.pEnabledFeatures=&features
+	}
 	ext: cstring = vk.KHR_SWAPCHAIN_EXTENSION_NAME
 	if r.window != nil {
 		info.enabledExtensionCount = 1
@@ -245,4 +257,17 @@ shutdown :: proc(r: ^Renderer) {
 	if r.instance != nil do vk.DestroyInstance(r.instance, nil)
 	if r.library != nil do dynlib.unload_library(r.library)
 	r^ = {}
+}
+
+// The UI caches this at startup. Report the selected format, including
+// machines on which only a depth attachment was available.
+device_config :: proc(r:^Renderer,cfg:^api.Config) {
+	p:=&r.properties
+	cfg.renderer,cfg.vendor,cfg.version={},{},{}
+	copy(cfg.renderer[:],strings.truncate_to_byte(string(p.deviceName[:]),0))
+	fmt.bprintf(cfg.vendor[:],"PCI vendor %04x",p.vendorID)
+	fmt.bprintf(cfg.version[:],"Vulkan %d.%d.%d",(p.apiVersion>>22)&127,(p.apiVersion>>12)&1023,p.apiVersion&4095)
+	cfg.max_texture_size=i32(p.limits.maxImageDimension2D)
+	cfg.depth_bits=r.depth_format==.D16_UNORM ? 16 : r.depth_format==.D24_UNORM_S8_UINT ? 24 : 32
+	cfg.stencil_bits=has_stencil(r) ? 8 : 0
 }

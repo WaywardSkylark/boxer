@@ -14,6 +14,7 @@ Span :: struct {
 	camera:Camera,
 	x,y,width,height:i32,
 	clear_depth:bool,
+	flash:int, // zero means no colour clear, 1..256 encode grey 0..255
 }
 
 clear_scene :: proc(data:rawptr) -> engine.Kind {
@@ -39,6 +40,7 @@ add_entity :: proc(data:rawptr,e:^api.Entity) -> engine.Kind {
 }
 add_light :: proc(data:rawptr,origin:Vec,intensity:f32,color:Vec,additive:bool) -> engine.Kind {
 	g:=game(data)
+	if g.scene.settings.no_lights {return .None}
 	if len(g.lights)>=cap(g.lights) {overflow(&g.scene)} else if intensity>0 {append(&g.lights,Light{origin,intensity,color,additive})}
 	return .None
 }
@@ -199,7 +201,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	base:=&l.models[0]
 	frame,_,_:=md3.frames(base,e)
 	dist:=world.dot(c.forward,e.origin)-world.dot(c.forward,c.eye)
-	level:=md3.lod(base.frames[frame].bounds,l.count,dist,math.sqrt(world.dot(c.planes[2]-c.forward,c.planes[2]-c.forward)),5,0)
+	level:=md3.lod(base.frames[frame].bounds,l.count,dist,math.sqrt(world.dot(c.planes[2]-c.forward,c.planes[2]-c.forward)),s.settings.lod_scale,s.settings.lod_bias)
 	model:=&l.models[level]
 	a,b,t:=md3.frames(model,e)
 	if !mesh_visible(c,e,&model.frames[a],&model.frames[b]) {return}

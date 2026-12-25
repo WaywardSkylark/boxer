@@ -135,7 +135,7 @@ picmip_uses_rounded_dimensions :: proc(t:^testing.T) {
 	data:=make([]byte,66*640*4)
 	defer delete(data)
 	for &b in data do b=137
-	base:=picture_base({66,640,data},true,true)
+	base:=picture_base({66,640,data},true,1)
 	testing.expect(t,base.width==32 && base.height==256 && len(base.rgba)==32*256*4)
 	testing.expect(t,base.rgba[len(base.rgba)-1]==137)
 }
@@ -187,4 +187,20 @@ wait_without_window :: proc(t: ^testing.T) {
 	r.target.pending=.Ready
 	drawn,kind:=frame(&r,{},nil)
 	testing.expect(t, !drawn && kind==.None && r.target.pending==.Idle && r.dirty)
+}
+
+@(test)
+window_pixels :: proc(t:^testing.T) {
+	pixels:[16*16][4]byte
+	for &p,i in pixels do p=i<128 ? [4]byte{0,0,255,255} : [4]byte{255,0,0,255}
+	target:=Target{format=.B8G8R8A8_UNORM,size={16,16},can_capture=true}
+	target.readback.mapped=&pixels[0]
+	for jpg in ([]bool{false,true}) {
+		data:[dynamic]byte
+		defer delete(data)
+		testing.expect(t,encode_frame(&target,jpg,90,&data))
+		p,ok:=decode(data[:],jpg ? "jpg" : "tga")
+		defer delete(p.rgba)
+		testing.expect(t,ok && p.width==16 && p.height==16 && p.rgba[0]>240 && p.rgba[255*4+2]>240)
+	}
 }

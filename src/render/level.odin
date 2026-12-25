@@ -96,8 +96,8 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			}
 			continue
 		}
-		// Default r_picmip 1. Sky and explicitly unscaled stages retain level zero.
-		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0)
+		// Sky and explicitly unscaled stages retain level zero.
+		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}
@@ -118,7 +118,7 @@ map_frame :: proc(r: ^Renderer, size: vk.Extent2D, view: ms.View) -> (bool,engin
 draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	l := &r.level
 	s := l.scene
-	if len(s.indices)==0 || len(s.output)==0 { return }
+	if len(s.batches)==0 && len(s.spans)==0 { return }
 	// frame has waited for this slot's fence before we touch its index data.
 	b := &l.indices[r.next]
 	src := mem.slice_to_bytes(s.indices[:])
@@ -134,7 +134,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	span:=0
 	weapon:=false
 	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
-	for batch,i in s.batches {
+	for i in 0..=len(s.batches) {
 		for span<len(s.spans) && s.spans[span].first==i {
 			view:=&s.spans[span]
 			span+=1
@@ -150,8 +150,16 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 				clear.clearValue.depthStencil={1,0}
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
+				if view.flash!=0 {
+					grey:=f32(view.flash-1)/255
+					color:=vk.ClearAttachment{aspectMask={.COLOR}}
+					color.clearValue.color.float32={grey,grey,grey,1}
+					vk.CmdClearAttachments(cmd,1,&color,1,&area)
+				}
 			}
 		}
+		if i==len(s.batches) {break}
+		batch:=s.batches[i]
 		if weapon!=batch.weapon {
 			weapon=batch.weapon
 			vp.maxDepth=weapon ? 0.3 : 1

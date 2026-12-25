@@ -36,7 +36,7 @@ transpose :: proc(g: ^Grid, w, h: int) {
 	}
 }
 
-subdivide :: proc(g: ^Grid, p: ^Patch) {
+subdivide :: proc(g: ^Grid, p: ^Patch, threshold:=f32(4)) {
 	w, h := p.width, p.height
 	for &errors in p.errors {
 		for j := 0; j+2 < w; j += 2 {
@@ -55,7 +55,7 @@ subdivide :: proc(g: ^Grid, p: ^Patch) {
 				errors[j+1] = 999
 				continue
 			}
-			if error <= 4 || w+2 > LIMIT {
+			if error <= threshold || w+2 > LIMIT {
 				errors[j+1] = 1/error
 				continue
 			}

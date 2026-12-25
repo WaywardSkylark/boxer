@@ -249,7 +249,7 @@ finish_frame :: proc(p:^Program,err:core.Kind)->core.Kind {
 // key catcher. A connecting UI also needs a refresh before its overlay.
 screen :: proc(p:^Program)->core.Kind {
     h,s,x:=&p.modules,&p.shell,&p.client
-    begin_frame(p)
+    begin_frame(p) or_return
     if !h.ui.started do return .None
     ui:=&h.ui.image
     full:=sh.invoke(ui,6) or_return

@@ -8,7 +8,9 @@ import engine "../core"
 // Presentation may outlive the frame fence. The semaphore belongs to the
 // acquired image and cannot be signaled again until that image is returned.
 Attachment :: struct {
-	color, depth: Image,
+	color, depth, intermediate: Image,
+	final:vk.Framebuffer,
+	source:vk.DescriptorSet,
 	framebuffer: vk.Framebuffer,
 	finished: vk.Semaphore,
 }
@@ -18,6 +20,7 @@ Target :: struct {
 	size: vk.Extent2D,
 	format: vk.Format,
 	pass: vk.RenderPass,
+	gamma:Gamma,
 	pipeline: vk.Pipeline,
 	attachments: []Attachment,
 	arena: Arena,
@@ -26,7 +29,7 @@ Target :: struct {
 	ready: [FRAME_COUNT]vk.Semaphore,
 	pending: enum {Idle, Ready, Skip},
 	index: u32,
-	suboptimal: bool,
+	suboptimal,can_capture: bool,
 }
 
 destroy_target :: proc(r: ^Renderer) {
@@ -36,9 +39,15 @@ destroy_target :: proc(r: ^Renderer) {
 		vk.DestroyFramebuffer(d, a.framebuffer, nil)
 		vk.DestroySemaphore(d, a.finished, nil)
 		destroy_image(d, a.depth)
+		vk.DestroyFramebuffer(d,a.final,nil)
+		destroy_image(d,a.intermediate)
 		vk.DestroyImageView(d, a.color.view, nil)
 		if r.window == nil do vk.DestroyImage(d, a.color.handle, nil)
 	}
+	vk.DestroyDescriptorPool(d,t.gamma.pool,nil)
+	vk.DestroySampler(d,t.gamma.sampler,nil)
+	vk.DestroyPipeline(d,t.gamma.pipeline,nil)
+	vk.DestroyRenderPass(d,t.gamma.pass,nil)
 	delete(t.attachments)
 	free_arena(d, &t.arena)
 	free_buffer(d, &t.readback)
@@ -120,6 +129,11 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	info := vk.SwapchainCreateInfoKHR{sType = .SWAPCHAIN_CREATE_INFO_KHR, surface = r.surface, minImageCount = count,
 		imageFormat = t.format, imageColorSpace = chosen.colorSpace, imageExtent = t.size, imageArrayLayers = 1,
 		imageUsage = {.COLOR_ATTACHMENT}, preTransform = caps.currentTransform, presentMode = t.mode, clipped = true}
+	if .TRANSFER_SRC in caps.supportedUsageFlags &&
+	   (t.format==.B8G8R8A8_UNORM || t.format==.R8G8B8A8_UNORM || t.format==.B8G8R8A8_SRGB || t.format==.R8G8B8A8_SRGB) {
+		info.imageUsage+={.TRANSFER_SRC}
+		t.can_capture=true
+	}
 	for alpha in caps.supportedCompositeAlpha {
 		info.compositeAlpha = {alpha}
 		break
@@ -166,6 +180,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	t := &r.target
 	if len(t.attachments) != 0 || t.swapchain != 0 {
 		check(r, vk.DeviceWaitIdle(r.device), "Resize wait") or_return
+		if (t.gamma.pass!=0)!=(r.gamma!=1) do free_pipelines(r)
 		destroy_target(r)
 	}
 	if r.window != nil {
@@ -178,6 +193,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 		           {.COLOR_ATTACHMENT, .TRANSFER_SRC}, {.COLOR}) or_return
 		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
 	}
+	if r.gamma!=1 && r.window!=nil do gamma_setup(r) or_return
 	create_pass(r) or_return
 	create_pipeline(r) or_return
 	for &a in t.attachments {
@@ -185,6 +201,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 		if has_stencil(r) do aspects+={.STENCIL}
 		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, aspects) or_return
 		views := [2]vk.ImageView{a.color.view, a.depth.view}
+		if t.gamma.pass!=0 do views[0]=a.intermediate.view
 		info := vk.FramebufferCreateInfo{sType = .FRAMEBUFFER_CREATE_INFO, renderPass = t.pass,
 			attachmentCount = 2, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
 		check(r, vk.CreateFramebuffer(r.device, &info, nil, &a.framebuffer), "CreateFramebuffer") or_return
