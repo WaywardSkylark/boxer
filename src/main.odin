@@ -11,6 +11,7 @@ import c "console"
 import "files"
 import net "net"
 import sv "server"
+import "play"
 
 Terminal :: struct {
     line: [1024]byte,
@@ -118,6 +119,10 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
 }
 
 main :: proc() {
+    if !play.dedicated(os.args[1:]) {
+        if !play.run(os.args[1:]) do os.exit(1)
+        return
+    }
     e: core.Engine
     err := run(&e,os.args[1:])
     if err != .None do fmt.eprintln(string(e.errors.message[:e.errors.length]))

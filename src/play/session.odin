@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import "core:crypto"
+import "core:fmt"
+import "core:strings"
+import cl "../client"
+import c "../console"
+import "../core"
+import "../files"
+import net "../net"
+import sv "../server"
+import sh "../shell"
+
+sync_server :: proc(p:^Program)->core.Kind {
+    con:=&p.server.console
+    for v:=p.shell.console.first;v!=nil;v=v.next {
+        if !(strings.has_prefix(v.name,"g_") || strings.has_prefix(v.name,"sv_") ||
+             strings.has_prefix(v.name,"bot_") || v.name=="fs_game" || v.name=="fraglimit" ||
+             v.name=="capturelimit" || v.name=="timelimit") { continue }
+        if old:=c.find(con,v.name); old!=nil && old.flags&c.ROM!=0 do continue
+        c.set(con,v.name,v.latched ? v.pending : v.value,.Engine) or_return
+    }
+    return .None
+}
+
+connect :: proc(p:^Program,address:string,peer:net.Address)->core.Kind {
+    s,h:=&p.shell,&p.modules
+    c.replace(&p.address,address)
+    h.server_name=p.address
+    info:=c.info(&s.console,c.USERINFO)
+    defer delete(info)
+    nonce:i32
+    crypto.rand_bytes((cast(^[4]byte)&nonce)[:])
+    if !cl.begin(&p.client,peer,info,u16(nonce),nonce,p.real) do return fail(p,"Invalid userinfo")
+    if peer.address==nil do p.client.state=.Connecting
+    s.console.modified &~= c.USERINFO
+    sh.set_catcher(s,0)
+    s.disconnected=false
+    begin_level(p) or_return
+    sh.start_ui(h,false) or_return
+    core.mark(&p.engine.hunk)
+    p.last_send=p.real-1000
+    p.sent={}
+    return end_level(p)
+}
+
+load_game :: proc(p:^Program,restart:=false)->core.Kind {
+    s,h,x:=&p.shell,&p.modules,&p.client
+    unload(p)
+    if !restart {
+        sh.system_info(s,x) or_return
+        h.last_command=x.server_seq
+        p.clock={}
+        s.angles={}
+        s.weapon,s.zoom=0,1
+    }
+    sh.set_catcher(s,0)
+    begin_level(p) or_return
+    sh.start_ui(h,true) or_return
+    core.mark(&p.engine.hunk)
+    sync_dimensions(p)
+    sh.start_cgame(h) or_return
+    end_level(p) or_return
+    if !x.playback {
+        if s.server.pure && !cl.send_pure(x) do return fail(p,"Pure command overflow")
+        if !restart {
+            for _ in 0..<3 do transmit(p) or_return
+        }
+    }
+    p.ready=true
+    return .None
+}
+
+stop_record :: proc(p:^Program)->core.Kind {
+    if p.recording=="" do return .None
+    defer {
+        delete(p.recording)
+        delete(p.recorded)
+        p.recording,p.recorded="",nil
+    }
+    if p.client.recording!=nil do cl.stop_recording(&p.client)
+    if p.recorder.failed do return fail(p,"Demo recording failed")
+    return files.write_home(&p.fs,p.recording,p.recorded[:])
+}
+
+demo_path :: proc(name:string)->string {
+    return strings.concatenate({"demos/",name,strings.has_suffix(name,".dm_71") ? "" : ".dm_71"})
+}
+record :: proc(p:^Program,name:string)->core.Kind {
+    if p.recording!="" || p.client.playback || p.client.state!=.Active do return .None
+    path:=demo_path(name)
+    defer delete(path)
+    if !files.safe_path(path) do return fail(p,"Bad demo name")
+    p.recorder={dst=p,write=proc(host:rawptr,data:[]byte)->bool {
+        buf:=&(cast(^Program)host).recorded
+        n:=len(buf)
+        append(buf,..data)
+        return len(buf)==n+len(data)
+    }}
+    p.recording=strings.concatenate({current_game(p),"/",path})
+    if !cl.record(&p.client,&p.recorder) do return fail(p,"Cannot record demo")
+    return .None
+}
+
+demo_message :: proc(p:^Program)->core.Kind {
+    x:=&p.client
+    gen:=x.generation
+    switch cl.read_demo(x,&p.remaining) {
+    case .End:
+        leave(p) or_return
+        return menu(p)
+    case .Message:
+        if gen!=x.generation do return load_game(p)
+    case .Invalid,.Truncated: return fail(p,"Invalid or incomplete demo")
+    }
+    return .None
+}
+
+command :: proc(con:^c.Console,args:[]string)->core.Kind {
+    p:=owner(con.host)
+    // An immediate UI command can still have a live stack in the hunk.
+    if p.modules.runtime.depth!=0 do return fail(p,"Cannot change session inside a module call")
+    srv,x:=&p.server,&p.client
+    cmd:=args[0]
+    arg:=len(args)>1 ? args[1] : ""
+    switch {
+    case c.same(cmd,"quit"):
+        save_config(p) or_return
+        p.quit=true
+        con.used=0
+    case c.same(cmd,"disconnect"),c.same(cmd,"killserver"):
+        leave(p) or_return
+        return menu(p)
+    case c.same(cmd,"map"),c.same(cmd,"devmap"):
+        if arg=="" do return .None
+        leave(p) or_return
+        sync_server(p) or_return
+        sv.spawn(srv,arg,c.same(cmd,"devmap")) or_return
+        if srv.game==nil do return menu(p)
+        c.set(con,"sv_running","1",.Engine) or_return
+        return connect(p,"localhost",{})
+    case c.same(cmd,"map_restart"):
+        sync_server(p) or_return
+        return sv.restart_map(srv,arg=="" ? 5 : c.integer(arg))
+    case c.same(cmd,"connect"),c.same(cmd,"reconnect"):
+        if c.same(cmd,"reconnect") do arg=p.address
+        if arg=="" do return .None
+        peer,ok:=resolve(arg)
+        if !ok || peer.address==nil { c.say(con,"Bad server address\n"); return .None }
+        leave(p) or_return
+        return connect(p,arg,peer)
+    case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):
+        if c.same(cmd,"snd_restart") do open_audio(&p.audio,number(p,"s_initsound")!=0)
+        if x.state>=.Primed {
+            if !x.playback do cl.queue(x,"vdr")
+            return load_game(p,true)
+        }
+        unload(p)
+        return menu(p)
+    case c.same(cmd,"record"):
+        if arg!="" do return record(p,arg)
+        buf:[32]byte
+        for i in 0..<10000 {
+            name:=fmt.bprintf(buf[:],"demo%04d",i)
+            path:=demo_path(name)
+            f,ok:=files.open(&p.fs,path)
+            delete(path)
+            if !ok do return record(p,name)
+            files.close(&f)
+        }
+    case c.same(cmd,"stoprecord"): return stop_record(p)
+    case c.same(cmd,"demo"):
+        if arg=="" do return .None
+        leave(p) or_return
+        path:=demo_path(arg)
+        defer delete(path)
+        data,found:=read(p,path) or_return
+        if !found do return fail(p,"Cannot open demo")
+        p.demo,p.remaining=data,data[:]
+        p.shell.disconnected=false
+        p.played=0
+        cl.play(x)
+        for x.state==.Connected do demo_message(p) or_return
+    }
+    return .None
+}

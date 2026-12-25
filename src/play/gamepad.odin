@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
+package play
+
+import "core:strings"
+import sdl "vendor:sdl3"
+import c "../console"
+import "../core"
+import sh "../shell"
+
+Pad :: struct {
+    device:^sdl.Gamepad,
+    buttons:[21]bool,
+    directions:[10]bool,
+}
+
+pad_settings :: proc(con:^c.Console)->core.Kind {
+    c.get(con,"in_joystick","0",c.ARCHIVE|c.LATCH) or_return
+    c.get(con,"in_joystickNo","0",c.ARCHIVE) or_return
+    c.get(con,"in_joystickUseAnalog","0",c.ARCHIVE) or_return
+    c.get(con,"in_availableJoysticks","",c.ROM) or_return
+    c.get(con,"joy_threshold","0.15",c.ARCHIVE) or_return
+    return .None
+}
+
+restart_input :: proc(con:^c.Console,_:[]string)->core.Kind {
+    p:=owner(con.host)
+    pad_settings(con) or_return
+    if p.display==nil || p.display.window==nil do return .None
+    return scan_pads(p)
+}
+
+scan_pads :: proc(p:^Program)->core.Kind {
+    con,pad:=&p.shell.console,&p.display.pad
+    count:i32
+    ids:=sdl.GetGamepads(&count)
+    defer if ids!=nil do sdl.free(ids)
+    names:strings.Builder
+    defer strings.builder_destroy(&names)
+    for id in ids[:count] {
+        if name:=sdl.GetGamepadNameForID(id); name!=nil do strings.write_string(&names,string(name))
+        strings.write_byte(&names,'\n')
+    }
+    c.set(con,"in_availableJoysticks",strings.to_string(names),.Engine) or_return
+    index:=number(p,"in_joystickNo")
+    if index<0 || index>=int(count) {
+        index=0
+        c.set_number(con,"in_joystickNo",0) or_return
+    }
+    id:sdl.JoystickID
+    if count>0 && number(p,"in_joystick")!=0 do id=ids[index]
+    if pad.device!=nil {
+        if sdl.GamepadConnected(pad.device) && sdl.GetGamepadID(pad.device)==id do return .None
+        pad_state(p,{},{})
+        sdl.CloseGamepad(pad.device)
+        pad^={}
+    }
+    if id!=0 {
+        pad.device=sdl.OpenGamepad(id)
+        if pad.device==nil do c.say(con,"Cannot open gamepad: %s\n",string(sdl.GetError()))
+    }
+    return .None
+}
+
+// Analog directions are determined by their key bindings. A trigger bound
+// to +attack still acts like a button with analog movement enabled.
+axis_binding :: proc(s:^sh.Shell,key:int)->(axis:int,sign:i32) {
+    cmd:=s.bindings[key]
+    if len(cmd)==0 || cmd[0]!='+' do return 0,0
+    for row in ([][4]string{
+        {"+forward","+back","j_forward","j_forward_axis"},
+        {"+moveright","+moveleft","j_side","j_side_axis"},
+        {"+lookdown","+lookup","j_pitch","j_pitch_axis"},
+        {"+left","+right","j_yaw","j_yaw_axis"},
+        {"+moveup","+movedown","j_up","j_up_axis"},
+    }) {
+        if c.same(cmd,row[0]) { sign=1 }
+        else if c.same(cmd,row[1]) { sign= -1 }
+        else { continue }
+        if sh.value(s,row[2])<=0 do sign= -sign
+        axis=int(c.find(&s.console,row[3]).integer)
+        if axis<0 || axis>=len(s.axes) do return 0,0
+        return
+    }
+    return 0,0
+}
+
+pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
+    pad,s,now:=&p.display.pad,&p.shell,i32(p.wall)
+    first:=sh.key_number("PAD0_A")
+    for pressed,i in buttons {
+        if pressed!=pad.buttons[i] {
+            sh.key_event(s,first+i+(i>=15 ? 10 : 0),pressed,now)
+        }
+    }
+    pad.buttons=buttons
+    analog:=sh.enabled(s,"in_joystickUseAnalog")
+    threshold:=clamp(sh.value(s,"joy_threshold"),0,1)
+    directions:[10]bool
+    translated:[16]i32
+    base:=first+15
+    for raw,i in axes {
+        if raw==0 || threshold>=1 do continue
+        f:=(f32(abs(i32(raw)))/32767-threshold)/(1-threshold)
+        if f<=0 do continue
+        amount:=i32(32767*f)
+        if amount==0 || (i>=4 && raw<0) do continue
+        direction:=i<4 ? 2*i+int(raw>0) : i+4
+        if analog {
+            axis,sign:=axis_binding(s,base+direction)
+            if sign!=0 {
+                translated[axis]=amount*sign
+                continue
+            }
+        }
+        directions[direction]=true
+    }
+    // Release the old direction first when a stick crosses the origin.
+    for down in ([2]bool{false,true}) {
+        for held,i in directions {
+            if held==down && held!=pad.directions[i] do sh.key_event(s,base+i,held,now)
+        }
+    }
+    pad.directions=directions
+    s.axes=translated
+}
+
+poll_pad :: proc(p:^Program) {
+    pad:=&p.display.pad
+    if pad.device==nil do return
+    buttons:[21]bool
+    axes:[6]i16
+    if p.audio.focused && sdl.GamepadConnected(pad.device) {
+        sdl.UpdateGamepads()
+        for &b,i in buttons do b=sdl.GetGamepadButton(pad.device,sdl.GamepadButton(i))
+        for &v,i in axes do v=sdl.GetGamepadAxis(pad.device,sdl.GamepadAxis(i))
+    }
+    pad_state(p,buttons,axes)
+}

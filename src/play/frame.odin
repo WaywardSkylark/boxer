@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
+package play
+
+import "core:fmt"
+import "core:strings"
+import cl "../client"
+import c "../console"
+import "../core"
+import net "../net"
+import "../protocol"
+import sv "../server"
+import sh "../shell"
+
+Clock :: struct {
+    delta,time,last,base,seq:i32,
+    active,extra,skipped:bool,
+}
+
+adjust :: proc(t:^Clock,snap,now:i32,scale:f32) {
+    delta:=snap-now
+    diff:=abs(i64(delta)-i64(t.delta))
+    if diff>500 {
+        t.delta,t.time=delta,snap
+    } else if diff>100 {
+        t.delta=i32((i64(t.delta)+i64(delta))>>1)
+    } else if scale==0 || scale==1 {
+        t.delta+=t.extra ? -2 : 1
+        t.extra=false
+    }
+}
+
+set_time :: proc(p:^Program)->core.Kind {
+    x,t,now:=&p.client,&p.clock,i32(p.real)
+    if x.state<.Primed do return .None
+    if x.playback && !t.active {
+        if !t.skipped { t.skipped=true; return .None }
+        demo_message(p) or_return
+    }
+    snap:=x.latest
+    if x.state!=.Active || snap==nil do return .None
+    if !t.active {
+        t.active=true
+        t.delta,t.time,t.base,t.seq=snap.time-now,snap.time,snap.time,snap.seq
+    } else if snap.time<t.last do return fail(p,"Server time went backwards")
+    t.last=snap.time
+    t.time=max(t.time,now+t.delta-i32(clamp(number(p,"cl_timeNudge"),-30,30)))
+    if now+t.delta>=snap.time-5 do t.extra=true
+    if t.seq!=snap.seq && !x.playback {
+        adjust(t,snap.time,now,sh.value(&p.shell,"timescale"))
+        t.seq=snap.seq
+    }
+    if x.playback {
+        p.played+=1
+        if number(p,"timedemo")!=0 do t.time=t.base+i32(p.played)*50
+        for x.playback && x.latest!=nil && t.time>=x.latest.time do demo_message(p) or_return
+    }
+    return .None
+}
+
+send_client :: proc(host:rawptr,to:net.Address,data:[]byte) {
+    p:=cast(^Program)host
+    if !net.connectionless(data) {
+        p.packets+=1
+        if p.trace!=nil do p.trace(p,data)
+    }
+    if to.address==nil { net.enqueue(&p.to_server,data) }
+    else { net.send(&p.socket,to,data) }
+}
+send_server :: proc(host:rawptr,to:net.Address,data:[]byte) {
+    p:=cast(^Program)host
+    if to.address==nil { net.enqueue(&p.to_client,data) }
+    else { net.send(&p.socket,to,data) }
+}
+
+transmit :: proc(p:^Program)->core.Kind {
+    x:=&p.client
+    p.sent[x.channel.outgoing&31]={i32(p.real),x.cmds[x.cmd_num&63].serverTime}
+    if !cl.write_packet(x,number(p,"cl_packetdup"),number(p,"cl_nodelta")!=0) do return fail(p,"Client packet overflow")
+    p.last_send=p.real
+    return .None
+}
+
+local_address :: proc(peer:net.Address)->bool {
+    if peer.address==nil do return true
+    buf:[96]byte
+    text:=net.format(peer,buf[:])
+    for prefix in ([]string{"127.","10.","192.168.","[::1]"}) {
+        if strings.has_prefix(text,prefix) do return true
+    }
+    if strings.has_prefix(text,"172.") {
+        n:=c.integer(text[4:])
+        return n>=16 && n<=31
+    }
+    return false
+}
+
+send_commands :: proc(p:^Program,ms:int)->core.Kind {
+    x,s:=&p.client,&p.shell
+    if x.playback do return .None
+    if x.state>=.Connected {
+        if s.console.modified&c.USERINFO!=0 {
+            s.console.modified &~= c.USERINFO
+            info:=c.info(&s.console,c.USERINFO)
+            defer delete(info)
+            buf:[1100]byte
+            if !cl.queue(x,fmt.bprintf(buf[:],"userinfo \"%s\"",info)) do return fail(p,"Userinfo overflow")
+        }
+        if x.state>=.Primed {
+            if x.latest!=nil do s.delta_pitch=x.latest.ps.delta_angles[0]
+            cl.push(x,sh.create_command(s,i32(p.wall),i32(ms),p.clock.time))
+        } else if p.real-p.last_send<1000 do return .None
+        if x.peer.address==nil || (number(p,"cl_lanForcePackets")!=0 && local_address(x.peer)) ||
+           p.real-p.last_send>=1000/clamp(number(p,"cl_maxpackets"),15,125) { transmit(p) or_return }
+    } else if x.state!=.Offline && p.real>=x.retry do p.modules.connect_count+=1
+    return .None
+}
+
+receive :: proc(p:^Program,from:net.Address,data:[]byte)->core.Kind {
+    x:=&p.client
+    gen,old:=x.generation,x.latest
+    cl.packet(x,from,data,p.real)
+    if x.state==.Offline && !p.shell.disconnected do return fail(p,cl.text(&x.reason))
+    if gen!=x.generation do load_game(p) or_return
+    if x.latest!=nil && old!=x.latest {
+        ping:i32=999
+        for i in 1..=32 {
+            sent:=p.sent[(int(x.channel.outgoing)-i)&31]
+            if sent.command<=x.latest.ps.commandTime { ping=i32(p.real)-sent.time; break }
+        }
+        sh.received_snapshot(&p.modules,x.latest,ping)
+    }
+    return .None
+}
+
+events :: proc(p:^Program)->core.Kind {
+    if p.events!=nil do p.events(p) or_return
+    buf:[protocol.MAX_MESSAGE+1]byte
+    for _ in 0..<64 {
+        from,data,ok:=net.receive(&p.socket,buf[:])
+        if !ok do break
+        if browser_reply(p,from,data) do continue
+        if p.server.game!=nil { sv.packet(&p.server,from,data) or_return }
+        else { receive(p,from,data) or_return }
+    }
+    for {
+        data,ok:=net.dequeue(&p.to_client,buf[:])
+        if !ok do break
+        receive(p,{},data) or_return
+    }
+    for {
+        data,ok:=net.dequeue(&p.to_server,buf[:])
+        if !ok do break
+        if p.server.game!=nil do sv.packet(&p.server,{},data) or_return
+    }
+    return c.execute(&p.shell.console)
+}
+
+interval :: proc(p:^Program)->int {
+    fps:=number(p,"com_maxfps")
+    if fps<=0 || number(p,"timedemo")!=0 do return 1
+    return max(1,1000/fps)
+}
+
+update :: proc(p:^Program,elapsed:int)->core.Kind {
+    s,x:=&p.shell,&p.client
+    save_config(p) or_return
+    p.wall+=elapsed
+    events(p) or_return
+    if p.quit do return .None
+    scale:=sh.value(s,"timescale")
+    ms:=clamp(scale==0 ? elapsed : int(f32(elapsed)*scale),1,p.server.game!=nil ? 200 : 5000)
+    sv.step(&p.server,nil,ms) or_return
+    events(p) or_return
+    if p.quit do return .None
+    p.real+=ms
+    s.realtime=i32(p.real)
+    x.timeout=clamp(number(p,"cl_timeout"),1,86400)*1000
+    send_commands(p,ms) or_return
+    cl.tick(x,p.real)
+    if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))
+    set_time(p) or_return
+    screen(p) or_return
+    pump(p)
+    if p.fullscreen!=0 && advance_movie(p,p.fullscreen-1)==2 do end_movie(p) or_return
+    p.frames+=1
+    return .None
+}
+
+frame :: proc(p:^Program,elapsed:int)->core.Kind {
+    err:=update(p,elapsed)
+    e:=&p.engine
+    if p.local.errors.pending!=.None do e=&p.local
+    if err==.None && e.errors.pending==.None do return .None
+    if e.errors.pending==.None do core.raise_error(&e.errors,err,"Frame error")
+    msg:=string(e.errors.message[:e.errors.length])
+    c.say(&p.shell.console,"ERROR: %s\n",msg)
+    leave(p)
+    if core.finish_frame(e,p.wall)==.Fatal do return .Fatal
+    c.set(&p.shell.console,"com_errorMessage",msg,.Engine) or_return
+    return menu(p)
+}
+
+// SCR_DrawScreenField uses the UI's fullscreen flag independently of the
+// key catcher. A connecting UI also needs a refresh before its overlay.
+screen :: proc(p:^Program)->core.Kind {
+    h,s,x:=&p.modules,&p.shell,&p.client
+    begin_frame(p)
+    if !h.ui.started do return .None
+    ui:=&h.ui.image
+    full:=sh.invoke(ui,6) or_return
+    if p.fullscreen!=0 {
+        draw_movie(p,p.fullscreen-1) or_return
+    } else if full==0 {
+        if x.state==.Offline do sh.invoke(ui,7,1) or_return
+        if h.cg.started do sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
+        if x.state!=.Offline && x.state<.Active {
+            sh.invoke(ui,5,s.realtime) or_return
+            sh.invoke(ui,9,i32(x.state==.Primed)) or_return
+        }
+    }
+    if s.catcher&2!=0 do sh.invoke(ui,5,s.realtime) or_return
+    return present(p)
+}

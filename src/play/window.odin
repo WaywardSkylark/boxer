@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import "core:strings"
+import sdl "vendor:sdl3"
+import "../core"
+import c "../console"
+import "../render"
+import ms "../render/mapscene"
+import sh "../shell"
+import input "../shell/sdl"
+import "../sound/output"
+
+Display :: struct {
+    window:^sdl.Window,
+    pad:Pad,
+    gpu:render.Renderer,
+    scene:ms.Game,
+    paste:string,
+    watched:int,
+    resize_at:int,
+    relative,alt_enter:bool,
+}
+
+// CPU scene submission also runs in the headless integration check.
+display :: proc(p:^Program,window:bool)->core.Kind {
+    p.display=new(Display)
+    d:=p.display
+    d.scene.files=&p.fs
+    d.scene.config={width=960,height=600,window_aspect=1.6,color_bits=32,depth_bits=24,stencil_bits=8,max_texture_size=4096}
+    p.upload=video_frame
+    if !window do return .None
+    if !sdl.Init({.VIDEO,.GAMEPAD}) do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
+    d.window=sdl.CreateWindow("iOdinquake3",960,600,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
+    if d.window==nil do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
+    // Wait for the window manager's first configure without consuming
+    // keyboard, controller or quit events intended for the frame loop.
+    _=sdl.SyncWindow(d.window)
+    until:=sdl.GetTicks()+200
+    for {
+        sdl.PumpEvents()
+        if sdl.HasEvent(.WINDOW_PIXEL_SIZE_CHANGED) || sdl.HasEvent(.WINDOW_EXPOSED) || sdl.GetTicks()>=until do break
+        sdl.Delay(1)
+    }
+    _=sdl.StartTextInput(d.window)
+    p.events=window_events
+    p.shell.clipboard=clipboard
+    return .None
+}
+
+close_display :: proc(p:^Program) {
+    d:=p.display
+    if d==nil do return
+    render.shutdown(&d.gpu)
+    ms.shutdown(&d.scene)
+    if d.pad.device!=nil do sdl.CloseGamepad(d.pad.device)
+    if d.window!=nil do sdl.DestroyWindow(d.window)
+    delete(d.paste)
+    free(d)
+    p.display=nil
+}
+
+clipboard :: proc(s:^sh.Shell)->string {
+    d:=owner(s).display
+    text:=sdl.GetClipboardText()
+    if text==nil do return ""
+    defer sdl.free(text)
+    delete(d.paste)
+    d.paste=strings.clone(string(cast(cstring)text))
+    return d.paste
+}
+
+size :: proc(d:^Display) {
+    if d.window==nil do return
+    w,h:i32
+    if sdl.GetWindowSizeInPixels(d.window,&w,&h) do set_pixels(d,w,h)
+}
+
+set_pixels :: proc(d:^Display,w,h:i32) {
+    if w>0 && h>0 {
+        d.scene.config.width,d.scene.config.height=w,h
+        d.scene.config.window_aspect=f32(w)/f32(h)
+    }
+}
+
+// Called at registration boundaries, outside the debounced resize path.
+sync_dimensions :: proc(p:^Program) {
+    d,m:=p.display,&p.modules.media.config
+    if d!=nil {
+        if d.window!=nil do sdl.PumpEvents()
+        size(d)
+        cfg:=&d.scene.config
+        m.fullscreen=cfg.fullscreen
+        m.width,m.height,m.window_aspect=cfg.width,cfg.height,cfg.window_aspect
+        d.resize_at=0
+    }
+    sh.console_width(&p.shell,max(1,int(m.width)/8-2))
+}
+
+fullscreen_key :: proc(p:^Program,key:^sdl.KeyboardEvent)->bool {
+    if key.key!=sdl.K_RETURN do return false
+    d:=p.display
+    if !key.down {
+        handled:=d.alt_enter
+        d.alt_enter=false
+        return handled
+    }
+    if key.mod&sdl.KMOD_ALT=={} do return d.alt_enter
+    if !key.repeat && !d.alt_enter {
+        d.alt_enter=true
+        c.set_number(&p.shell.console,"r_fullscreen",number(p,"r_fullscreen")==0 ? 1 : 0)
+    }
+    return true
+}
+
+want_fullscreen :: proc(p:^Program)->bool {
+    if number(p,"r_fullscreen")==0 do return false
+    if number(p,"in_nograb")==0 do return true
+    c.say(&p.shell.console,"Fullscreen not allowed with in_nograb 1\n")
+    c.set_number(&p.shell.console,"r_fullscreen",0)
+    return false
+}
+
+apply_mode :: proc(p:^Program)->core.Kind {
+    d:=p.display
+    if d==nil || d.window==nil do return .None
+    mode:=c.find(&p.shell.console,"r_fullscreen")
+    wanted:=want_fullscreen(p)
+    mode.modified=false
+    actual:=.FULLSCREEN in sdl.GetWindowFlags(d.window)
+    if actual!=wanted {
+        // Initial registration precedes device creation. Later switches
+        // invalidate the live swapchain before the next presentation.
+        if d.gpu.window!=nil {
+            render.set_fullscreen(&d.gpu,wanted) or_return
+        } else if !sdl.SetWindowFullscreen(d.window,wanted) {
+            c.say(&p.shell.console,"Fullscreen switch failed: %s\n",string(sdl.GetError()))
+        }
+        _=sdl.SyncWindow(d.window)
+        sdl.PumpEvents()
+        actual=.FULLSCREEN in sdl.GetWindowFlags(d.window)
+        if actual!=wanted {
+            c.set_number(&p.shell.console,"r_fullscreen",actual ? 1 : 0) or_return
+            mode.modified=false
+        }
+    }
+    d.scene.config.fullscreen=i32(actual)
+    return .None
+}
+
+window_events :: proc(p:^Program)->core.Kind {
+    d:=p.display
+    rescan:=false
+    ev:sdl.Event
+    for sdl.PollEvent(&ev) {
+        if (ev.type==.KEY_DOWN || ev.type==.KEY_UP) && fullscreen_key(p,&ev.key) do continue
+        #partial switch ev.type {
+        case .QUIT,.WINDOW_CLOSE_REQUESTED:
+            p.quit=true
+            return save_config(p)
+        case .GAMEPAD_ADDED,.GAMEPAD_REMOVED,.GAMEPAD_REMAPPED: rescan=true
+        case .GAMEPAD_AXIS_MOTION,.GAMEPAD_BUTTON_DOWN,.GAMEPAD_BUTTON_UP,
+             .JOYSTICK_AXIS_MOTION,.JOYSTICK_BUTTON_DOWN,.JOYSTICK_BUTTON_UP:
+            // Poll only the selected controller once. SDL also emits raw
+            // joystick events for the same physical buttons and axes.
+            continue
+        case .WINDOW_FOCUS_LOST: p.audio.focused=false; d.alt_enter=false
+        case .WINDOW_FOCUS_GAINED: p.audio.focused=true
+        case .AUDIO_DEVICE_REMOVED: output.lost(&p.audio.device,ev.adevice.which)
+        case .KEY_DOWN,.MOUSE_BUTTON_DOWN:
+            if p.fullscreen!=0 { end_movie(p) or_return; continue }
+            if ev.type==.KEY_DOWN && ev.key.repeat && p.shell.catcher==0 do continue
+        case .WINDOW_PIXEL_SIZE_CHANGED,.WINDOW_RESTORED,.WINDOW_ENTER_FULLSCREEN,.WINDOW_LEAVE_FULLSCREEN:
+            d.gpu.dirty=true
+            size(d)
+            // The modules cache glconfig. Re-register once the resize settles.
+            if ev.type==.WINDOW_PIXEL_SIZE_CHANGED && p.modules.ui.started &&
+               (p.modules.media.config.width!=d.scene.config.width || p.modules.media.config.height!=d.scene.config.height) {
+                d.resize_at=p.wall+200
+            }
+        }
+        input.event(&p.shell,&ev,i32(p.wall)) or_return
+    }
+    if rescan do scan_pads(p) or_return
+    poll_pad(p)
+    if d.resize_at!=0 && p.wall>=d.resize_at {
+        d.resize_at=0
+        c.add(&p.shell.console,"vid_restart\n")
+    }
+    relative:=p.audio.focused && p.shell.catcher&1==0 && number(p,"in_nograb")==0
+    if relative!=d.relative && sdl.SetWindowRelativeMouseMode(d.window,relative) do d.relative=relative
+    return .None
+}
+
+video_frame :: proc(p:^Program,id:int,name:string,w,h:int,rgba:[]byte)->(i32,core.Kind) {
+    return ms.video_frame(&p.display.scene,id,name,w,h,rgba)
+}
+
+begin_level :: proc(p:^Program)->core.Kind {
+    d,m:=p.display,&p.modules.media
+    if d!=nil {
+        render.shutdown(&d.gpu)
+        apply_mode(p) or_return
+        d.watched=0
+        m.render=ms.calls(&d.scene)
+    }
+    sync_dimensions(p)
+    r:=&m.render
+    if r.begin_level!=nil do r.begin_level(r.data,&m.config) or_return
+    return load_overlay(p)
+}
+
+end_level :: proc(p:^Program)->core.Kind {
+    d,r:=p.display,&p.modules.media.render
+    if r.end_level!=nil do r.end_level(r.data) or_return
+    if d!=nil && d.window!=nil {
+        render.start(&d.gpu,&p.engine.errors,d.window,number(p,"r_swapInterval")!=0,number(p,"r_validation")!=0) or_return
+        render.attach_map(&d.gpu,&d.scene.scene,&p.fs) or_return
+    }
+    return .None
+}
+
+begin_frame :: proc(p:^Program) {
+    d:=p.display
+    if d==nil do return
+    ms.begin_frame(&d.scene,i32(p.real))
+    sources:=d.scene.scene.sources
+    for d.watched<len(sources) {
+        src:=sources[d.watched]
+        d.watched+=1
+        if src.video do open_movie(p,src.name,{},2|8|16)
+    }
+    for movie,i in p.movies {
+        if movie!=nil && movie.flags&16!=0 do advance_movie(p,i)
+    }
+}
+
+present :: proc(p:^Program)->core.Kind {
+    overlay(p) or_return
+    if p.draw!=nil do p.draw(p) or_return
+    d:=p.display
+    if d!=nil && d.window!=nil {
+        drawn:=render.game_frame(&d.gpu,&d.scene) or_return
+        if !drawn do sdl.Delay(8)
+        if c.find(&p.shell.console,"r_fullscreen").modified {
+            apply_mode(p) or_return
+            size(d)
+            if d.scene.config.fullscreen!=p.modules.media.config.fullscreen do d.resize_at=p.wall+200
+        }
+    }
+    return .None
+}

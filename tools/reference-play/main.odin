@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package main
+
+import "core:fmt"
+import "core:mem"
+import "core:os"
+import "../../src/play"
+import "../../src/core"
+import c "../../src/console"
+import sh "../../src/shell"
+
+stream:^os.File
+calls,images:int
+
+save :: proc(ptr:rawptr,n:int) {
+    wrote,err:=os.write_ptr(stream,ptr,n)
+    assert(wrote==n && err==nil)
+}
+trace :: proc(p:^play.Program,data:[]byte) {
+    x:=&p.client
+    seq,flags:i32
+    if x.latest!=nil do seq,flags=x.latest.seq,x.latest.flags
+    header:=[?]i32{x.id,x.message,x.server_seq,x.seq,x.ack,x.feed,i32(x.cmd_num),seq,
+        i32(x.waiting),i32(x.channel.qport),flags,i32(p.real),x.channel.challenge}
+    save(&header,size_of(header))
+    save(&x.cmds,size_of(x.cmds))
+    save(&x.incoming[x.server_seq&63].bytes,1024)
+    for i in x.ack+1..=x.seq do save(&x.outgoing[i&63].bytes,1024)
+    states:=[?]int{1,3,4,5,7,8}
+    fmt.printf("state\t%d\t%d\npacket\t%d\t",p.packets,states[x.state],p.packets)
+    hex:[2800]byte
+    digits:="0123456789abcdef"
+    for b,i in data { hex[i*2]=digits[b>>4]; hex[i*2+1]=digits[b&15] }
+    fmt.println(string(hex[:2*len(data)]))
+}
+
+resource :: proc(_:rawptr,_:string)->(i32,core.Kind){return 1,.None}
+
+run :: proc(p:^play.Program)->core.Kind {
+    p.log=proc(msg:string){fmt.eprint(msg)}
+    if len(os.args)>4 && os.args[4]=="scene" do play.display(p,false) or_return
+    p.upload=proc(p: ^play.Program,slot:int,name:string,w,h:int,data:[]byte)->(i32,core.Kind) {
+        assert(slot>=0 && slot<16 && w*h>0 && len(data)==4*w*h)
+        images+=1
+        if p.display!=nil do return play.video_frame(p,slot,name,w,h,data)
+        return 1,.None
+    }
+    p.trace=trace
+    media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480},
+        render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource},
+        observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
+    if len(os.args)>5 && os.args[4]=="remote" {
+        p.trace=nil
+        return remote(p,media,os.args[1],os.args[2],os.args[5])
+    }
+    args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_port","0","+set","net_ip","127.0.0.1",
+        "+set","g_log","","+set","com_introplayed","1","+map","q3dm1"}
+    play.init(p,args,os.args[2],media) or_return
+    con:=&p.shell.console
+    for _ in 0..<80 {
+        play.frame(p,16) or_return
+        if p.client.state==.Active do break
+    }
+    if !p.ready || p.client.state!=.Active do return play.fail(p,"No active client")
+    c.add(con,"record loop\n+forward\n")
+    for i in 0..<300 {
+        if i==40 do c.add(con,"-forward\n")
+        if i==120 do c.add(con,"map_restart 0\n")
+        play.frame(p,16) or_return
+        if p.client.state!=.Active do return play.fail(p,"Lost active client")
+    }
+    if p.audio.count==0 || p.audio.cursor<=0 do return play.fail(p,"No sound submitted")
+    p.trace=nil
+    c.add(con,"stoprecord\nset timedemo 1\ndemo loop\n")
+    for _ in 0..<500 {
+        play.frame(p,16) or_return
+        if !p.client.playback do break
+    }
+    fmt.eprintln("Packets",p.packets,"media calls",calls,"demo frames",p.played,p.client.demo_status)
+    if p.client.demo_status!=.End || p.played<80 || calls==0 do return play.fail(p,"Playback incomplete")
+    c.add(con,"snd_restart\ncinematic idlogo.RoQ\n")
+    for _ in 0..<500 {
+        play.frame(p,50) or_return
+        if p.fullscreen==0 do break
+    }
+    fmt.eprintln("Video uploads",images)
+    if images<2 || p.fullscreen!=0 do return play.fail(p,"Movie playback incomplete")
+    c.add(con,"quit\n")
+    play.frame(p,16) or_return
+    assert(p.quit)
+    return .None
+}
+
+main :: proc() {
+    tracker:mem.Tracking_Allocator
+    original:=context.allocator
+    mem.tracking_allocator_init(&tracker,original)
+    context.allocator=mem.tracking_allocator(&tracker)
+    file,e:=os.create(os.args[3])
+    assert(e==nil)
+    stream=file
+    p:=new(play.Program)
+    ok:=run(p)==.None
+    if !ok {
+        for err in ([2]^core.Errors{&p.engine.errors,&p.local.errors}) {
+            fmt.eprintln(err.pending,string(err.message[:err.length]))
+        }
+    }
+    play.destroy(p)
+    free(p)
+    os.close(file)
+    context.allocator=original
+    for _,entry in tracker.allocation_map {
+        fmt.eprintln("unreleased",entry.size,entry.location)
+        ok=false
+    }
+    mem.tracking_allocator_destroy(&tracker)
+    if !ok do os.exit(1)
+}

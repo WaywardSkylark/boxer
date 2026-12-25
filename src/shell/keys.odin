@@ -29,6 +29,7 @@ actions := [?]string{
 }
 
 Shell :: struct {
+    owner: rawptr,
     console: c.Console,
     connection: ^client.Client,
     server: Server_Settings,
