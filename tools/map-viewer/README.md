@@ -61,8 +61,8 @@ test set.
   and the near and far choices of indices.
 * The camera uses a fixed far plane of 262144 instead of a far plane
   derived from visible bounds. Leaf clusters, area connectivity and
-  frustum restrict submission. Area portals start closed. Coplanar
-  surfaces may draw in a different order because batches share pictures.
+  frustum restrict submission. Area portals start closed. Faces within
+  a batch follow the BSP child and leaf surface order.
 * For windowed defaults, map overbright is 2, display overbright is 0,
   gamma and intensity are 1 and picmip is 1. The base picture multiplies
   a lightmap or vertex light. Differences can arise from image resizing,
@@ -283,8 +283,9 @@ The script makes a private home for each of q3dm1, q3dm17 and ojfc-16,
 records turning, firing and moving in ioquake3, then plays that recording
 with timedemo. The proxy forwards the game’s renderer calls to renderergl1.
 It saves each frame containing a world view through EndFrame, including
-additional views, weapon, effects, icons and HUD. The AVI readback runs
-after the HUD. Both sides draw 960 × 600 with picmip 1, no hardware gamma
+additional views, weapon, effects, icons and HUD. A clipped quad with the default shader flushes the final
+HUD batch before AVI readback. Without this switch the GL capture left
+out the last text, including the score or pickup name. Both sides draw 960 × 600 with picmip 1, no hardware gamma
 and separate lightmap passes. Compare the printed GL and Vulkan device
 names before interpreting the timings. A software GL fallback invalidates
 a comparison with hardware Vulkan.
@@ -314,6 +315,57 @@ GL also performs the offscreen swap. These are serialized frame costs.
 The output directory is printed and saved in
 `tools/map-viewer/build/last-frames`. Set REPLAY to that directory to
 repeat the Vulkan passes against the saved reference. MAPS selects a
-space-separated subset. For a CPU-only check, set CAPTURE_ONLY=1 and run
+space-separated subset. Set DEMO_DIR to the earlier output directory
+to run both renderers from those same demo files in a new directory.
+For a CPU-only check, set CAPTURE_ONLY=1 and run
 `tools/map-viewer/build/frames "$Q3_ROOT" "$out/q3dm1" inspect` with
 `out` set to the printed directory.
+
+### Diagnosing the frame differences
+
+The original proxy missed the last GL text batch. All image comparisons
+below use the corrected capture. The same demo files can have slightly
+different frame counts across new recordings. Each pair uses the exact
+same renderer calls from one playback.
+
+* The score background and lagometer sample the built-in `*white` image.
+  Treating it as a filename sampled the fallback grid at the UV origin.
+  Green was 160 instead of 255 and the blue channel missed by up to 49.
+* The status head uses a separate view without a world model. Its ambient
+  and directed amounts were correct. The light direction comes from the
+  map's sun even in this view. The previous fixed direction changed the
+  light across the face and helmet.
+* In frame 35, forcing both renderers to linear sampling at base level
+  reduced the number of pixels exceeding eight on the q3dm1 tower from
+  435 to 226. The column texture has non-power-of-two dimensions. GL
+  resamples it down to powers of two before picmip. Vulkan now uses
+  the same four samples and truncation.
+* On q3dm17 the base-level check left 3,500 of the original 3,520 trim
+  errors. At pixel (110,167), two faces with the same material and
+  depth have different UVs. Prepending faces to a batch reversed the
+  winner. The renderer now restores the order of the BSP traversal.
+* The GL logs and Vulkan loader both counted zero midpoint insertions
+  on these three maps. None of those differences was a curve crack.
+
+Before optimization, a CPU-only replay of 42 q3dm17 frames took 1.414 ms
+per frame to prepare the scene. Models used 0.696 ms and world geometry
+0.649 ms, including 0.103 ms in visibility and 0.059 ms in light projection.
+Sorting used 0.027 ms. The renderer now checks the combined bounds of
+both animation frames before transforming vertices and fills contiguous
+ranges of vertex and index buffers. A separate experiment caching more
+Vulkan commands showed no clear gain and was reverted.
+
+### Corrected capture baseline
+
+These figures precede the HUD, model and geometry fixes above. Each
+row uses 34 paired frames and four 960 × 600 image pairs from one demo.
+Validation ran separately without diagnostics. The three timing columns
+give medians in milliseconds, GL first and Vulkan second. The last column
+is the range across shots of the fraction of pixels with all RGB channels
+within eight levels.
+
+| Map | CPU | GPU | Elapsed | Within eight |
+| --- | ---: | ---: | ---: | ---: |
+| q3dm1 | 1.584 / 1.894 | 2.135 / 2.508 | 3.452 / 3.275 | 99.32–99.53% |
+| q3dm17 | 1.353 / 2.050 | 0.769 / 0.876 | 2.508 / 2.832 | 98.67–99.45% |
+| ojfc-16 | 1.978 / 2.266 | 1.447 / 1.455 | 3.568 / 3.205 | 99.28–99.52% |
