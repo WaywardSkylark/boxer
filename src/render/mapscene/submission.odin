@@ -173,7 +173,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	mesh:=g.models[e.model-1]
 	s:=&g.scene
 	inputs:Inputs
-	obj:=Camera{eye=local(e.axis,c.eye-e.origin),forward=local(e.axis,c.forward),
+	obj:=Camera{mirror=c.mirror,eye=local(e.axis,c.eye-e.origin),forward=local(e.axis,c.forward),
 	            right=local(e.axis,c.right),up=local(e.axis,c.up)}
 	if mesh.inline_id!=0 {
 		if hidden {return}

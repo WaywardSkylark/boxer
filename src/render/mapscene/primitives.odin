@@ -84,7 +84,10 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Sprite:
 		a:=e.rotation*(math.PI/180)
 		r,u:=math.cos(a)*e.radius,math.sin(a)*e.radius
-		stamp(s,e.origin,c.right*r+c.up*u,c.up*r-c.right*u,-c.forward,color)
+		// Reflect the horizontal axis after applying the sprite rotation.
+		right:=c.right*r+c.up*u
+		if c.mirror do right= -right
+		stamp(s,e.origin,right,c.up*r-c.right*u,-c.forward,color)
 	case .Rail_Core,.Lightning:
 		side:=unit(cross(unit(start-c.eye),unit(end-c.eye)))
 		reps:=e.kind==.Lightning ? 4 : 1
@@ -148,7 +151,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 				s.pvs_origin=&sub.pvs
 				draw_view(g,r,sub.camera,true)
 				s.pvs_origin=nil
-				if sub.mirror {
+				if sub.camera.mirror {
 					for &b in s.batches[first:] do b.mode=g.reverse[b.mode]
 				}
 				if len(s.output)>(s.max_vertices-262144)/2+262144 || len(s.indices)>(s.max_indices-524288)/2+524288 ||

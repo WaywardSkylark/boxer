@@ -10,7 +10,6 @@ import "../api"
 Portal :: struct {
 	camera:Camera,
 	pvs:Vec,
-	mirror:bool,
 }
 
 prepare_portals :: proc(g:^Game) {
@@ -69,6 +68,7 @@ portal_view :: proc(r:^api.Refdef,e:^api.Entity,n:Vec,dist:f32) -> Portal {
 	view.view_origin=to+through(src,dst,r.view_origin-from)
 	for &a in view.view_axis do a=through(src,dst,a)
 	c:=view_camera(&view)
+	c.mirror=mirror
 	// Use the exit plane as the near plane. Scale its clip Z to keep
 	// the most distant frustum corner inside Vulkan's [0,w] depth range.
 	clip:= -dst[0]
@@ -78,7 +78,7 @@ portal_view :: proc(r:^api.Refdef,e:^api.Entity,n:Vec,dist:f32) -> Portal {
 		for x,i in clip do c.transform[2,i]=x/scale
 		c.transform[2,3]= -world.dot(to,clip)/scale
 	}
-	return {c,e.old_origin,mirror}
+	return {c,e.old_origin}
 }
 
 find_portal :: proc(g:^Game,c:^Camera,r:^api.Refdef) -> (Portal,bool) {
