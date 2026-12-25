@@ -43,9 +43,10 @@ once. An omitted loop reuses the intro. Stream zero is shared with cinematics.
 Stop the track before switching it to cinematic audio.
 
 The optional src/sound/output layer expects SDL audio initialization on
-the application side. Pass a sample cursor and focus state to pump. It
-queues stereo S16 frames, clears queued data on a focus transition and
-advances the mixer silently while unfocused. A dry queue increments
+the application side. Pass a sample cursor and audibility to pump. It
+queues stereo S16 frames, clears queued data on a mute transition and
+advances the mixer silently while muted. The client reads s_initsound before opening
+the device. s_muteWhenMinimized and s_muteWhenUnfocused both default to 0. A dry queue increments
 underruns. Pass device removal events to lost. The next pump reopens the
 default device. Close the stream before shutting down SDL.
 

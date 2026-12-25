@@ -33,3 +33,9 @@ for safe in +safe +cvar_restart; do
     grep -q 'seta test_written "1"' "$cfg_home/testmod/nested/check.cfg"
     test ! -e "$cfg_home/testmod/refused.txt"
 done
+for enabled in 0 1; do
+    sound_home=$(mktemp -d "$home/audio.XXXXXX")
+    mkdir "$sound_home/baseq3"
+    printf 'set s_initsound %s\n' "$enabled" > "$sound_home/baseq3/q3config.cfg"
+    SDL_AUDIODRIVER=dummy build/play-test "$game" "$sound_home" "$sound_home/trace" audio "$enabled"
+done

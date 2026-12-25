@@ -36,12 +36,12 @@ lost :: proc(o:^Output,id:sdl.AudioDeviceID) {
 
 // cursor is the first sample not yet submitted. A dry queue preserves that
 // position and is primed again. Gameplay can explicitly advance it on a seek.
-pump :: proc(o:^Output,m:^s.Mixer,cursor:^int,focused:bool,track:^s.Track=nil)->bool {
+pump :: proc(o:^Output,m:^s.Mixer,cursor:^int,audible:bool,track:^s.Track=nil)->bool {
     if o.stream==nil || o.rate!=m.rate {
         if !open(o,m.rate) do return false
     }
-    if o.muted==focused {
-        o.muted=!focused
+    if o.muted==audible {
+        o.muted=!audible
         if !sdl.ClearAudioStream(o.stream) { close(o); return false }
         o.started=false
     }

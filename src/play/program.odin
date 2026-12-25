@@ -129,6 +129,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"r_fullscreen","1",c.ARCHIVE},{"in_nograb","0",c.ARCHIVE},
         {"r_swapInterval","0",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
         {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
+        {"s_muteWhenMinimized","0",c.ARCHIVE},{"s_muteWhenUnfocused","0",c.ARCHIVE},
+        {"s_muted","0",c.ROM},
         {"s_doppler","1",c.ARCHIVE},{"s_initsound","1",0},
         {"cl_guidServerUniq","1",c.ARCHIVE},{"cl_guid","",c.USERINFO|c.ROM},
         {"cl_motd","1",0},{"cl_motdString","",c.ROM},{"activeAction","",c.TEMP},
@@ -163,7 +165,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     p.client.host,p.client.send,p.client.fs=p,send_client,&p.fs
     actual:=media
     if actual.sound==nil {
-        open_audio(&p.audio,number(p,"s_initsound")!=0)
+        p.audio.focused=true
+        open_audio(&p.audio,false)
         actual.sound=sound_call
     }
     actual.host,actual.cinematic=p,movie_call
@@ -181,6 +184,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     execute_configs(p,p.safe_start) or_return
     queued:=con.used
     settings(con,args,true) or_return
+    if media.sound==nil do set_device(&p.audio,number(p,"s_initsound")!=0)
     proto:=get(p,"com_legacyprotocol")
     if c.integer(proto)<=0 do proto=get(p,"com_protocol")
     c.set(con,"protocol",proto,.Engine) or_return

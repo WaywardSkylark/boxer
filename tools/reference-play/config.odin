@@ -33,3 +33,21 @@ configs :: proc(p:^play.Program,media:sh.Media)->core.Kind {
     }
     return .None
 }
+
+audio_settings :: proc(p:^play.Program,media:sh.Media)->core.Kind {
+    args:=[]string{"+set","fs_basepath",os.args[1],"+set","net_ip","127.0.0.1","+set","net_port","0","+echo","start"}
+    play.init(p,args,os.args[2],media) or_return
+    enabled:=os.args[5]=="1"
+    if (p.audio.device.stream!=nil)!=enabled do return play.fail(p,"Audio ignored saved s_initsound")
+    p.audio.focused=false
+    if play.mute_audio(p,true) do return play.fail(p,"Muted by default")
+    con:=&p.shell.console
+    c.set(con,"s_muteWhenMinimized","1",.Engine) or_return
+    if !play.mute_audio(p,true) || play.mute_audio(p,false) do return play.fail(p,"Minimize policy")
+    c.set(con,"s_muteWhenUnfocused","1",.Engine) or_return
+    c.execute_line(con,"snd_restart") or_return
+    if !play.mute_audio(p,false) do return play.fail(p,"Lost focus across restart")
+    p.audio.focused=true
+    if play.mute_audio(p,false) do return play.fail(p,"Still muted after restore")
+    return .None
+}
