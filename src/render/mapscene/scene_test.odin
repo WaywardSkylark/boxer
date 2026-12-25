@@ -61,15 +61,17 @@ leaf_cluster_and_area :: proc(t: ^testing.T) {
 	w.flood = []i32{0,1}
 	s := Scene{w=&w,cluster= -2,faces=[]Face{{},{}},heads=[]int{0}}
 	defer delete(s.visible)
+	defer delete(s.leaf_order)
+	order_leaves(&s,0,[]bool{false,false})
 	c := camera(View{eye={1,0,0}},1)
 	mark(&s,&c)
 	testing.expect(t,s.leaf == 0 && len(s.visible) == 1)
 	c = camera({},1)
 	mark(&s,&c)
-	testing.expect(t,s.leaf == 1 && s.heads[0] == 1)
+	testing.expect(t,s.leaf == 1 && s.heads[0] == 0 && s.faces[0].next==1)
 	w.flood[1] = 0
 	mark(&s,&c)
-	testing.expect(t,s.faces[1].next == 0 && s.faces[0].next == -1)
+	testing.expect(t,s.faces[0].next == 1 && s.faces[1].next == -1)
 }
 
 @(test)
