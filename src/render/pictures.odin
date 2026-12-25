@@ -97,8 +97,37 @@ load_picture :: proc(files: ^fs.System, name: string) -> (p: Pixels, found: bool
 	return grid(), false, .None
 }
 
+// R_MipMap2 uses wrapped power-of-two input. Keep the row sums
+// unrounded and write to a separate level so the last tap can wrap.
+weighted_mip :: proc(data:[]byte,w,h:int) -> (int,int) {
+	nw,nh:=w/2,h/2
+	// The original copies zero bytes at a one-dimensional tail.
+	// Upload32 still halves the longer axis and uploads the prefix.
+	if nw==0 || nh==0 {return max(nw,1),max(nh,1)}
+	out:=make([]byte,4*nw*nh)
+	defer delete(out)
+	for y in 0..<nh {
+		for x in 0..<nw {
+			left,right:=4*((2*x-1)&(w-1)),4*((2*x+2)&(w-1))
+			total:[4]int
+			for j in 0..<4 {
+				row:=data[4*w*((2*y+j-1)&(h-1)):]
+				weight:=j==1 || j==2 ? 2 : 1
+				for k in 0..<4 {
+					pair:=int(row[8*x+k])+int(row[8*x+4+k])
+					total[k]+=weight*(int(row[left+k])+2*pair+int(row[right+k]))
+				}
+			}
+			for v,k in total do out[4*(y*nw+x)+k]=byte(v/36)
+		}
+	}
+	copy(data,out)
+	return nw,nh
+}
+
 // Box-filter in place, including the final row/column on odd-sized levels.
-reduce :: proc(bytes: []byte, w, h: int, truncate:=false) -> (int, int) {
+reduce :: proc(bytes: []byte, w, h: int, truncate:=false, weighted:=false) -> (int, int) {
+	if weighted && w&(w-1)==0 && h&(h-1)==0 {return weighted_mip(bytes,w,h)}
 	nw, nh := max(1, w/2), max(1, h/2)
 	for y in 0..<nh {
 		for x in 0..<nw {
@@ -141,7 +170,7 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 	defer if t.levels > 1 do delete(scratch)
 	for level in 0..<t.levels {
 		upload_level(r, t.image.handle, level, w, h, scratch) or_return
-		if level+1 < t.levels { w, h = reduce(scratch, w, h,r.level.scene!=nil) }
+		if level+1 < t.levels { w, h = reduce(scratch, w, h,r.level.scene!=nil,r.textures.weighted_mips) }
 	}
 	if r.sets_left == 0 { grow_pool(r) or_return }
 	info := vk.DescriptorSetAllocateInfo{sType = .DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = r.pools[len(r.pools)-1],
@@ -185,12 +214,12 @@ round_picture :: proc(p:^Pixels) {
 	p.rgba=p.rgba[:4*w*h]
 }
 
-picture_base :: proc(p:Pixels,round:bool,picmip:int) -> (base:Pixels) {
+picture_base :: proc(p:Pixels,round:bool,picmip:int,weighted:=false) -> (base:Pixels) {
 	base=p
 	if round do round_picture(&base)
 	for i in 0..<picmip {
 		if base.width==1 && base.height==1 {break}
-		base.width,base.height=reduce(base.rgba,base.width,base.height,true)
+		base.width,base.height=reduce(base.rgba,base.width,base.height,true,weighted)
 		base.rgba=base.rgba[:4*base.width*base.height]
 	}
 	return

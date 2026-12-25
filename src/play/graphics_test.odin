@@ -71,6 +71,9 @@ graphics_controls :: proc(t:^testing.T) {
         return patch.width
     }
     fine:=curve(s)
+    testing.expect(t,!d.textures.weighted_mips)
+    c.set(con,"r_simpleMipMaps","0")
+    testing.expect(t,number(p,"r_simpleMipMaps")==1)
     for v in ([][2]string{{"r_picmip","2"},{"r_subdivisions","20"},{"r_vertexLight","1"},
                           {"r_ext_texture_filter_anisotropic","1"},{"r_ext_max_anisotropy","8"}}) {
         c.set(con,v[0],v[1])
@@ -100,7 +103,7 @@ graphics_controls :: proc(t:^testing.T) {
     c.set(con,"r_flares","0")
     testing.expect(t,begin_frame(p)==.None && g.projection==0 && g.shadow_mode[0]== -1 && !g.flares)
     restart(p)
-    testing.expect(t,mip(d,data[:])==2 && curve(s)<fine)
+    testing.expect(t,d.textures.weighted_mips && mip(d,data[:])==2 && curve(s)<fine)
     testing.expect(t,g.projection==0 && g.shadow_mode[0]== -1 && s.settings.vertex_light)
     sampler:=render.sampler_info(d.textures,4)
     testing.expect(t,bool(sampler.anisotropyEnable) && sampler.maxAnisotropy==4)

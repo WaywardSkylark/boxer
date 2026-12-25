@@ -110,7 +110,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			continue
 		}
 		// Sky and explicitly unscaled stages retain level zero.
-		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0)
+		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}
