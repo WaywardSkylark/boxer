@@ -256,3 +256,16 @@ sky_depth_range :: proc(t:^testing.T) {
 	testing.expect(t,set_depth_range(&vp,false,false))
 	testing.expect(t,vp.minDepth==0 && vp.maxDepth==1)
 }
+
+@(test)
+single_level_filter :: proc(t:^testing.T) {
+	r:=Renderer{sampler=1,edge=2,linear=3,linear_edge=4}
+	atlas:=Texture{levels=1}
+	video:=Texture{levels=1,edge=true}
+	world:=Texture{levels=5}
+	testing.expect(t,picture_sampler(&r,&atlas)==3 && picture_sampler(&r,&video)==4)
+	testing.expect(t,picture_sampler(&r,&world)==1)
+	r.sampler,r.edge=5,6
+	testing.expect(t,picture_sampler(&r,&atlas)==3 && picture_sampler(&r,&video)==4)
+	testing.expect(t,picture_sampler(&r,&world)==5)
+}

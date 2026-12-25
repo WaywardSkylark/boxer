@@ -40,6 +40,7 @@ Renderer :: struct {
 	pools: [dynamic]vk.DescriptorPool,
 	sets_left: u32,
 	sampler,edge: vk.Sampler,
+	linear,linear_edge: vk.Sampler,
 	textures:Texture_Settings,
 	gamma:f32,
 	capture:bool,
@@ -247,6 +248,8 @@ shutdown :: proc(r: ^Renderer) {
 		vk.DestroyDescriptorSetLayout(d, r.set_layout, nil)
 		vk.DestroySampler(d, r.sampler, nil)
 		vk.DestroySampler(d,r.edge,nil)
+		vk.DestroySampler(d,r.linear,nil)
+		vk.DestroySampler(d,r.linear_edge,nil)
 		for pic in r.pictures do destroy_image(d, pic.image)
 		delete(r.pictures)
 		free_arena(d, &r.images)

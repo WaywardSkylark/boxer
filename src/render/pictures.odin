@@ -182,8 +182,13 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 	return
 }
 
+picture_sampler :: proc(r:^Renderer,t:^Texture) -> vk.Sampler {
+	if t.levels==1 {return t.edge ? r.linear_edge : r.linear}
+	return t.edge ? r.edge : r.sampler
+}
+
 bind_texture :: proc(r:^Renderer,t:^Texture) {
-	image_info := vk.DescriptorImageInfo{sampler = t.edge ? r.edge : r.sampler, imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
+	image_info := vk.DescriptorImageInfo{sampler = picture_sampler(r,t), imageView = t.image.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
 	write := vk.WriteDescriptorSet{sType = .WRITE_DESCRIPTOR_SET, dstSet = t.set, descriptorCount = 1,
 		descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &image_info}
 	vk.UpdateDescriptorSets(r.device, 1, &write, 0, nil)
