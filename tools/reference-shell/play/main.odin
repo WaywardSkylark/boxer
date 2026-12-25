@@ -95,6 +95,7 @@ run :: proc(e:^core.Engine) -> core.Kind {
     media:=s.Media{observe=record,sound=sound,config={width=640,height=480,window_aspect=640.0/480},
         render={register_model=resource,register_skin=resource,register_shader=resource,register_shader_no_mip=resource}}
     s.attach(host,h,e,&fs,media)
+    host.replay_clock=true // record.c substitutes the captured frame time for trap 2.
     host.server_name="sample.dm_71"
     defer s.shutdown(host)
     demo,de:=os.read_entire_file(os.args[2],context.allocator)
