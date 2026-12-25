@@ -63,3 +63,38 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	}
 	return true
 }
+
+Append_File :: w.HANDLE
+append_file :: proc(home,path:string)->(Append_File,bool) {
+    h,held:=hold(home)
+    if !held do return nil,false
+    defer release(h)
+    if slash:=strings.index_byte(path,'/'); slash>=0 {
+        child:=strings.join([]string{home,path[:slash]},"\\")
+        defer delete(child)
+        _=os.make_directory(child)
+        return append_file(child,path[slash+1:])
+    }
+    name:=strings.join([]string{home,path},"\\")
+    defer delete(name)
+    dest:=w.utf8_to_utf16(name,context.allocator)
+    defer delete(dest)
+    if len(dest)==0 do return nil,false
+    f:=w.CreateFileW(w.wstring(raw_data(dest)),w.GENERIC_WRITE|w.FILE_READ_ATTRIBUTES,
+        w.FILE_SHARE_READ,nil,w.OPEN_ALWAYS,w.FILE_FLAG_OPEN_REPARSE_POINT,nil)
+    if f==w.INVALID_HANDLE_VALUE do return nil,false
+    info:w.BY_HANDLE_FILE_INFORMATION
+    if !w.GetFileInformationByHandle(f,&info) || info.nNumberOfLinks!=1 ||
+       info.dwFileAttributes & (w.FILE_ATTRIBUTE_DIRECTORY|w.FILE_ATTRIBUTE_REPARSE_POINT)!=0 ||
+       !w.SetFilePointerEx(f,0,nil,w.FILE_END) {
+        w.CloseHandle(f)
+        return nil,false
+    }
+    return f,true
+}
+write_block :: proc(f:Append_File,data:[]byte,flush:bool)->bool {
+    written:w.DWORD
+    return bool(w.WriteFile(f,raw_data(data),u32(len(data)),&written,nil)) && int(written)==len(data) &&
+           (!flush || bool(w.FlushFileBuffers(f)))
+}
+close_writer :: proc(f:Append_File)->bool { return bool(w.CloseHandle(f)) }

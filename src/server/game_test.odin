@@ -2,6 +2,9 @@
 package server
 
 import "core:testing"
+import "core:os"
+import "core:strings"
+import "../files"
 import "../core"
 import "../vm"
 
@@ -87,4 +90,37 @@ portal_views :: proc(t: ^testing.T) {
     testing.expect(t,visible_entities(s,g,&f) == .None)
     testing.expect(t,f.count == 2 && f.entities[0].number == 1 && f.entities[1].number == 2)
     testing.expect(t,f.area_count == 1 && f.areas[0] == 0xfc)
+}
+
+@(test)
+log_reopen :: proc(t:^testing.T) {
+    root,err:=os.make_directory_temp("","log-*",context.allocator)
+    if err!=nil { testing.expect(t,false); return }
+    defer delete(root)
+    defer os.remove_all(root)
+    e:core.Engine
+    fs:files.System
+    files.init(&fs,&e.errors,root)
+    defer files.destroy(&fs)
+    g:=new(Game)
+    defer free(g)
+    g.runtime.engine=&e
+    words:[256]i32
+    mem:=(cast([^]byte)&words)[:size_of(words)]
+    m:=vm.Module{runtime=&g.runtime,memory=mem,mask=len(mem)-1}
+    copy(mem[64:],"games.log")
+    copy(mem[128:],"abc")
+    for mode in 2..=3 {
+        _,open_err:=vm_files(&fs,"",g.handles[:],&m,trap_args(10,64,4,i32(mode)))
+        testing.expect(t,open_err==.None && words[1]==1)
+        if words[1]==0 do return
+        _,write_err:=vm_files(&fs,"",g.handles[:],&m,trap_args(12,128,3,1))
+        testing.expect(t,write_err==.None && len(g.handles[1].data)==0)
+        close_file(&g.handles[1])
+    }
+    path:=strings.concatenate({root,"/baseq3/games.log"})
+    defer delete(path)
+    data,read_err:=os.read_entire_file(path,context.allocator)
+    defer delete(data)
+    testing.expect(t,read_err==nil && string(data)=="abcabc")
 }
