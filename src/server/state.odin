@@ -2,6 +2,7 @@
 package server
 
 import "core:fmt"
+import "core:time"
 import "../core"
 import net "../net"
 import p "../protocol"
@@ -56,6 +57,8 @@ Server :: struct {
     program: ^Game,
     bsp: Map,
     serial, clock: i32,
+    started:time.Tick,
+    milliseconds:proc()->i32,
     frame_number, last_reset: u64,
     engine: ^core.Engine,
     fs: ^files.System,
@@ -125,6 +128,7 @@ forward :: proc(host: rawptr,line: string,args: []string) {
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
     s.engine,s.fs = e,fs
+    s.started=time.tick_now()
     s.clients = make([]Client,capacity)
     con := &s.console
     c.init(con,&e.errors)

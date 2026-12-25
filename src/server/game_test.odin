@@ -2,6 +2,7 @@
 package server
 
 import "core:testing"
+import "core:time"
 import "core:os"
 import "core:strings"
 import "../files"
@@ -123,4 +124,20 @@ log_reopen :: proc(t:^testing.T) {
     data,read_err:=os.read_entire_file(path,context.allocator)
     defer delete(data)
     testing.expect(t,read_err==nil && string(data)=="abcabc")
+}
+
+@(test)
+module_clock :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    m:=vm.Module{user=s}
+    s.now=12345
+    first:=game_trap(&m,trap_args(2))
+    time.sleep(5*time.Millisecond)
+    testing.expect(t,game_trap(&m,trap_args(2))>first && s.now==12345)
+    s.milliseconds=proc()->i32 { return 987 }
+    testing.expect(t,game_trap(&m,trap_args(2))==987)
 }
