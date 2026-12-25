@@ -120,8 +120,8 @@ start_cgame :: proc(h:^Modules) -> core.Kind {
 
 draw_frame :: proc(h:^Modules,server_time,realtime:i32,stereo:i32=0) -> core.Kind {
     h.shell.realtime=realtime
-    if h.cg.started do invoke(&h.cg.image,3,server_time,stereo,i32(h.shell.connection.playback)) or_return
-    if h.ui.started && h.shell.catcher&2!=0 do invoke(&h.ui.image,5,realtime) or_return
+    if h.cg.started do invoke_frame(&h.cg.image,3,server_time,stereo,i32(h.shell.connection.playback)) or_return
+    if h.ui.started && h.shell.catcher&2!=0 do invoke_frame(&h.ui.image,5,realtime) or_return
     return .None
 }
 
@@ -196,4 +196,10 @@ invoke :: proc(m:^vm.Module,op:i32,x:i32=0,y:i32=0,z:i32=0) -> (i32,core.Kind) {
     args:[13]i32
     args[0],args[1],args[2],args[3]=op,x,y,z
     return vm.call(m,args)
+}
+
+// Loading views may use the same entry points. Only the ordinary screen
+// loop should use the shorter budget.
+invoke_frame :: proc(m:^vm.Module,op:i32,x:i32=0,y:i32=0,z:i32=0) -> (i32,core.Kind) {
+    return vm.call(m,{0=op,1=x,2=y,3=z},sv.FRAME_INSTRUCTIONS)
 }

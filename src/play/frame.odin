@@ -274,20 +274,20 @@ screen :: proc(p:^Program)->core.Kind {
     begin_frame(p) or_return
     if !h.ui.started do return .None
     ui:=&h.ui.image
-    full:=sh.invoke(ui,6) or_return
+    full:=sh.invoke_frame(ui,6) or_return
     if p.fullscreen!=0 {
         draw_movie(p,p.fullscreen-1) or_return
     } else if full==0 {
         if h.cg.started {
             when FRAME_RECORD>0 do mark(.Draw)
-            sh.invoke(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
+            sh.invoke_frame(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
             when FRAME_RECORD>0 do mark(.Cgame)
         }
         if x.state!=.Offline && x.state<.Active {
-            sh.invoke(ui,5,s.realtime) or_return
-            sh.invoke(ui,9,i32(x.state==.Primed)) or_return
+            sh.invoke_frame(ui,5,s.realtime) or_return
+            sh.invoke_frame(ui,9,i32(x.state==.Primed)) or_return
         }
     }
-    if s.catcher&2!=0 do sh.invoke(ui,5,s.realtime) or_return
+    if s.catcher&2!=0 do sh.invoke_frame(ui,5,s.realtime) or_return
     return present(p)
 }

@@ -41,6 +41,7 @@ Game :: struct {
     count,stride,player_stride: int,
     handles: [64]Handle,
     seed: i32,
+    starting:bool,
 }
 
 shared :: proc(g: ^Game,n: int) -> ^Shared {
@@ -61,6 +62,10 @@ bad :: proc(s: ^Server,reason: string) -> core.Kind {
     return core.raise_error(&s.engine.errors,.Drop,reason)
 }
 
+// Over 60 times the peak single call in an eight-bot match. Startup and
+// map restarts perform bulk work and retain the normal VM allowance.
+FRAME_INSTRUCTIONS :: 32_000_000
+
 game_event :: proc(s: ^Server,event: Event,n: int) -> (i32,core.Kind) {
     g := cast(^Game)s.game
     args: [13]i32
@@ -69,6 +74,9 @@ game_event :: proc(s: ^Server,event: Event,n: int) -> (i32,core.Kind) {
     if event == .Connect do args[2] = 1
     if event == .Frame && g.players != nil {
         for &cl,i in s.clients do player(g,i).ping = cl.state == .Active ? cl.ping : 999
+    }
+    if !g.starting && (event==.Frame || event==.Think || event==.Bot_Frame) {
+        return vm.call(&g.module,args,FRAME_INSTRUCTIONS)
     }
     result,err := vm.call(&g.module,args)
     if err != .None do return 0,err
@@ -110,6 +118,8 @@ start_game :: proc(s: ^Server,g: ^Game,world: World,seed: i32) -> core.Kind {
 }
 
 initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
+    g.starting=true
+    defer g.starting=false
     for &l in g.links do l = Link{areas={-1,-1},last=-1}
     g.tokens = g.world.entities
     s.game,s.event,s.view = g,game_event,game_view
