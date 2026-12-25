@@ -79,6 +79,15 @@ writable directory to isolate a profile or give a dedicated server a home.
 In the console, `record walk` and `stoprecord` create a protocol 71 demo.
 Use `status` and `kick allbots` on the server.
 
+### Frame pacing
+
+A fresh profile defaults to `r_swapInterval 0` (vsync off). A saved value
+overrides the default. In the game console, enter `r_swapInterval 1` to
+enable vsync or `r_swapInterval 0` to disable it. The change takes effect
+without a restart. `com_maxfps` limits the frame rate separately. With
+vsync on, a higher cap can still leave presentation limited by the display
+refresh rate. See [recording frame times](tools/render-check/README.md#recording-client-frame-times).
+
 ## Verification and scope
 
 - [Supported features and omissions](docs/scope.md)

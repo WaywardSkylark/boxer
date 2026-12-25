@@ -65,6 +65,27 @@ variables before starting any graphics process. It expects the local
 validation-layer installation under ~/.local/opt/vulkan-layers/usr.
 Logs and images are local to the ignored tools/render-check/build folder.
 
+## Recording client frame times
+
+The frame recorder is off in normal builds. To measure the game client
+on Linux, run these commands from the repository root with `Q3_ROOT` set
+to the directory containing `baseq3`. This opens a game window.
+
+```sh
+mkdir -p build/frame-home
+odin build src -o:speed -thread-count:2 -define:FRAME_RECORD=600 -out:build/frame-test
+./build/frame-test +set fs_basepath "$Q3_ROOT" +set fs_homepath "$PWD/build/frame-home" \
+    +set r_swapInterval 0 +set com_maxfps 125 +map q3dm1 >build/frames.log
+```
+
+After 120 active warm-up frames, the client collects 600 frames, writes
+the results to standard output and quits. Each `FRAME` row gives the total
+interval and time in events, server, client game, drawing, waiting and
+other work in microseconds. `STATS` reports each column's median, 95th
+and 99th percentiles, worst time and count above 1.5 times its median.
+These are CPU-side elapsed times. They include waits and cannot directly
+measure when the display shows a frame.
+
 ## Lifetimes
 
 One renderer owns the process-wide Vulkan dispatch at a time. The caller
