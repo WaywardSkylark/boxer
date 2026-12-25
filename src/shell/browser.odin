@@ -121,8 +121,9 @@ lan_call :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
         if b.cache!=nil do b.cache(b.host,b,op==72)
     case 73,74:
         addr:=string_at(m,op==73 ? z : y) or_return
-        endpoint,ok:=net.parse(addr)
-        if !valid || !ok do return -1,.None
+        if !valid do return -1,.None
+        endpoint,ok:=net.resolve(addr)
+        if !ok do return -1,.None
         list:=&b.lists[x]
         for row,i in list^ {
             if row.address!=endpoint do continue
