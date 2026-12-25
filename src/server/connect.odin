@@ -94,6 +94,14 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
         if !cl.bot && cl.state != .Free && cl.address.address == from.address &&
            (cl.channel.qport == qport || cl.address.port == from.port) {
             if s.now-cl.connected < 1000*number(s,"sv_reconnectlimit") do return .None
+            // A pending client may have missed our first reply. Resend it
+            // without reopening the slot or invoking the game a second time.
+            if cl.state==.Connected && cl.channel.incoming==0 && from.address!=nil &&
+               cl.address==from && cl.channel.qport==qport && cl.channel.challenge==token {
+                cl.connected=s.now
+                send(s,from,net.connect_reply(buf[:],token))
+                return .None
+            }
             slot = i
             break
         }

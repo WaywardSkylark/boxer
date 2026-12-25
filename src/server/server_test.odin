@@ -313,3 +313,32 @@ tick_deadline :: proc(t:^testing.T) {
     c.execute(&s.console)
     testing.expect(t,wait_msec(s,0)==25)
 }
+
+@(test)
+lost_connect_reply :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    cap:Capture
+    s.host,s.send=&cap,capture
+    s.event=proc(s:^Server,k:Event,n:int)->(i32,core.Kind) {
+        if k==.Connect do s.serial+=1
+        return 0,.None
+    }
+    addr,_:=net.parse("127.0.0.1:29000")
+    token:=issue(s,addr)
+    buf,reply:[128]byte
+    info:=fmt.bprintf(buf[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",token)
+    testing.expect(t,connect(s,addr,info)==.None)
+    joins:=s.serial
+    s.now+=3100
+    testing.expect(t,connect(s,addr,info)==.None && cap.count==2 && s.serial==joins)
+    testing.expect(t,string(cap.data[:cap.n])==string(net.connect_reply(reply[:],token)))
+    testing.expect(t,connect(s,addr,info)==.None && cap.count==2)
+    s.now+=3100
+    s.clients[0].state=.Primed
+    testing.expect(t,connect(s,addr,info)==.None && s.clients[0].state==.Primed)
+    testing.expect(t,string(cap.data[:cap.n])!=string(net.connect_reply(reply[:],token)))
+}
