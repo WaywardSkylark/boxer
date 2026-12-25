@@ -16,15 +16,13 @@ Pixels :: struct {
 }
 Texture :: struct { image: Image, set: vk.DescriptorSet, levels: u32, edge:bool }
 
+// R_CreateDefaultImage fills all four channels, including alpha.
 grid :: proc() -> Pixels {
-	p := Pixels{64, 64, make([]byte, 64*64*4)}
-	for y in 0..<64 {
-		for x in 0..<64 {
-			cell := (x/8 + y/8)%2
-			color := [4]byte{47, 24, 60, 255}
-			if cell == 0 { color = {228, 63, 143, 255} }
-			if x%16 == 0 || y%16 == 0 { color = {255, 193, 97, 255} }
-			copy(p.rgba[4*(64*y+x):], color[:])
+	p:=Pixels{16,16,make([]byte,16*16*4)}
+	for y in 0..<16 {
+		for x in 0..<16 {
+			v:=byte(x==0 || x==15 || y==0 || y==15 ? 255 : 32)
+			for k in 0..<4 do p.rgba[4*(16*y+x)+k]=v
 		}
 	}
 	return p

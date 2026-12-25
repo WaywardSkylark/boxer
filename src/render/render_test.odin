@@ -283,3 +283,17 @@ geometry_copy_is_atomic :: proc(t:^testing.T) {
 	testing.expect(t,copy_geometry(&ib,&vb,ok,ok))
 	testing.expect(t,a==[4]byte{1,2,3,4} && b==a)
 }
+
+@(test)
+default_image :: proc(t:^testing.T) {
+	p:=grid()
+	defer delete(p.rgba)
+	testing.expect(t,p.width==16 && p.height==16)
+	if p.width!=16 || p.height!=16 {return}
+	for y in 0..<16 {
+		for x in 0..<16 {
+			v:=byte(x==0 || y==0 || x==15 || y==15 ? 255 : 32)
+			for i in 0..<4 do testing.expect(t,p.rgba[(y*16+x)*4+i]==v)
+		}
+	}
+}
