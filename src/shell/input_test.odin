@@ -5,6 +5,7 @@ import "core:strings"
 import "core:testing"
 import c "../console"
 import "../core"
+import "../client"
 
 @(test)
 bindings :: proc(t:^testing.T) {
@@ -50,4 +51,37 @@ hold_and_release :: proc(t:^testing.T) {
     testing.expect(t,cmd.forwardmove==63 && cmd.buttons==2)
     testing.expect(t,create_command(s,60,20,60).forwardmove==0)
     testing.expect(t,joystick_event(s,16,0)==.Drop)
+}
+
+@(test)
+demo_exit :: proc(t:^testing.T) {
+    errors:core.Errors
+    s:=new(Shell)
+    defer free(s)
+    testing.expect(t,init(s,&errors)==.None)
+    defer destroy(s)
+    s.connection=new(client.Client)
+    defer free(s.connection)
+    s.connection.playback=true
+    con:=&s.console
+    bind_key(s,32,"+moveup")
+    c.set(con,"com_cameraMode","1",.Engine)
+    c.set(con,"nextdemo","demo later",.Engine)
+    key_event(s,32,true,20)
+    testing.expect(t,string(con.queue[:con.used])=="+moveup 32 20\n")
+    key_event(s,32,false,21)
+    con.used=0
+    c.set(con,"com_cameraMode","0",.Engine)
+    set_catcher(s,2)
+    key_event(s,32,true,22)
+    key_event(s,32,false,23)
+    testing.expect(t,c.find(con,"nextdemo").value=="demo later")
+    set_catcher(s,0)
+    for k in ([]int{32,key_number("MOUSE1"),27}) {
+        c.set(con,"nextdemo","demo later",.Engine)
+        con.used=0
+        key_event(s,k,true,24)
+        testing.expect(t,string(con.queue[:con.used])=="disconnect\n" && c.find(con,"nextdemo").value=="")
+        key_event(s,k,false,25)
+    }
 }

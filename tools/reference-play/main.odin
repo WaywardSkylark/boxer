@@ -122,6 +122,7 @@ run :: proc(p:^play.Program)->core.Kind {
     stamp:=p.clock.time
     play.frame(p,80) or_return
     if !p.clock.active || p.clock.time!=stamp do return play.fail(p,"Frozen demo advanced")
+    c.set(con,"nextdemo","set demo_finished yes",.Engine) or_return
     c.add(con,"set cl_freezeDemo 0\nset timedemo 1\n")
     for _ in 0..<500 {
         play.frame(p,16) or_return
@@ -130,6 +131,8 @@ run :: proc(p:^play.Program)->core.Kind {
     fmt.eprintln("Packets",p.packets,"media calls",calls,"demo frames",p.played,p.client.demo_status)
     if !timing_line do return play.fail(p,"Missing timedemo results")
     if p.client.demo_status!=.End || p.played<80 || calls==0 do return play.fail(p,"Playback incomplete")
+    play.frame(p,16) or_return
+    if play.get(p,"demo_finished")!="yes" || play.get(p,"nextdemo")!="" do return play.fail(p,"Demo chain")
     c.add(con,"snd_restart\ncinematic idlogo.RoQ\n")
     for _ in 0..<500 {
         play.frame(p,50) or_return
