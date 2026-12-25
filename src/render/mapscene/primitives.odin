@@ -95,9 +95,11 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 		for i in 0..<reps {
 			d:=side*width
 			k:=len(s.scratch)
-			quad(s,{start+d,start-d,end-d,end+d},-c.forward,
-			     {{0,0},{0,1},{length/256,1},{length/256,0}},color)
-			if k<len(s.scratch) do for j in 0..<3 {s.scratch[k].color[j]/=4}
+			// Rotate the quad so its diagonal joins the two bright corners
+			// shared by the triangles in DoRailCore.
+			quad(s,{start-d,end-d,end+d,start+d},-c.forward,
+			     {{0,1},{length/256,1},{length/256,0},{0,0}},color)
+			if k<len(s.scratch) do for j in 0..<3 {s.scratch[k+3].color[j]/=4}
 			side=(side+cross(dir,side))*0.70710678
 		}
 	case .Rail_Rings:

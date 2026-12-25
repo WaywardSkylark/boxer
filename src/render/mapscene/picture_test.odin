@@ -34,3 +34,25 @@ mirror_billboards :: proc(t:^testing.T) {
 		testing.expect(t,abs(world.dot(d,c.right)-sign*8)<0.001)
 	}
 }
+
+@(test)
+rail_core_gradient :: proc(t:^testing.T) {
+	g:Game
+	defer shutdown(&g)
+	s:=&g.scene
+	h,_:=register_shader(&g,"$whiteimage")
+	reserve(&s.indices,6)
+	reserve(&s.scratch,4)
+	reserve(&s.output,4)
+	reserve(&s.batches,1)
+	c:=camera({},1)
+	e:=api.Entity{kind=.Rail_Core,custom_shader=h,old_origin={128,64,0},origin={128,-64,0},shader_rgba=255}
+	effect(&g,&c,&e)
+	// Only the first triangle contains the dim start corner. Both ends
+	// of the shared diagonal must be at full intensity.
+	dim:=0
+	for index in s.indices {
+		if s.scratch[index].color[0]==63 {dim+=1}
+	}
+	testing.expect(t,len(s.indices)==6 && dim==1)
+}
