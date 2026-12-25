@@ -164,14 +164,15 @@ swapchain_extension_name :: proc(t: ^testing.T) {
 @(test)
 presentation_limits :: proc(t: ^testing.T) {
 	caps := vk.SurfaceCapabilitiesKHR{minImageCount=2}
-	testing.expect(t, image_count(.FIFO,caps,false)==2 && frame_slots(.FIFO,false)==1)
-	testing.expect(t, image_count(.FIFO,caps,true)==3 && frame_slots(.FIFO,true)==2)
-	testing.expect(t, image_count(.MAILBOX,caps)==3 && frame_slots(.MAILBOX)==2)
-	testing.expect(t, image_count(.IMMEDIATE,caps)==2 && frame_slots(.IMMEDIATE)==2)
+	testing.expect(t, FRAME_COUNT==2)
+	testing.expect(t, image_count(.FIFO,caps)==3)
+	testing.expect(t, image_count(.MAILBOX,caps)==3)
+	testing.expect(t, image_count(.IMMEDIATE,caps)==3)
 	caps.maxImageCount=2
-	testing.expect(t, image_count(.FIFO,caps,true)==2)
+	testing.expect(t, image_count(.FIFO,caps)==2)
 	testing.expect(t, image_count(.MAILBOX,caps)==2)
 	caps.minImageCount,caps.maxImageCount=3,0
+	testing.expect(t, image_count(.IMMEDIATE,caps)==4)
 	testing.expect(t, image_count(.FIFO,caps)==3)
 	modes := []vk.PresentModeKHR{.FIFO,.MAILBOX,.IMMEDIATE}
 	testing.expect(t, unthrottled_mode(modes)==.IMMEDIATE)
