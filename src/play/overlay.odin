@@ -46,9 +46,9 @@ field :: proc(p:^Program,f:^sh.Field,prompt:string,y:int,chat:bool)->core.Kind {
     return .None
 }
 
-row :: proc(p:^Program,n,y:int)->core.Kind {
+row :: proc(p:^Program,n,y:int,offset:=0)->core.Kind {
     for cell,i in sh.line(&p.shell.screen,n) {
-        glyph(p,8+8*i,y,cell.glyph,int(cell.color&7)) or_return
+        glyph(p,offset+8+8*i,y,cell.glyph,int(cell.color&7)) or_return
     }
     return .None
 }
@@ -89,8 +89,11 @@ overlay :: proc(p:^Program)->core.Kind {
     } else if p.client.state==.Active {
         lines:[16]int
         y:=0
-        for n in sh.notifications(s,lines[:]) {
-            row(p,n,y) or_return
+        snap:=p.client.latest
+        intermission:=snap!=nil && snap.ps.pm_type==5 // PM_INTERMISSION
+        offset:=number(p,"cl_conXOffset")
+        for n in sh.notifications(s,lines[:],intermission) {
+            row(p,n,y,offset) or_return
             y+=16
         }
         if s.catcher&4!=0 do field(p,&s.chat,s.team ? "say_team: " : "say: ",y,true) or_return

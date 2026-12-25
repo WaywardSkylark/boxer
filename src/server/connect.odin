@@ -186,8 +186,7 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
         private := clamp(number(s,"sv_privateClients"),0,len(s.clients))
         for &cl,i in s.clients {
             if cl.state < .Connected do continue
-            index := cl.bot ? 0 : (cl.channel.outgoing-1)&31
-            score := cl.history[index].ps.persistant[0]
+            score:=live_score(s,i)
             players[n] = {score,cl.ping,cl.name}
             n += 1
             if i >= private {
@@ -210,7 +209,7 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
         if password == "" { notice(s,from,"No rconpassword set on the server.\n") }
         else if !r.authorized { notice(s,from,"Bad rconpassword.\n") }
         else {
-            s.redirecting,s.redirect_n = true,0
+            s.redirecting,s.redirect_n,s.redirect_peer = true,0,from
             defer s.redirecting = false
             c.execute_line(&s.console,r.extra) or_return
             notice(s,from,string(s.redirect[:s.redirect_n]))

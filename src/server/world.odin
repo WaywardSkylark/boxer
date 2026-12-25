@@ -40,9 +40,8 @@ extent :: proc(x: f32) -> i32 {
     return i32(min(x,255))
 }
 
-link_entity :: proc(g: ^Game,n: int) {
+link_entity :: proc(g: ^Game,ent: ^Shared) {
     w := &g.world
-    ent := shared(g,n)
     ent.linked = 0
     ent.state.solid = 0
     if ent.brush != 0 {
@@ -61,7 +60,7 @@ link_entity :: proc(g: ^Game,n: int) {
         lo,hi = {-r,-r,-r},{r,r,r}
     }
     ent.absmin,ent.absmax = ent.origin+lo-1,ent.origin+hi+1
-    l := &g.links[n]
+    l := &g.links[ent.state.number]
     l^ = Link{areas={-1,-1},last=-1}
     if w.box_leafnums != nil {
         leaves: [128]i32
@@ -85,16 +84,15 @@ link_entity :: proc(g: ^Game,n: int) {
     ent.linked = 1
 }
 
-set_model :: proc(s: ^Server,g: ^Game,n: int,name: string) -> core.Kind {
+set_model :: proc(s: ^Server,g: ^Game,ent: ^Shared,name: string) -> core.Kind {
     w := &g.world
     if len(name)<2 || name[0]!='*' do return bad(s,"expected inline model")
     index := c.integer(name[1:])
     if index < 1 || int(index) >= w.model_count || w.model_bounds == nil do return bad(s,"bad inline model")
     b := w.model_bounds(w.data,int(index))
-    ent := shared(g,n)
     ent.state.modelindex,ent.mins,ent.maxs = index,b[0],b[1]
     ent.brush,ent.contents = 1,-1
-    link_entity(g,n)
+    link_entity(g,ent)
     return .None
 }
 

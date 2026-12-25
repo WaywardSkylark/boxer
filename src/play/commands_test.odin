@@ -60,4 +60,7 @@ console_commands :: proc(t:^testing.T) {
     reply:=net.packet(buf[:],"print\naccepted")
     testing.expect(t,!rcon_reply(p,peer,reply) && rcon_reply(p,{},reply))
     testing.expect(t,strings.to_string(captured)=="accepted")
+    testing.expect(t,rcon_reply(p,{},net.packet(buf[:],"print\ncontinued")) && strings.to_string(captured)=="acceptedcontinued")
+    p.wall+=501
+    testing.expect(t,!rcon_reply(p,{},reply))
 }

@@ -11,6 +11,7 @@ import "../client"
 console_init :: proc(s:^Shell) -> core.Kind {
     con:=&s.console
     con.forward=forward
+    c.get(con,"cl_conXOffset","0",0) or_return
     resize(&s.screen,78)
     s.input.width=s.screen.width
     for pair in ([][2]string{{"con_notifytime","3"},{"con_notifylines","3"},{"con_autoclear","1"},{"con_autochat","1"},{"cl_noprint","0"}}) {

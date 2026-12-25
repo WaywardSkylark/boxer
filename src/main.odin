@@ -122,7 +122,7 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
     for !s.quit && sync.atomic_load(&sv.interrupted) == 0 {
         now := int(time.tick_since(start)/time.Millisecond)
         if stdin_active do stdin_active = input(&terminal,&s.console)
-        err := sv.step(s,&socket,min(5000,now-previous))
+        err := sv.step(s,&socket,sv.simulation_msec(&s.console,now-previous,5000))
         previous = now
         if err != .None || e.errors.pending != .None {
             sv.shutdown(s)

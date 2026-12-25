@@ -28,7 +28,7 @@ Program :: struct {
     client:cl.Client,
     socket:net.Socket,
     rcon_peer:net.Address,
-    rcon_pending:bool,
+    rcon_until:int,
     to_client,to_server:net.Loopback,
     clock:Clock,
     real,wall,last_send:int,
@@ -121,7 +121,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"dedicated","0",c.ROM},{"fs_basepath",".",c.INIT|c.PROTECTED},{"fs_homepath",home,c.INIT|c.PROTECTED},
         {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
         {"com_introplayed","0",c.ARCHIVE},{"bot_enable","1",c.LATCH},
-        {"com_maxfps","85",c.ARCHIVE},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
+        {"com_maxfps","85",c.ARCHIVE},{"fixedtime","0",c.CHEAT},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",c.TEMP},
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",c.ROM|c.NORESTART},
@@ -226,7 +226,8 @@ unload :: proc(p:^Program) {
 }
 
 menu :: proc(p:^Program,activate:=true)->core.Kind {
-    p.shell.disconnected=true
+    p.shell.disconnected=p.client.state==.Offline
+    if !p.shell.disconnected do sh.set_catcher(&p.shell,0)
     begin_level(p) or_return
     sh.start_ui(&p.modules,false) or_return
     core.mark(&p.engine.hunk)

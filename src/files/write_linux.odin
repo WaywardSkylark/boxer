@@ -17,12 +17,10 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	if stat == .NONE {
 		if info.mode & l.S_IFMT != l.S_IFREG { return false }
 	} else if stat != .ENOENT { return false }
-	tmp := strings.concatenate({rest, ".writing"})
+	tmp := save_sibling()
 	defer delete(tmp)
 	temp := strings.clone_to_cstring(tmp)
 	defer delete(temp)
-	// An interrupted write leaves this behind. Unlinking never follows a link.
-	l.unlinkat(dir, temp, {})
 	f, e := l.openat(dir, temp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, {.IRUSR, .IWUSR})
 	if e != .NONE { return false }
 	ok := false

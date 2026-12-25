@@ -28,6 +28,8 @@ handshake :: proc(t:^testing.T) {
     testing.expect(t,out.n==1 && string(out.data[4:out.size])=="getchallenge 7 Quake3Arena")
     tick(s,3100)
     buf:[128]byte
+    packet(s,peer,net.packet(buf[:],"print\nServer is full\n"),3100)
+    testing.expect(t,text(&s.reason)=="Server is full\n")
     testing.expect(t,!packet(s,peer,net.challenge_reply(buf[:],900,8),3101))
     testing.expect(t,!packet(s,{},net.challenge_reply(buf[:],900,7),3101))
     testing.expect(t,packet(s,peer,net.challenge_reply(buf[:],900,7),3101))

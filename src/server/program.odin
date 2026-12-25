@@ -187,6 +187,21 @@ roll_clock :: proc(s: ^Server) -> core.Kind {
     return .None
 }
 
+// Com_ModifyMsec scales the elapsed time once, never the simulation tick.
+simulation_msec :: proc(con:^c.Console,elapsed,limit:int)->int {
+    if fixed:=c.find(con,"fixedtime"); fixed!=nil && fixed.integer!=0 do return clamp(int(fixed.integer),1,limit)
+    scale:=c.find(con,"timescale").number
+    if scale==0 {
+        if camera:=c.find(con,"com_cameraMode"); camera!=nil && camera.integer!=0 do return 0
+        return clamp(elapsed,1,limit)
+    }
+    scaled:=f32(elapsed)*scale
+    // Reject unordered values before converting to an integer.
+    if !(scaled>=1) do return 1
+    if scaled>=f32(limit) do return limit
+    return int(scaled)
+}
+
 step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
     next_frame(s,msec)
     c.execute(&s.console) or_return
@@ -199,7 +214,7 @@ step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
 frame_msec :: proc(s:^Server)->int {
     fps:=number(s,"sv_fps")
     if fps<1 do fps=10
-    return max(1,int(f32(1000/fps)*c_scale(s)))
+    return max(1,1000/fps)
 }
 
 wait_msec :: proc(s:^Server,spent:int)->int {

@@ -81,7 +81,8 @@ portal_views :: proc(t: ^testing.T) {
         ent.mins,ent.maxs = {-1,-1,-1},{1,1,1}
         ent.contents = 1
         if i != 2 do ent.origin[0] = 1
-        link_entity(g,i)
+        ent.state.number = i32(i)
+        link_entity(g,&ent)
         testing.expect(t,ent.linked == 1 && ent.state.solid == 0x210101)
     }
     ents[2].flags,ents[2].state.origin2[0] = 0x40,1
@@ -124,6 +125,28 @@ log_reopen :: proc(t:^testing.T) {
     data,read_err:=os.read_entire_file(path,context.allocator)
     defer delete(data)
     testing.expect(t,read_err==nil && string(data)=="abcabc")
+
+    // A full log queue is nonfatal. Warn only once through subsequent
+    // writes and shutdown, even when the worker reports failure at close.
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,&fs,1)
+    defer destroy(s)
+    warnings:int
+    s.host=&warnings
+    s.log=proc(host:rawptr,text:string) {
+        if strings.contains(text,"games.log") do (cast(^int)host)^+=1
+    }
+    file_service(s,g,&m,trap_args(10,64,4,2))
+    stream:=g.handles[1].stream
+    testing.expect(t,stream!=nil)
+    if stream==nil do return
+    big:=make([]byte,256*1024+1)
+    defer delete(big)
+    testing.expect(t,!files.append_bytes(stream,big))
+    for _ in 0..<2 do file_service(s,g,&m,trap_args(12,128,3,1))
+    close_file(&g.handles[1])
+    testing.expect(t,warnings==1 && e.errors.pending==.None)
 }
 
 @(test)
@@ -140,4 +163,42 @@ module_clock :: proc(t:^testing.T) {
     testing.expect(t,game_trap(&m,trap_args(2))>first && s.now==12345)
     s.milliseconds=proc()->i32 { return 987 }
     testing.expect(t,game_trap(&m,trap_args(2))==987)
+}
+
+@(test)
+link_reserved_slot :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    g:=new(Game)
+    defer free(g)
+    s.engine,s.game=&e,g
+    g.runtime.engine=&e
+    memory:=make([]byte,1<<20)
+    defer delete(memory)
+    m:=vm.Module{runtime=&g.runtime,memory=memory,mask=len(memory)-1,user=s}
+    // Western Quake 3 links the last slot with s.number zero after pickups.
+    BASE :: 4
+    STRIDE :: 896
+    LAST :: BASE+1023*STRIDE
+    game_trap(&m,trap_args(15,BASE,252,STRIDE,BASE+1024*STRIDE,1024))
+    ent:=cast(^Shared)&memory[LAST]
+    game_trap(&m,trap_args(30,LAST))
+    testing.expect(t,e.errors.pending==.None && ent.linked==1 && ent.links==1)
+    testing.expect(t,g.links[0].last == -1 && g.links[1023].last == 0)
+    testing.expect(t,g.count==252 && shared(g,0).linked==0)
+    game_trap(&m,trap_args(31,LAST))
+    testing.expect(t,e.errors.pending==.None && ent.linked==0)
+    for number in ([2]i32{-1,1024}) {
+        e.errors={}
+        ent.state.number=number
+        game_trap(&m,trap_args(30,LAST))
+        testing.expect(t,e.errors.pending==.Drop && ent.linked==0)
+    }
+    ent.state.number=0
+    for addr in ([3]i32{LAST+4,LAST+STRIDE,i32(len(memory))-4}) {
+        e.errors={}
+        game_trap(&m,trap_args(30,addr))
+        testing.expect(t,e.errors.pending==.Drop)
+    }
 }

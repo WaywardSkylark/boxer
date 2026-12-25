@@ -188,8 +188,13 @@ window_events :: proc(p:^Program)->core.Kind {
         case .WINDOW_FOCUS_GAINED: p.audio.focused=true
         case .AUDIO_DEVICE_REMOVED: output.lost(&p.audio.device,ev.adevice.which)
         case .KEY_DOWN,.MOUSE_BUTTON_DOWN:
-            if p.fullscreen!=0 { end_movie(p) or_return; continue }
             if ev.type==.KEY_DOWN && ev.key.repeat && p.shell.catcher==0 do continue
+            if p.fullscreen!=0 {
+                key:= -1
+                if ev.type==.KEY_DOWN { key=input.translate(ev.key.key,ev.key.scancode) }
+                else if ev.button.button==1 { key=sh.key_number("MOUSE1") }
+                if sh.stops_playback(&p.shell,key) { end_movie(p) or_return; continue }
+            }
         case .WINDOW_PIXEL_SIZE_CHANGED,.WINDOW_RESTORED,.WINDOW_ENTER_FULLSCREEN,.WINDOW_LEAVE_FULLSCREEN:
             d.gpu.dirty=true
             size(d)

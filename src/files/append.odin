@@ -55,9 +55,12 @@ append_bytes :: proc(a:^Append_Stream,data:[]byte,flush:=false)->bool {
         return false
     }
     a.used+=copy(buf,data)
-    a.flush=a.flush || flush
+    a.flush=flush
     sync.cond_signal(&a.ready)
-    return true
+    // The sole producer waits only for FS_APPEND_SYNC. A prior async
+    // write can still be in progress, so buffer ownership is not enough.
+    for a.flush && !a.failed do sync.cond_wait(&a.ready,&a.mutex)
+    return !a.failed
 }
 
 @(private)
@@ -65,16 +68,19 @@ drain :: proc(t:^thread.Thread) {
     a:=cast(^Append_Stream)t.data
     for {
         sync.mutex_lock(&a.mutex)
-        for a.used==0 && !a.closing do sync.cond_wait(&a.ready,&a.mutex)
-        if a.used==0 { sync.mutex_unlock(&a.mutex); return }
+        for a.used==0 && !a.flush && !a.closing do sync.cond_wait(&a.ready,&a.mutex)
+        if a.used==0 && !a.flush { sync.mutex_unlock(&a.mutex); return }
         data,flush:=a.blocks[a.active][:a.used],a.flush
-        a.active,a.used,a.flush=1-a.active,0,false
+        a.active,a.used=1-a.active,0
         sync.mutex_unlock(&a.mutex)
-        if !write_block(a.file,data,flush) {
+        ok:=write_block(a.file,data,flush)
+        if flush || !ok {
             sync.mutex_lock(&a.mutex)
-            a.failed=true
+            if !ok do a.failed=true
+            a.flush=false
+            sync.cond_signal(&a.ready)
             sync.mutex_unlock(&a.mutex)
-            return
+            if !ok do return
         }
     }
 }

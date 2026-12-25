@@ -60,14 +60,9 @@ connect :: proc(p:^Program,address:string,peer:net.Address)->core.Kind {
     if !cl.begin(&p.client,peer,info,u16(nonce),nonce,p.real,i32(number(p,"com_protocol")),get(p,"com_gamename")) do return fail(p,"Invalid userinfo")
     if peer.address==nil do p.client.state=.Connecting
     s.console.modified &~= c.USERINFO
-    sh.set_catcher(s,0)
-    s.disconnected=false
-    begin_level(p) or_return
-    sh.start_ui(h,false) or_return
-    core.mark(&p.engine.hunk)
     p.last_send=p.real-1000
     p.sent={}
-    return end_level(p)
+    return menu(p,false)
 }
 
 load_game :: proc(p:^Program,restart:=false)->core.Kind {
@@ -80,6 +75,7 @@ load_game :: proc(p:^Program,restart:=false)->core.Kind {
         s.angles={}
         s.weapon,s.zoom=0,1
     }
+    s.disconnected=false
     sh.set_catcher(s,0)
     begin_level(p) or_return
     sh.start_ui(h,true) or_return
@@ -237,12 +233,13 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
             return restart_game(p,mod)
         }
         if c.same(cmd,"snd_restart") do open_audio(&p.audio,number(p,"s_initsound")!=0)
+        c.set(con,"cl_paused","0",.Engine) or_return
         if x.state>=.Primed {
             if !x.playback do cl.queue(x,"vdr")
             return load_game(p,true)
         }
         unload(p)
-        return menu(p)
+        return menu(p,x.state==.Offline)
     case c.same(cmd,"record"):
         if arg!="" do return record(p,arg)
         buf:[32]byte

@@ -41,7 +41,16 @@ remote :: proc(p:^play.Program,media:sh.Media,root,home,peer:string)->core.Kind 
         return play.fail(p,"Browser query failed")
     }
     buf:[128]byte
-    c.add(con,fmt.bprintf(buf[:],"connect %s\n",peer))
+    // Restart before receiving the first reply, then cancel or finish joining.
+    for pass in 0..<2 {
+        c.execute_line(con,fmt.bprintf(buf[:],"connect %s",peer)) or_return
+        c.execute_line(con,"vid_restart") or_return
+        if p.shell.disconnected || p.shell.catcher!=0 || !p.modules.ui.started do return play.fail(p,"Restart lost handshake")
+        if pass==0 {
+            c.execute_line(con,"disconnect") or_return
+            if !p.shell.disconnected || p.client.state!=.Offline do return play.fail(p,"Cancel during handshake")
+        }
+    }
     for pass in 0..<2 {
         if pass==1 do c.add(con,"disconnect\nset cl_guidServerUniq 0\nreconnect\n")
         active:=0
@@ -54,7 +63,7 @@ remote :: proc(p:^play.Program,media:sh.Media,root,home,peer:string)->core.Kind 
             }
             time.sleep(16*time.Millisecond)
         }
-        if active!=35 || !p.ready || !p.shell.server.pure do return play.fail(p,"Failed remote session")
+        if active!=35 || p.shell.disconnected || !p.ready || !p.shell.server.pure do return play.fail(p,"Failed remote session")
         if (play.get(p,"cl_guid")==local)!=(pass==1) do return play.fail(p,"Wrong remote identity")
         fmt.eprintln("Pure UDP session",pass+1,"frames",active)
     }

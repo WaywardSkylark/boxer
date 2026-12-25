@@ -6,6 +6,7 @@ import "core:hash"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:sync"
 import engine "../core"
 
 @(test)
@@ -31,6 +32,9 @@ home_boundary :: proc(t: ^testing.T) {
 	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg.writing", transmute([]byte)string("cut off")) == .None)
 	testing.expect(t, write_home(&s, "baseq3/cfg/a.cfg", transmute([]byte)string("new")) == .None)
 	target := strings.concatenate({root, "/baseq3/cfg/a.cfg"})
+	sibling:=strings.concatenate({target,".writing"})
+	defer delete(sibling)
+	testing.expect(t,os.exists(sibling))
 	defer delete(target)
 	when ODIN_OS == .Linux {
 		outside, other_err := os.make_directory_temp("","outside-*", context.allocator)
@@ -257,6 +261,12 @@ bounded_append :: proc(t:^testing.T) {
         if a==nil do return
         for _ in 0..<100 do testing.expect(t,append_bytes(a,transmute([]byte)string("ab")))
         testing.expect(t,append_bytes(a,transmute([]byte)string("!"),true))
+        sync.mutex_lock(&a.mutex)
+        testing.expect(t,a.used==0 && !a.flush)
+        sync.mutex_unlock(&a.mutex)
+        live,read_live:=os.read_entire_file(path,context.allocator)
+        defer delete(live)
+        testing.expect(t,read_live==nil && len(live)==(i==1 ? 402 : 201))
         testing.expect(t,close_append(a))
         data,read_err:=os.read_entire_file(path,context.allocator)
         defer delete(data)

@@ -3,31 +3,39 @@ package server
 
 import "core:strings"
 import "../core"
+import c "../console"
 import "../vm"
 import "../files"
 
 Handle :: struct {
     path: string,
     stream:^files.Append_Stream,
+    log_console:^c.Console,
     data: [dynamic]byte,
     pos: int,
     mode: i32,
     used: bool,
 }
 
+log_failure :: proc(h:^Handle) {
+    if h.log_console==nil do return
+    c.say(h.log_console,"Stopped logging to %s: write failed.\n",h.path)
+    h.log_console=nil
+}
+
 close_file :: proc(h: ^Handle) {
-    if h.stream!=nil do files.close_append(h.stream)
+    if h.stream!=nil && !files.close_append(h.stream) do log_failure(h)
     delete(h.path)
     delete(h.data)
     h^ = {}
 }
 
 file_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Kind) {
-    return vm_files(s.fs,value(s,"fs_game"),g.handles[:],m,a)
+    return vm_files(s.fs,value(s,"fs_game"),g.handles[:],m,a,&s.console)
 }
 
 // Shared by qagame, cgame and UI. Each VM owns its handle table.
-vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16]i32) -> (answer:i32,failure:core.Kind) {
+vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16]i32,log_console:^c.Console=nil) -> (answer:i32,failure:core.Kind) {
     errors:=&m.runtime.engine.errors
     if fs == nil do return 0,core.raise_error(errors,.Drop,"game files unavailable")
     op,x,y,z := a[0],a[1],a[2],a[3]
@@ -57,6 +65,7 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         if z>=2 {
             h.stream=files.open_append(fs,h.path)
             if h.stream==nil { close_file(h); return -1,.None }
+            h.log_console=log_console
             h.used,h.mode=true,z
             dst^=i32(index)
             return 0,.None
@@ -97,7 +106,10 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         // A failed log is nonfatal. Keep its handle until the game closes
         // it so later writes cannot refer to a different file.
         if h.stream!=nil {
-            if !files.append_bytes(h.stream,buffer,h.mode==3) do return -1,.None
+            if !files.append_bytes(h.stream,buffer,h.mode==3) {
+                log_failure(h)
+                return -1,.None
+            }
             return 0,.None
         }
         src := buffer
@@ -121,12 +133,12 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
     return 0,.None
 }
 
-entity_index :: proc(s: ^Server,g: ^Game,m: ^vm.Module,addr: i32) -> (answer: int, failure: core.Kind) {
-    if addr == 0 || g.stride == 0 do return 0,bad(s,"missing entity")
-    data := vm.span(m,addr,size_of(Shared)) or_return
-    offset := int(uintptr(raw_data(data))-uintptr(raw_data(g.entities)))
-    if offset < 0 || offset%g.stride != 0 || offset/g.stride >= g.count do return 0,bad(s,"invalid entity")
-    return offset/g.stride,.None
+entity_record :: proc(s: ^Server,g: ^Game,m: ^vm.Module,addr: i32,limit: int) -> (ent: ^Shared, failure: core.Kind) {
+    if addr == 0 || g.stride == 0 do return nil,bad(s,"missing entity")
+    ent = pointer(m,addr,Shared) or_return
+    offset := int(uintptr(ent)-uintptr(raw_data(g.entities)))
+    if offset < 0 || offset%g.stride != 0 || offset/g.stride >= limit do return nil,bad(s,"invalid entity")
+    return ent,.None
 }
 
 world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Kind) {
@@ -134,17 +146,23 @@ world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: 
     op,x,y,z := a[0],a[1],a[2],a[3]
     switch op {
     case 23,28,30,31:
-        n := entity_index(s,g,m,x) or_return
+        // SV_SvEntityForGentity uses s.number for the server link, but
+        // updates the supplied record. A reserved slot can lie past the
+        // active count. Never extend the active slice to reach it.
+        limit := op == 30 || op == 31 ? len(g.links) : g.count
+        ent := entity_record(s,g,m,x,limit) or_return
+        n := int(ent.state.number)
+        if n < 0 || n >= len(g.links) do return 0,bad(s,"invalid entity number")
         if op == 23 {
             name := guest_string(m,y) or_return
-            return 0,set_model(s,g,n,name)
+            return 0,set_model(s,g,ent,name)
         } else if op == 28 {
             areas := g.links[n].areas
             if w.adjust_portal != nil && areas[1] >= 0 {
                 return 0,w.adjust_portal(w.data,int(areas[0]),int(areas[1]),y != 0,&s.engine.errors)
             }
-        } else if op == 30 { link_entity(g,n) }
-        else { shared(g,n).linked = 0 }
+        } else if op == 30 { link_entity(g,ent) }
+        else { ent.linked = 0 }
     case 24,43:
         dst := pointer(m,x,Trace) or_return
         start := pointer(m,y,Vec) or_return
@@ -184,9 +202,8 @@ world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: 
     case 33,44:
         mins := pointer(m,x,Vec) or_return
         maxs := pointer(m,y,Vec) or_return
-        n := entity_index(s,g,m,z) or_return
+        ent := entity_record(s,g,m,z,g.count) or_return
         if w.transformed_trace == nil do return 0,.None
-        ent := shared(g,n)
         model := clip_model(s,w,ent) or_return
         hit := w.transformed_trace(w.data,{},{},{mins^,maxs^},model,-1,ent.origin,ent.angles,op == 44)
         return hit.startsolid,.None

@@ -71,15 +71,16 @@ rcon :: proc(p:^Program,line:string) {
         return
     }
     msg:=fmt.bprintf(buf[4:],"rcon %s %s\x00",password,line)
-    p.rcon_peer,p.rcon_pending=to,true
+    p.rcon_peer,p.rcon_until=to,p.wall+3000
     send_client(p,to,net.packet(buf[:],msg))
 }
 
 rcon_reply :: proc(p:^Program,from:net.Address,data:[]byte)->bool {
-    if !p.rcon_pending || from!=p.rcon_peer || !net.connectionless(data) do return false
+    if p.wall>=p.rcon_until || from!=p.rcon_peer || !net.connectionless(data) do return false
     msg:=c.c_text(string(data[4:]))
     if !strings.has_prefix(msg,"print\n") do return false
-    p.rcon_pending=false
+    // No end marker. Accept the rest of this peer's burst briefly.
+    p.rcon_until=min(p.rcon_until,p.wall+500)
     c.say(&p.shell.console,"%s",msg[6:])
     return true
 }

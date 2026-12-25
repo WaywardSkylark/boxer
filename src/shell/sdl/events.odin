@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package input_sdl
 
+import "core:math"
 import "core:strings"
 import "core:strconv"
 import c "../../console"
@@ -72,7 +73,7 @@ translate :: proc(k:sdl.Keycode, scan:sdl.Scancode) -> int {
     case sdl.K_SCROLLLOCK: return shell.key_number("SCROLLOCK")
     case sdl.K_NUMLOCKCLEAR: return shell.key_number("KP_NUMLOCK")
     case sdl.K_CAPSLOCK: return shell.key_number("CAPSLOCK")
-    case sdl.K_LGUI,sdl.K_RGUI: return shell.key_number(ODIN_OS==.Darwin ? "COMMAND" : "SUPER")
+    case sdl.K_LGUI,sdl.K_RGUI: return shell.key_number(ODIN_OS==.Darwin ? "COMMAND" : "WINDOWS")
     }
     return -1
 }
@@ -120,10 +121,18 @@ event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
     case .MOUSE_MOTION:
         shell.mouse_event(h,i32(e.motion.xrel),i32(e.motion.yrel))
     case .MOUSE_WHEEL:
-        if e.wheel.y==0 do return .None
-        k := shell.key_number(e.wheel.y>0 ? "MWHEELUP" : "MWHEELDOWN")
-        shell.key_event(h,k,true,time)
-        shell.key_event(h,k,false,time)
+        // High-resolution devices split one notch across several events.
+        // Bound work per event without losing the previous fractional part.
+        if math.is_nan(e.wheel.y) || math.is_inf(e.wheel.y) do return .None
+        h.wheel+=clamp(e.wheel.y,-32,32)
+        steps:=int(h.wheel)
+        h.wheel-=f32(steps)
+        if steps==0 do return .None
+        k:=shell.key_number(steps>0 ? "MWHEELUP" : "MWHEELDOWN")
+        for _ in 0..<abs(steps) {
+            shell.key_event(h,k,true,time)
+            shell.key_event(h,k,false,time)
+        }
     case .MOUSE_BUTTON_DOWN,.MOUSE_BUTTON_UP:
         b := int(e.button.button)
         if b==0 do return .None
@@ -141,6 +150,7 @@ event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
         if b<=20 do shell.key_event(h,shell.key_number("PAD0_A")+b+(b>=15 ? 10 : 0),e.gbutton.down,time)
     case .WINDOW_FOCUS_LOST:
         h.console_key_down=false
+        h.wheel=0
         shell.clear_keys(h)
     }
     return .None

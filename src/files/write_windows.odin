@@ -49,10 +49,10 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	if len(dest) == 0 { return false }
 	attr := w.GetFileAttributesW(w.wstring(raw_data(dest)))
 	if attr != w.INVALID_FILE_ATTRIBUTES && attr & w.FILE_ATTRIBUTE_REPARSE_POINT != 0 { return false }
-	tmp := strings.concatenate({name, ".writing"})
+	leaf := save_sibling()
+	defer delete(leaf)
+	tmp := strings.join([]string{home, leaf},"\\")
 	defer delete(tmp)
-	// An interrupted write leaves this behind.
-	_ = os.remove(tmp)
 	f, err := os.open(tmp, {.Write, .Create, .Excl})
 	if err != nil { return false }
 	n, write_err := os.write(f, data)
