@@ -46,6 +46,7 @@ Shell :: struct {
     module_mouse: proc(s:^Shell,dx,dy:i32),
     bindings: [KEY_COUNT]string,
     down: [KEY_COUNT]bool,
+    console_key_down:bool,
     any_down, catcher: int,
     disconnected, mlook: bool,
     buttons: [Action]Button,

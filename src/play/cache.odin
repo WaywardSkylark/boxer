@@ -88,11 +88,7 @@ cache :: proc(host:rawptr,b:^sh.Browser,save:bool) {
 save_config :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     if con.modified&c.ARCHIVE==0 || p.fs.home=="" do return .None
-    text:=sh.config(&p.shell)
-    defer delete(text)
-    path:=strings.concatenate({current_game(p),"/q3config.cfg"})
-    defer delete(path)
-    files.write_home(&p.fs,path,transmute([]byte)text) or_return
+    write_config(p,"q3config.cfg") or_return
     con.modified &~= c.ARCHIVE
     return .None
 }

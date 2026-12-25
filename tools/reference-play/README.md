@@ -87,14 +87,18 @@ Run `sh tools/reference-play/startup.sh "$GAME"` with the same test binary. It u
 
 Run `build/play-test "$GAME" "$home" "$home/trace" bots` with a fresh temporary home. The headless test clicks Add Bots and Go in the stock in-game UI, adds a second bot by console, clicks Skirmish, Next and Fight from level selection, then runs spmap. Each path must produce active server bot slots.
 
+The startup check keeps a pending resize from the logo through the first intro draw. Both movies must advance and cover the live viewport. The UI sets ui_cdkeychecked when it opens the prompt. An early menu activation followed by vid_restart could therefore dismiss the prompt on the old startup path. The host reads the first 16 bytes of a loose q3key under baseq3 or the unique mod directory, checking home before the installation. Valid UI entries are saved immediately in the home directory. Tests shadow installed keys with empty fixtures and exercise storage using synthetic data.
+
+Each configuration file executes separately. Both +safe and +cvar_restart skip the saved settings and autoexec on initial startup. The check changes games with game_restart, writes a named .cfg, rejects another extension and returns through the original UI's fs_game and vid_restart sequence.
+
+An independent 2048-byte qkey lives at the root of the client home. The remote test checks cl_guid with the server address prefix and with cl_guidServerUniq disabled. com_protocol defaults to 71 and com_legacyprotocol to 68. The latter controls the compatibility value exposed to mods and browser filtering. Set it to zero to expose the modern protocol alone. These settings do not implement the older network packet format.
+
 ## Remaining startup and frame differences
 
 Suggested order for the client program, based on the reference Com_Init, CL_Init and CL_Frame. Optional features depend on the C build.
 
 | Order | C entry point | Work remaining |
 | --- | --- | --- |
-| 1 | Com_Init | Honour safe mode, execute config files separately, implement writeconfig and game_restart, and reset the UI startup flags. |
-| 2 | CL_Init | Complete userinfo and client settings, generate the local qkey and update cl_guid, and expose protocol compatibility settings. |
 | 3 | CL_Frame | Check userinfo and timeout before sending, handle the missing-media dialog and disconnected sound reset, and animate the console after cinematics. |
 | 4 | CL_Init, CL_Frame | Complete download settings and optional HTTP setup, service transfers, and continue drawing and mixing while disconnected for downloads. |
 | 5 | CL_Init, CL_Frame | Add automatic demo recording, demo name completion, timedemo logging and AVI commands with fixed-rate capture. |

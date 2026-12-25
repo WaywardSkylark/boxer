@@ -13,6 +13,9 @@ import sh "../../src/shell"
 remote :: proc(p:^play.Program,media:sh.Media,root,home,peer:string)->core.Kind {
     args:=[]string{"+set","fs_basepath",root,"+set","net_ip","127.0.0.1","+set","net_port","0"}
     play.init(p,args,home,media) or_return
+    local:=strings.clone(play.get(p,"cl_guid"))
+    defer delete(local)
+    if len(local)!=32 || play.number(p,"protocol")!=68 do return play.fail(p,"Missing local identity or legacy protocol")
     con,b:=&p.shell.console,&p.modules.browser
     addr,ok:=net.parse(peer)
     assert(ok)
@@ -40,7 +43,7 @@ remote :: proc(p:^play.Program,media:sh.Media,root,home,peer:string)->core.Kind 
     buf:[128]byte
     c.add(con,fmt.bprintf(buf[:],"connect %s\n",peer))
     for pass in 0..<2 {
-        if pass==1 do c.add(con,"disconnect\nreconnect\n")
+        if pass==1 do c.add(con,"disconnect\nset cl_guidServerUniq 0\nreconnect\n")
         active:=0
         for _ in 0..<600 {
             play.frame(p,16) or_return
@@ -52,6 +55,7 @@ remote :: proc(p:^play.Program,media:sh.Media,root,home,peer:string)->core.Kind 
             time.sleep(16*time.Millisecond)
         }
         if active!=35 || !p.ready || !p.shell.server.pure do return play.fail(p,"Failed remote session")
+        if (play.get(p,"cl_guid")==local)!=(pass==1) do return play.fail(p,"Wrong remote identity")
         fmt.eprintln("Pure UDP session",pass+1,"frames",active)
     }
     c.add(con,"disconnect\ndemo missing-test\n")
