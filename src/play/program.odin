@@ -107,6 +107,9 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     sh.init(s,&p.engine.errors) or_return
     s.owner,s.connection,s.disconnected=p,&p.client,true
     con.print,con.read=print,script
+    mode_settings(con) or_return
+    c.get(con,"r_availableModes","",c.ROM) or_return
+    c.register(con,"modelist",mode_list)
     pad_settings(con) or_return
     c.register(con,"in_restart",restart_input)
     for v in ([]struct{name,val:string,bits:u32}{
@@ -144,6 +147,11 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     bind_socket(p) or_return
     sv.init(&p.server,&p.local,&p.mounts,8) or_return
     sv.dedicated(&p.server) or_return
+    c.register(&p.server.console,"postgame",postgame)
+    c.register(&p.server.console,"play",proc(con:^c.Console,args:[]string)->core.Kind {
+        program:=cast(^Program)(cast(^sv.Server)con.host).host
+        return media_command(&program.shell.console,args)
+    })
     c.set(&p.server.console,"dedicated","0",.Engine) or_return
     p.server.host,p.server.send=p,send_server
     p.server.log=proc(host:rawptr,msg:string){ print(&(cast(^Program)host).shell,msg) }
@@ -173,6 +181,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     if c.integer(proto)<=0 do proto=get(p,"com_protocol")
     c.set(con,"protocol",proto,.Engine) or_return
     update_guid(p) or_return
+    mode_settings(con) or_return
+    if p.display!=nil && p.display.interactive do open_window(p) or_return
     restart_input(con,nil) or_return
     con.modified &~= c.ARCHIVE
     // Com_AddStartupCommands excludes +set assignments. An explicit

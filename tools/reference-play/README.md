@@ -51,6 +51,8 @@ client=(build/iodinquake3 +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME"
 "${client[@]}" +set in_joystick 1 +set in_joystickUseAnalog 1 +map q3dm1
 ```
 
+Run `modelist` for the built-in sizes. Test `+set r_fullscreen 0 +set r_mode 4` for 800x600, or `+set r_mode -1 +set r_customwidth 1200 +set r_customheight 800 +set r_customPixelAspect 1.5` for a custom mode with a 1.0 window aspect. The default `r_mode -2` uses desktop dimensions. Change modes from Video Options, apply, then drag the window and check that the new size survives the deferred restart.
+
 Use Alt+Enter twice to switch between fullscreen and windowed mode. A held Enter should switch only once. With `in_nograb 1`, fullscreen is disabled. Check the loading screen against the whole window, including when the desktop supplies a different size at startup.
 
 For speakers, leave the SDL audio driver unset and enter `play sound/weapons/machinegun/machgf1b.wav` in the game console. On a live map, use `record walk`, move for several seconds, then `stoprecord`. Play the recording with `demo walk` or launch again with `"${client[@]}" +demo walk`.
@@ -92,6 +94,12 @@ The startup check keeps a pending resize from the logo through the first intro d
 Each configuration file executes separately. Both +safe and +cvar_restart skip the saved settings and autoexec on initial startup. The check changes games with game_restart, writes a named .cfg, rejects another extension and returns through the original UI's fs_game and vid_restart sequence.
 
 An independent 2048-byte qkey lives at the root of the client home. The remote test checks cl_guid with the server address prefix and with cl_guidServerUniq disabled. com_protocol defaults to 71 and com_legacyprotocol to 68. The latter controls the compatibility value exposed to mods and browser filtering. Set it to zero to expose the modern protocol alone. These settings do not implement the older network packet format.
+
+## Single-player campaign
+
+Run `sh tools/reference-play/campaign.sh "$GAME"` with the same binary. The script creates a fresh home and opens the stock level selection menu with `+levelselect`. Mouse clicks select Fight, skill 1, Fight and the postgame Next button. Training, the six four-map tiers and the final duel run in sequence. The test checks for UI draw calls while the snapshot contains the podium model and player entities, then checks each new first-place rank and the cumulative Perfect award count. At tier boundaries it checks the unlocked movie name and first decoded frame, skips the rest of the movie and continues through the newly opened level selection menu. A second process checks the saved scores, awards and video unlocks.
+
+Every match uses a one-minute timelimit and no fraglimit after the game loads its arena defaults. The test sets sv_fps to 5, pauses bot AI, disables forced respawns and sends the normal kill command once per bot after its delayed spawn. The game calculates the results and the UI updates the progress variables. This tests progression and persistence. It does not measure bot difficulty or verify rendered pixels.
 
 ## Remaining startup and frame differences
 

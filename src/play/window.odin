@@ -13,6 +13,8 @@ import "../sound/output"
 
 Display :: struct {
     window:^sdl.Window,
+    interactive:bool,
+    mode,windowed:Video_Mode,
     pad:Pad,
     gpu:render.Renderer,
     scene:ms.Game,
@@ -31,7 +33,18 @@ display :: proc(p:^Program,window:bool)->core.Kind {
     p.upload=video_frame
     if !window do return .None
     if !sdl.Init({.VIDEO,.GAMEPAD}) do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
-    d.window=sdl.CreateWindow("iOdinquake3",960,600,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
+    d.interactive=true
+    return .None
+}
+
+// Startup configs and command-line overrides must precede window creation.
+open_window :: proc(p:^Program)->core.Kind {
+    d:=p.display
+    id:=sdl.GetPrimaryDisplay()
+    available_modes(p,id) or_return
+    d.mode=requested_mode(p,id)
+    d.windowed=d.mode
+    d.window=sdl.CreateWindow("iOdinquake3",d.mode.width,d.mode.height,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
     if d.window==nil do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
     // Wait for the window manager's first configure without consuming
     // keyboard, controller or quit events intended for the frame loop.
@@ -79,7 +92,9 @@ size :: proc(d:^Display) {
 set_pixels :: proc(d:^Display,w,h:i32) {
     if w>0 && h>0 {
         d.scene.config.width,d.scene.config.height=w,h
-        d.scene.config.window_aspect=f32(w)/f32(h)
+        aspect:=d.mode.pixel_aspect
+        if aspect<=0 do aspect=1
+        d.scene.config.window_aspect=f32(w)/(f32(h)*aspect)
     }
 }
 
@@ -128,6 +143,7 @@ apply_mode :: proc(p:^Program)->core.Kind {
     wanted:=want_fullscreen(p)
     mode.modified=false
     actual:=.FULLSCREEN in sdl.GetWindowFlags(d.window)
+    select_resolution(p,wanted,actual)
     if actual!=wanted {
         // Initial registration precedes device creation. Later switches
         // invalidate the live swapchain before the next presentation.
@@ -139,6 +155,7 @@ apply_mode :: proc(p:^Program)->core.Kind {
         _=sdl.SyncWindow(d.window)
         sdl.PumpEvents()
         actual=.FULLSCREEN in sdl.GetWindowFlags(d.window)
+        if !actual && !wanted do select_resolution(p,false,false)
         if actual!=wanted {
             c.set_number(&p.shell.console,"r_fullscreen",actual ? 1 : 0) or_return
             mode.modified=false

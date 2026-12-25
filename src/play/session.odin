@@ -176,6 +176,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         return connect(p,arg,peer)
     case c.same(cmd,"game_restart"): return restart_game(p,arg)
     case c.same(cmd,"vid_restart"),c.same(cmd,"snd_restart"):
+        mode_settings(con) or_return
         // The original UI selects a mod with fs_game followed by vid_restart.
         if mod:=get(p,"fs_game"); !p.shell.server.active && mod!=p.mounted {
             return restart_game(p,mod)
@@ -212,5 +213,22 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         cl.play(x)
         for x.state==.Connected do demo_message(p) or_return
     }
+    return .None
+}
+
+// The game VM submits its results through the server command buffer.
+// Defer UI dispatch until the listen server has finished this frame.
+postgame :: proc(con:^c.Console,args:[]string)->core.Kind {
+    p:=cast(^Program)(cast(^sv.Server)con.host).host
+    if p.server.game==nil do return .None
+    for arg in args[1:] {
+        if len(arg)==0 do return .None
+        for ch in arg {
+            if ch!='-' && (ch<'0' || ch>'9') do return .None
+        }
+    }
+    line:=strings.join(args," ")
+    defer delete(line)
+    if !c.insert(&p.shell.console,line) do return fail(p,"Postgame command overflow")
     return .None
 }
