@@ -73,6 +73,15 @@ after the base path.
 | Start a dedicated server | `+set dedicated 1 +set net_port 27960 +map q3dm1` |
 | Play a recorded demo | `+demo walk` |
 
+The dedicated example listens on loopback (127.0.0.1). Only the same
+machine can connect. To accept other players, select a listening interface
+with [net_ip](tools/reference-server/README.md). Dedicated startup reads
+`default.cfg`, `q3config.cfg` and `autoexec.cfg` in order, then reapplies
+command-line settings. `+safe` or `+cvar_restart` skips `q3config.cfg`.
+Set `+set fs_homepath` to a writable profile directory to load its configs
+and allow home writes such as `baseq3/games.log`. Without it, the server
+reads the installation and disables home writes.
+
 The client stores settings in `~/.local/share/iodinquake3` on Linux and
 `%APPDATA%\iodinquake3` on Windows. Use `+set fs_homepath` with a separate
 writable directory to isolate a profile or give a dedicated server a home.

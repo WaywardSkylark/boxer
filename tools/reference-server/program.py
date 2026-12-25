@@ -18,6 +18,23 @@ with tempfile.TemporaryDirectory(prefix="empty game ") as root:
     broken = Path(root, "baseq3", "maps", "broken.bsp")
     broken.parent.mkdir(parents=True)
     broken.write_bytes(b"bad")
+    # Each file can change the same value. Startup settings win last.
+    with tempfile.TemporaryDirectory() as profile:
+        home = Path(profile, "baseq3")
+        home.mkdir()
+        for directory, name, marker in ((broken.parent.parent, "default", "defaults"),
+                                        (home, "q3config", "saved"), (home, "autoexec", "auto")):
+            (directory / (name + ".cfg")).write_text(f"echo marker-{marker}\nset limit {marker}\n")
+        for mode in ([], ["+safe"], ["+cvar_restart"]):
+            with start("+set", "fs_homepath", profile, "+set", "limit", "override",
+                       *mode, "+limit", "+quit") as p:
+                out = p.communicate(timeout=15)[0]
+                expected = [b"marker-defaults", b"marker-auto"]
+                if not mode:
+                    expected.insert(1, b"marker-saved")
+                assert [line.strip() for line in out.splitlines() if line.startswith(b"marker-")] == expected, out
+                assert p.returncode == 0 and b"override" in out, out
+    (broken.parent.parent / "default.cfg").unlink()
     with start("+map", "broken") as p:
         try:
             assert b"127.0.0.1" in p.stdout.readline()
