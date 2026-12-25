@@ -192,3 +192,45 @@ graphics_mode_roundtrip :: proc(t:^testing.T) {
     bits,_=dispatch(h,m,read)
     testing.expect(t,transmute(f32)bits==3)
 }
+
+@(test)
+stock_pad_slots :: proc(t:^testing.T) {
+    e:core.Engine
+    h:=new(Modules)
+    defer free(h)
+    s:=new(Shell)
+    defer free(s)
+    fs:files.System
+    testing.expect(t,init(s,&e.errors)==.None)
+    defer destroy(s)
+    attach(h,s,&e,&fs,{})
+    defer shutdown(h)
+    buf:[256]byte
+    m:=fake(h,true,buf[:])
+    testing.expect(t,key_number("JOY1")==JOY_FIRST && key_number("PAD0_A")==PAD_FIRST)
+    rt:=key_number("PAD0_RIGHTTRIGGER")
+    bind_key(s,rt,"+attack")
+    for i in 0..<31 do bind_key(s,JOY_FIRST+i,"+forward")
+    read:=[16]i32{0=34,1=0,2=8,3=64}
+    dispatch(h,m,read)
+    testing.expect(t,menu_key(h,rt)==rt)
+    h.ui.stock_modes=true
+    dispatch(h,m,read)
+    slot:=menu_key(h,rt)
+    testing.expect(t,slot==JOY_FIRST+31 && menu_key(h,PAD_FIRST)==PAD_FIRST)
+    for i in 0..<31 do testing.expect(t,engine_key(h,JOY_FIRST+i)==JOY_FIRST+i)
+    read[1]=i32(slot)
+    dispatch(h,m,read)
+    testing.expect(t,c.c_text(string(buf[8:]))=="+attack")
+    s.down[rt]=true
+    down,_:=dispatch(h,m,{0=36,1=i32(slot)})
+    testing.expect(t,down==1)
+    h.ui.stock_modes=false
+    dispatch(h,m,read)
+    testing.expect(t,c.c_text(string(buf[8:]))=="" && menu_key(h,rt)==rt)
+    testing.expect(t,engine_key(h,slot)==slot)
+    h.ui.stock_modes=true
+    bind_key(s,slot,"+back")
+    dispatch(h,m,{0=35,1=i32(slot),2=8})
+    testing.expect(t,s.bindings[slot]=="+back" && s.bindings[rt]=="+attack")
+}

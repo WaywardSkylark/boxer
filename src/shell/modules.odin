@@ -18,6 +18,7 @@ Module :: struct {
     parser:Parser,
     started:bool,
     stock_modes:bool,
+    pad_keys:[32]int,
 }
 
 Modules :: struct {
@@ -52,7 +53,7 @@ attach :: proc(h:^Modules,s:^Shell,e:^core.Engine,fs:^files.System,media:Media) 
     s.module_key=proc(s:^Shell,key:int,down:bool) {
         h:=s.modules
         if s.catcher&2!=0 && h.ui.started {
-            invoke(&h.ui.image,3,i32(key),i32(down))
+            invoke(&h.ui.image,3,i32(menu_key(h,key)),i32(down))
         } else if s.catcher&8!=0 && h.cg.started {
             invoke(&h.cg.image,6,i32(key),i32(down))
         } else if key==27 && down && h.ui.started {
