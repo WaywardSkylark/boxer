@@ -65,7 +65,12 @@ virtual_gamepad :: proc(t:^testing.T) {
     defer close_display(p)
     p.audio.focused=true
     testing.expect(t,pad_settings(&s.console)==.None)
-    c.set_number(&s.console,"in_joystick",1)
+    s.owner=p
+    c.register(&s.console,"in_restart",restart_input)
+    c.set(&s.console,"in_joystick","1")
+    testing.expect(t,number(p,"in_joystick")==0)
+    testing.expect(t,c.execute_line(&s.console,"in_restart")==.None && number(p,"in_joystick")==1)
+    // Headless tests call the scanner explicitly in place of a window.
     c.set_number(&s.console,"in_joystickNo",f32(selected))
     testing.expect(t,scan_pads(p)==.None)
     device:=p.display.pad.device
@@ -76,6 +81,38 @@ virtual_gamepad :: proc(t:^testing.T) {
     testing.expect(t,sdl.SetJoystickVirtualAxis(joy,0,27000))
     poll_pad(p)
     testing.expect(t,s.down[sh.key_number("PAD0_A")] && s.down[sh.key_number("PAD0_LEFTSTICK_RIGHT")])
+    c.set_number(&s.console,"in_joystickUseAnalog",1)
+    sh.bind_key(s,sh.key_number("PAD0_LEFTSTICK_RIGHT"),"+moveright")
+    poll_pad(p)
+    testing.expect(t,s.axes[0]>0 && s.any_down==1)
+    sh.clear_keys(s)
+    p.audio.focused=false
+    poll_pad(p)
+    testing.expect(t,s.axes=={} && s.any_down==0)
+    p.audio.focused=true
+    poll_pad(p)
+    testing.expect(t,s.axes[0]>0 && s.any_down==1)
+
+    // Inserting another controller must not interrupt the selected one.
+    second:=sdl.AttachVirtualJoystick(desc)
+    testing.expect(t,second!=0)
+    if second==0 do return
+    defer if sdl.IsJoystickVirtual(second) do _=sdl.DetachVirtualJoystick(second)
+    testing.expect(t,scan_pads(p)==.None && p.display.pad.device==device)
+    more:=sdl.GetGamepads(&count)
+    defer if more!=nil do sdl.free(more)
+    for other,i in more[:count] {
+        if other==second do c.set_number(&s.console,"in_joystickNo",f32(i))
+    }
+    testing.expect(t,scan_pads(p)==.None && sdl.GetGamepadID(p.display.pad.device)==second)
+    poll_pad(p)
+    testing.expect(t,s.axes=={} && s.any_down==0)
+    c.set_number(&s.console,"in_joystickNo",f32(selected))
+    testing.expect(t,scan_pads(p)==.None && sdl.GetGamepadID(p.display.pad.device)==id)
+    joy=sdl.GetGamepadJoystick(p.display.pad.device)
+    testing.expect(t,sdl.SetJoystickVirtualButton(joy,0,true))
+    poll_pad(p)
+    testing.expect(t,s.down[sh.key_number("PAD0_A")])
     testing.expect(t,sdl.DetachVirtualJoystick(id))
     poll_pad(p)
     testing.expect(t,s.any_down==0 && s.axes=={})
