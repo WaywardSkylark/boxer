@@ -3,6 +3,11 @@ package world
 
 import "core:testing"
 import engine "../core"
+import bsp "../lib/bsp/q3bsp"
+
+view :: proc(b: []byte, $T: typeid) -> []T {
+	return (cast([^]T)raw_data(b))[:len(b)/size_of(T)]
+}
 
 // One split, two leaves, a six-sided brush in the front leaf.
 fixture :: proc() -> []byte {
@@ -117,14 +122,15 @@ curved_grid :: proc(t:^testing.T) {
 	surfaces:=[1]Surface{{kind=2,columns=3,rows=3,vertices=9}}
 	shaders:=[1]Shader{{contents=1}}
 	w.surfaces,w.shaders,w.vertices=surfaces[:],shaders[:],vertices[:]
-	testing.expect(t,check_surfaces(&w)=="BSP surface")
+	level:=bsp.Map{surfaces=w.surfaces,shaders=w.shaders,vertices=w.vertices}
+	testing.expect(t,bsp.check_surfaces(&level)=="BSP surface")
 	surfaces[0].fog= -1
 	surfaces[0].lightmap= -1
-	testing.expect(t,check_surfaces(&w)=="")
+	testing.expect(t,bsp.check_surfaces(&level)=="")
 	testing.expect(t,build_patches(&w))
 	testing.expect(t,len(w.patches[0].facets)>1)
 	surfaces[0].columns=4
-	testing.expect(t,check_surfaces(&w)=="BSP patch")
+	testing.expect(t,bsp.check_surfaces(&level)=="BSP patch")
 }
 
 @(test)
@@ -236,27 +242,27 @@ terminated_names :: proc(t:^testing.T) {
 @(test)
 foreign_maps :: proc(t:^testing.T) {
 	nan:=transmute(f32)u32(0x7fc00000)
-	w:World
+	w:bsp.Map
 	w.shaders=make([]Shader,1)
 	w.vertices=make([]Vertex,9)
 	w.indices=make([]i32,3)
 	w.surfaces=make([]Surface,2)
-	w.brushes=make([]Brush,1)
+	w.brushes=make([]Disk_Brush,1)
 	w.fogs=make([]Fog,1)
 	defer {delete(w.shaders);delete(w.vertices);delete(w.indices);delete(w.surfaces);delete(w.brushes);delete(w.fogs)}
 	w.vertices[0].light={nan,1}
 	w.fogs[0].visible= -1880496
 	w.surfaces[0]=Surface{kind=2,fog= -1,vertices=9,columns=3,rows=3,first_index=99,indices=6,lightmap=4,origin={nan,0,0}}
 	w.surfaces[1]=Surface{kind=1,fog= -1,vertices=9,indices=3,lightmap= -1,axes={2={0,0,1}}}
-	testing.expect_value(t,check_surfaces(&w),"")
+	testing.expect_value(t,bsp.check_surfaces(&w),"")
 	testing.expect(t,w.vertices[0].light=={} && w.fogs[0].visible== -1)
 	testing.expect(t,w.surfaces[0].indices==0 && w.surfaces[0].lightmap== -3 && w.surfaces[0].origin=={})
 	testing.expect(t,w.surfaces[1].axes[2]==Vec{0,0,1})
 	w.indices[1]=9
-	testing.expect_value(t,check_surfaces(&w),"BSP triangle index")
+	testing.expect_value(t,bsp.check_surfaces(&w),"BSP triangle index")
 	w.indices[1]=0
 	w.vertices[0].xyz.x=nan
-	testing.expect_value(t,check_surfaces(&w),"BSP vertex")
+	testing.expect_value(t,bsp.check_surfaces(&w),"BSP vertex")
 }
 
 @(test)
