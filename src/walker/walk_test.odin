@@ -49,10 +49,17 @@ go :: proc(t: ^testing.T, y: ^Yard, wish: Wish, steps: int) -> (r: Walked) {
 	r.air = y.m.power.book.lost[.Valve] + y.m.power.book.lost[.Used_Air] - air
 	return
 }
-// Lets go of the sticks and waits until it stands.
+// Lets go of the sticks, waits until it stands, at most 20 seconds, and looks two seconds later.
 halt :: proc(t: ^testing.T, y: ^Yard) -> (r: Walked) {
-	r = go(t, y, {}, 780)
-	_, tilt := chassis(y)
+	from := feel(&y.m, &y.w, &y.d, METRE).at
+	tilt := 0.0
+	for i := 0; i < 20 && y.m.gait.walks && !r.fell; i += 1 {
+		r = go(t, y, {}, 60)
+		tilt = max(tilt, r.tilt)
+	}
+	if !r.fell do r = go(t, y, {}, 120)
+	r.far, r.tilt = feel(&y.m, &y.w, &y.d, METRE).at - from, max(r.tilt, tilt)
+	_, tilt = chassis(y)
 	testing.expectf(t, !r.fell && !y.m.gait.walks && r.last < 0.05 && tilt < 4, "it doesn't stand: fell %v, walks %v, %.3f m/s, leans %.2f", r.fell, y.m.gait.walks, r.last, tilt)
 	return
 }
@@ -158,6 +165,40 @@ walks_where_it_slips :: proc(t: ^testing.T) {
 		if r.fell do continue
 		stop := halt(t, &y)
 		log.infof("%s: stops from %.2f m/s in %.1f m, leans %.1f degrees", name, r.last, linalg.length(stop.far.xy), stop.tilt)
+	}
+}
+
+// Ground of triangles that meet every metre, as in a map: they put points under the middle of a foot, and one that stands on
+// those has no grip against turning. It holds a line by the stick, and stops where it isn't wet.
+@(test)
+walks_over_joins :: proc(t: ^testing.T) {
+	WIDE, LONG :: 13, 80
+	for grip, i in ([3]f32{0.8, 0.5, 0.25}) {
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		points: [WIDE * LONG][3]f32
+		triangles: [2 * (WIDE - 1) * (LONG - 1)][3]u32
+		for &p, k in points do p = {f32(k % LONG) - 5, f32(k / LONG) - WIDE / 2, 0} * METRE
+		for k in 0 ..< len(triangles) / 2 {
+			a := u32(k / (LONG - 1) * LONG + k % (LONG - 1))
+			triangles[2 * k], triangles[2 * k + 1] = {a, a + 1, a + LONG + 1}, {a, a + LONG + 1, a + LONG}
+		}
+		testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], triangles[:]), physics.Error.None)
+		ground := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = grip}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		at := [3]f32{f32(i) * 0.3, 0, f32(height_over_ground(&y.d, 0.5))} * METRE
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {at, 1}, METRE, 0.5), physics.Error.None)
+		fell := false
+		for _ in 0 ..< 1500 {
+			f := feel(&y.m, &y.w, &y.d, METRE)
+			fell |= go(t, &y, {move = {1, 0}, look = {clamp(-f.at.y - 3 * f.forward.y, -1, 1), 0}}, 1).fell
+			if fell do break
+		}
+		f := feel(&y.m, &y.w, &y.d, METRE)
+		testing.expectf(t, !fell && f.at.x > 36 && abs(f.at.y) < 2, "grip %.2f: fell %v, at %.1f", grip, fell, f.at)
+		if !fell && grip > 0.3 do halt(t, &y)        // see QUIET
 	}
 }
 

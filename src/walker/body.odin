@@ -27,7 +27,7 @@ Turning :: struct {
 Design :: struct {
 	power:                   Power_Def,
 	chassis:                 [2]Block,           // the frame and the rider
-	parts:                   [Part]Block,        // the foot's is a bar with round ends, half.x long and half.z thick
+	parts:                   [Part]Block,        // the foot's is a bar on two round pads, half.x long and half.z thick
 	apart:                   f64,                // each leg's distance from the middle
 	hip:                     f64,                // height of the sideways and turning axes above the forward one
 	ankle:                   f64,                // depth of the ankle below the forward axis, rod in
@@ -89,8 +89,8 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 		for b, part in d.parts {
 			at := b.middle
 			if part >= .Lower do at.z -= rod
-			shape := [1]physics.Shape{box(b, d.grip, metre, 0) if part != .Foot else bar(b, d.grip, metre)}
-			made[count] = physics.create(w, {number = body_number(m, leg, part), kind = .Free, place = in_world(place, side + at, metre), gravity = 1, shapes = shape[:]}) or_return
+			shape, foot := [1]physics.Shape{box(b, d.grip, metre, 0)}, pads(b, d.grip, metre)
+			made[count] = physics.create(w, {number = body_number(m, leg, part), kind = .Free, place = in_world(place, side + at, metre), gravity = 1, shapes = shape[:] if part != .Foot else foot[:]}) or_return
 			count += 1
 		}
 	}
@@ -221,13 +221,17 @@ box :: proc "contextless" (b: Block, grip: f64, metre: f32, at: [3]f64) -> physi
 	h := vector(b.half, metre)
 	return {solid = physics.Box{h}, place = {vector(at, metre), 1}, density = f32(b.mass) / (8 * h.x * h.y * h.z), friction = f32(grip)}
 }
-// Lies along x: it stands on its whole length and rolls sideways.
+// Lies along x and stands on a round pad at each end, so that it rolls sideways. The bar between them is higher: a load near its
+// middle would leave no grip against turning, and where the ground's triangles meet that is where the load goes.
 @(private = "file")
-bar :: proc "contextless" (b: Block, grip: f64, metre: f32) -> physics.Shape {
+pads :: proc "contextless" (b: Block, grip: f64, metre: f32) -> [3]physics.Shape {
+	HIGHER :: 0.02
 	h := vector(b.half, metre)
-	r, line := h.z, 2 * (h.x - h.z)
+	r, thin, end := h.z, h.z - HIGHER * metre, h.x - h.z
+	density := f32(b.mass) / (math.PI * (8 * r * r * r / 3 + thin * thin * (2 * end + 4 * thin / 3)))
 	return {
-		solid = physics.Capsule{{-line / 2, 0, 0}, {line / 2, 0, 0}, r}, place = physics.HERE,
-		density = f32(b.mass) / (math.PI * r * r * (line + 4 * r / 3)), friction = f32(grip),
+		{solid = physics.Sphere{r}, place = {{end, 0, 0}, 1}, density = density, friction = f32(grip)},
+		{solid = physics.Sphere{r}, place = {{-end, 0, 0}, 1}, density = density, friction = f32(grip)},
+		{solid = physics.Capsule{{-end, 0, 0}, {end, 0, 0}, thin}, place = physics.HERE, density = density, friction = f32(grip)},
 	}
 }
