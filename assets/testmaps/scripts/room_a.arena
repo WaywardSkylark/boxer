@@ -1,0 +1,5 @@
+{
+map "room_a"
+longname "Room A"
+type "ffa"
+}

@@ -1,0 +1,69 @@
+odinray scene 1
+camera target 9 3 -8 yaw -1.2 pitch 0.2 distance 7 fov 85
+sky top 0.2 0.38 0.66 horizon 0.72 0.8 0.86
+level game q3 bake on
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 9 8.7 7.8
+material color 1 1 1 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 1 1 roughness 0.9 metal 0 ior 1.5 transmission 1 emission 0 0 0
+material color 0.9 0.35 0.03 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+pattern 0 picture "../../build/assets/maps/textures/boxer/floor.tga" scale 2
+pattern 1 picture "../../build/assets/maps/textures/boxer/wall.tga" scale 2
+pattern 2 picture "../../build/assets/maps/textures/boxer/trim.tga" scale 2
+pattern 3 picture "../../build/assets/maps/textures/boxer/metal.tga" scale 2
+pattern 4 picture "../../build/assets/maps/textures/boxer/grid.tga" scale 2
+pattern 5 picture "../../build/assets/maps/textures/boxer/light.tga" scale 2
+pattern 6 picture "../../build/assets/maps/textures/boxer/water.tga" scale 2
+pattern 7 picture "../../build/assets/maps/textures/boxer/glass.tga" scale 2
+node "Floor" box size 20 2 20
+  position 8 -1 -8
+  material 0
+node "Roof" box size 20 2 20
+  position 8 9 -8
+  material 3
+node "Wall south" box size 20 8 2
+  position 8 4 1
+  material 1
+node "Wall north" box size 20 8 2
+  position 8 4 -17
+  material 1
+node "Wall west" box size 2 8 16
+  position -1 4 -8
+  material 1
+node "Wall east, right of the opening" box size 2 8 6
+  position 17 4 -3
+  material 1
+node "Wall east, left of the opening" box size 2 8 6
+  position 17 4 -13
+  material 1
+node "Wall east, over the opening" box size 2 4 4
+  position 17 6 -8
+  material 1
+node "Seal of the opening" box size 0.25 4 4
+  position 17.875 2 -8
+  material 8
+node "Start" player_start
+  position 2 0.78125 -8
+  rotation 0.0000000 0.0000000 0.0000000 1.0000000
+node "Light 1" box size 2 0.25 2
+  position 4 7.875 -4
+  material 5
+node "Light 2" box size 2 0.25 2
+  position 4 7.875 -12
+  material 5
+node "Light 3" box size 2 0.25 2
+  position 12 7.875 -4
+  material 5
+node "Light 4" box size 2 0.25 2
+  position 12 7.875 -12
+  material 5
+node "Pillar 1" box size 2 8 2
+  position 7 4 -13
+  material 3
+node "Pillar 2" box size 2 8 2
+  position 7 4 -3
+  material 3
