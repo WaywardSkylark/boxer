@@ -68,7 +68,7 @@ slide :: proc(f:^Frame,s:^State,gravity:bool)->bool {
         }
     }
     if gravity do s.velocity=final
-    if s.water_jump>0 do s.velocity=primal
+    if s.water_jump>0 || s.landing>0 do s.velocity=primal
     return hit
 }
 

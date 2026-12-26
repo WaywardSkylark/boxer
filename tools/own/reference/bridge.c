@@ -37,13 +37,19 @@ void reset_player(void *world,sweep_fn a,contents_fn b,const vec3_t start) {
     ps.speed=320; ps.gravity=800; ps.viewheight=26;
     ps.groundEntityNum=ENTITYNUM_NONE;
 }
-void run_input(int ms,int forward,int right,int up,int yaw,vec3_t pos,vec3_t vel) {
+void run_input(int ms,int forward,int right,int up,int yaw,int pitch,vec3_t pos,vec3_t vel,int *flags) {
     pmove_t m={0};
     m.ps=&ps; m.trace=trace; m.pointcontents=point; m.tracemask=MASK_PLAYERSOLID;
     m.cmd.serverTime=ps.commandTime+ms;
     m.cmd.forwardmove=forward; m.cmd.rightmove=right; m.cmd.upmove=up;
-    m.cmd.angles[YAW]=yaw;
+    m.cmd.angles[YAW]=yaw; m.cmd.angles[PITCH]=pitch;
     Pmove(&m);
+    flags[0]=!!(ps.pm_flags&PMF_DUCKED);
+    flags[1]=!!(ps.pm_flags&PMF_JUMP_HELD);
+    flags[2]=ps.groundEntityNum!=ENTITYNUM_NONE;
+    flags[3]=m.waterlevel;
+    flags[4]=(ps.pm_flags&PMF_TIME_WATERJUMP) ? ps.pm_time : 0;
+    flags[5]=(ps.pm_flags&PMF_TIME_LAND) ? ps.pm_time : 0;
     VectorCopy(ps.origin,pos);
     VectorCopy(ps.velocity,vel);
 }

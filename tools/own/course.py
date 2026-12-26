@@ -29,6 +29,9 @@ for i in range(5):
 box((100,660,0),(420,860,120),slope=True)
 box((100,912,42),(155,1140,100))
 box((-64,1170,0),(360,1400,96),shader=1)
+# Waist-deep water at a ledge. Fall facing away, then turn to climb out.
+box((-100,1440,0),(100,1640,38),shader=1)
+box((22,1440,0),(110,1640,40))
 count = len(lumps[8])//12
 bounds = (-1024,)*3 + (2048,)*3
 add(3,"9i",1,-1,-2,*bounds)

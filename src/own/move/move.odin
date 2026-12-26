@@ -7,7 +7,7 @@ import "core:math"
 State :: struct {
     pos,velocity:Vec,
     crouch,jump_held,grounded:bool,
-    water,water_jump:int,
+    water,water_jump,landing:int,
 }
 Input :: struct {
     ms:int,
@@ -27,7 +27,7 @@ Frame :: struct {
     dt:f32,
     normal:Vec,
     plane,slick:bool,
-    top:f32,
+    top,previous_z:f32,
 }
 
 eye :: proc(s:State)->f32 { return s.crouch ? 12 : 26 }
@@ -46,9 +46,13 @@ water :: proc(f:^Frame,s:State)->int {
 ground :: proc(f:^Frame,s:^State) {
     t:=sweep(f,s.pos,s.pos-Vec{0,0,0.25})
     f.plane=!t.solid && t.fraction<1 && !(s.velocity.z>0 && dot(s.velocity,t.normal)>10)
+    was_grounded:=s.grounded
     s.grounded=f.plane && t.normal.z>=0.7
     f.normal,f.slick=t.normal,t.slick
-    if s.grounded do s.water_jump=0
+    if s.grounded {
+        s.water_jump=0
+        if !was_grounded && f.previous_z< -200 do s.landing=250
+    }
 }
 
 accelerate :: proc(s:^State,wish:Vec,speed,rate,dt:f32) {
@@ -58,14 +62,14 @@ accelerate :: proc(s:^State,wish:Vec,speed,rate,dt:f32) {
 }
 
 axes :: proc(yaw,pitch:f32)->[3]Vec {
-    y,p:=yaw*(math.PI/180),pitch*(math.PI/180)
-    sy,cy,sp,cp:=math.sin(y),math.cos(y),math.sin(p),math.cos(p)
+    y,p:=f64(f32(f64(yaw)*(math.PI/180))),f64(f32(f64(pitch)*(math.PI/180)))
+    sy,cy,sp,cp:=f32(math.sin(y)),f32(math.cos(y)),f32(math.sin(p)),f32(math.cos(p))
     return {{cp*cy,cp*sy,-sp},{-sy,cy,0},{sp*cy,sp*sy,cp}}
 }
 
 single :: proc(s:^State,cmd:Input,space:Space) {
     dt:=f32(f64(cmd.ms)*0.001)
-    f:=Frame{space=space,dt=dt,top=32}
+    f:=Frame{space=space,dt=dt,top=32,previous_z=s.velocity.z}
     view:=axes(cmd.yaw,cmd.pitch)
     forward,right:=view[0],-view[1]
     a:=cmd.axes
@@ -77,7 +81,8 @@ single :: proc(s:^State,cmd:Input,space:Space) {
         if s.crouch do f.top=16
         ground(&f,s)
         s.water_jump=max(0,s.water_jump-cmd.ms)
-        if s.water_jump==0 && s.water==2 {
+        s.landing=max(0,s.landing-cmd.ms)
+        if s.water_jump==0 && s.landing==0 && s.water==2 {
             dir:=unit({forward.x,forward.y,0})
             ledge:=s.pos+dir*30+Vec{0,0,4}
             if space.contents(space.data,ledge)&1!=0 && space.contents(space.data,ledge+Vec{0,0,16})==0 {
@@ -91,6 +96,7 @@ single :: proc(s:^State,cmd:Input,space:Space) {
             s.velocity.z-=800*dt
             if s.velocity.z<0 do s.water_jump=0
             ground(&f,s)
+            s.water=water(&f,s^)
             return
         }
         if s.water<=1 && s.grounded && a.z>=10 {
@@ -102,7 +108,7 @@ single :: proc(s:^State,cmd:Input,space:Space) {
         }
     }
     scale:f32
-    if total:=length(a); total>0 do scale=320*max(abs(a.x),abs(a.y),abs(a.z))/(127*total)
+    if total:=length(a); total>0 do scale=f32(f64(320*max(abs(a.x),abs(a.y),abs(a.z)))/(127*f64(total)))
     v:=s.velocity
     if s.grounded && !cmd.noclip do v.z=0
     speed:=length(v)
@@ -138,7 +144,7 @@ single :: proc(s:^State,cmd:Input,space:Space) {
         cap:=length(wish)*scale
         if s.grounded {
             if s.crouch do cap=min(cap,80)
-            cap=min(cap,320*(1-f32(s.water)/6))
+            if s.water>0 do cap=min(cap,320*f32(1-0.5*f64(f32(s.water)/3)))
             accelerate(s,wish,cap,f.slick ? 1 : 10,dt)
             if f.slick do s.velocity.z-=800*dt
             s.velocity=unit(clip(s.velocity,f.normal))*length(s.velocity)

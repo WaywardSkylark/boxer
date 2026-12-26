@@ -40,6 +40,11 @@ LD_LIBRARY_PATH="$PWD/build" build/compare-move build/course.bsp
 Both runs start at the same point on each of six parallel lanes, consume
 the same sequence of 120 commands at 16 ms each, and trace the same BSP
 via the same callbacks. Each command compares position and velocity.
-The test reports maximum Euclidean errors in world units and units per
-second. The fixture isolates movement from collision implementation
+The next 20,000 commands use seed 0x3b0c2026. Each set of 100
+starts on the next lane. Inputs include mixed 1 to 50 ms intervals,
+half and full speed in both directions, jump, crouch, abrupt yaw changes
+and the maximum positive and negative pitch. The first unequal position,
+velocity, grounded state, crouch, jump latch, water depth or water-jump
+timer stops the check and prints both results. To replay the random
+commands from a real spawn, pass a standalone BSP followed by `--map`. The fixture isolates movement from collision implementation
 differences, rendering, network prediction and server spawn logic.
