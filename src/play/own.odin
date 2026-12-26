@@ -76,6 +76,22 @@ own_settings :: proc(p:^Program)->core.Kind {
         else { c.say(con,"Load a map first.\n") }
         return .None
     })
+    c.register(con,"savemoment",proc(con:^c.Console,args:[]string)->core.Kind {
+        p:=owner(con.host)
+        why:=p.own.walking ? own.save_moment(&p.own.session) : "load a map first"
+        if why=="" { c.say(con,"Moment saved.\n") }
+        else { c.say(con,"Moment not saved: %s.\n",why) }
+        return .None
+    })
+    c.register(con,"gotomoment",proc(con:^c.Console,args:[]string)->core.Kind {
+        p:=owner(con.host)
+        s:=&p.own.session
+        why:="load a map first"
+        if p.own.walking do why=own.go_back(s,&p.engine.errors) or_return
+        if why!="" { c.say(con,"Cannot go back: %s.\n",why) }
+        else { p.shell.angles={s.pitch,s.yaw,0} }
+        return .None
+    })
     return .None
 }
 
@@ -85,6 +101,7 @@ own_bindings :: proc(h:^sh.Shell) {
         {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
+        {"F5","savemoment"},{"F9","gotomoment"},{"PAD0_DPAD_LEFT","savemoment"},{"PAD0_DPAD_RIGHT","gotomoment"},
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},

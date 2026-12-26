@@ -32,6 +32,11 @@ Back on a controller changes between first and third person; the setting is
 A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
 after the walk (src/own/things.odin). With none near, the walk is the same to the bit.
 
+F5 or left on the d-pad saves the moment, F9 or right goes back to it, as often as you like
+(`savemoment` and `gotomoment` in the console). You, what you look at and all things are as they were, and the same input
+gives the same result. The moment is gone when you leave the map. More than 128 m away from it going back can be refused,
+because its ground is no longer loaded. Things over 512 m away lie at rest where they were.
+
 As in Quake III, you can start with a circle jump and gain speed in the air by strafe jumping.
 
 ## Movement boundary
