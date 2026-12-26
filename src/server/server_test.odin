@@ -589,3 +589,27 @@ private_skirmish :: proc(t:^testing.T) {
     query(s,{},net.packet(buf[:],"getstatus test"))
     testing.expect(t,cap.n>0)
 }
+
+@(test)
+skirmish_team_before_first_move :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    team_commands:=0
+    s.host=&team_commands
+    s.event=proc(s:^Server,event:Event,n:int)->(i32,core.Kind) {
+        if event==.Command && n==0 && len(s.args)==2 && s.args[0]=="team" && s.args[1]=="Red" {
+            (cast(^int)s.host)^+=1
+        }
+        return 0,.None
+    }
+    cl:=&s.clients[0]
+    cl.state=.Connected
+    client_command(s,cl,"team Red")
+    testing.expect(t,team_commands==0)
+    cl.state=.Primed
+    client_command(s,cl,"team Red")
+    testing.expect(t,team_commands==1)
+}
