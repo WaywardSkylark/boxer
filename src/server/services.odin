@@ -162,7 +162,10 @@ world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: 
                 return 0,w.adjust_portal(w.data,int(areas[0]),int(areas[1]),y != 0,&s.engine.errors)
             }
         } else if op == 30 { link_entity(g,ent) }
-        else { ent.linked = 0 }
+        else {
+            unlink_sector(g,&g.links[n])
+            ent.linked = 0
+        }
     case 24,43:
         dst := pointer(m,x,Trace) or_return
         start := pointer(m,y,Vec) or_return
@@ -190,15 +193,7 @@ world_service :: proc(s: ^Server,g: ^Game,m: ^vm.Module,a: [16]i32) -> (answer: 
         if z%4 != 0 || a[4] < 0 do return 0,bad(s,"bad entity list")
         dst := vm.span(m,z,4*int(a[4])) or_return
         out := (cast([^]i32)raw_data(dst))[:int(a[4])]
-        count := 0
-        for i in 0..<g.count {
-            if count == len(out) do break
-            if touching(shared(g,i),mins^,maxs^) {
-                out[count] = i32(i)
-                count += 1
-            }
-        }
-        return i32(count),.None
+        return i32(area_entities(g,mins^,maxs^,out)),.None
     case 33,44:
         mins := pointer(m,x,Vec) or_return
         maxs := pointer(m,y,Vec) or_return

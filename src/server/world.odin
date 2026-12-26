@@ -29,10 +29,57 @@ World :: struct {
 }
 
 Link :: struct {
+    sector,prev,next: i32,
     areas: [2]i32,
     clusters: [16]i32,
     count: int,
     last: i32,
+}
+
+// SV_AreaEntities visits the straddlers first, then the positive and
+// negative subtrees. Number the 31 sectors in that order. A matching
+// entity cannot be in a subtree that the reference query would prune.
+sector_index :: proc(g: ^Game,ent: ^Shared) -> int {
+    w := &g.world
+    if w.model_bounds == nil || w.model_count == 0 do return 0
+    bounds := w.model_bounds(w.data,0)
+    lo,hi := bounds[0],bounds[1]
+    node := 0
+    for depth in 0..<4 {
+        axis := hi.x-lo.x > hi.y-lo.y ? 0 : 1
+        split := (lo[axis]+hi[axis])*0.5
+        if ent.absmin[axis] > split {
+            node += 1
+            lo[axis] = split
+        } else if ent.absmax[axis] < split {
+            node += 16>>uint(depth)
+            hi[axis] = split
+        } else { break }
+    }
+    return node
+}
+
+// One-based indices keep zero-initialized links empty, including slot 0.
+unlink_sector :: proc(g: ^Game,l: ^Link) {
+    if l.sector == 0 do return
+    if l.prev == 0 { g.heads[l.sector-1] = l.next }
+    else { g.links[l.prev-1].next = l.next }
+    if l.next != 0 do g.links[l.next-1].prev = l.prev
+    l.sector,l.prev,l.next = 0,0,0
+}
+
+area_entities :: proc(g: ^Game,lo,hi: Vec,out: []i32) -> int {
+    count := 0
+    for head in g.heads {
+        for n := head; n != 0; n = g.links[n-1].next {
+            if count == len(out) do return count
+            if int(n)<=g.count && touching(shared(g,int(n-1)),lo,hi) {
+                out[count] = n-1
+                count += 1
+            }
+        }
+    }
+    return count
 }
 
 extent :: proc(x: f32) -> i32 {
@@ -61,6 +108,7 @@ link_entity :: proc(g: ^Game,ent: ^Shared) {
     }
     ent.absmin,ent.absmax = ent.origin+lo-1,ent.origin+hi+1
     l := &g.links[ent.state.number]
+    unlink_sector(g,l)
     l^ = Link{areas={-1,-1},last=-1}
     if w.box_leafnums != nil {
         leaves: [128]i32
@@ -80,6 +128,10 @@ link_entity :: proc(g: ^Game,ent: ^Shared) {
         }
         if overflow && last >= 0 do l.last,_ = w.leaf(w.data,last)
     }
+    sector := sector_index(g,ent)
+    l.sector,l.next = i32(sector+1),g.heads[sector]
+    if l.next != 0 do g.links[l.next-1].prev = ent.state.number+1
+    g.heads[sector] = ent.state.number+1
     ent.links += 1
     ent.linked = 1
 }
@@ -129,11 +181,13 @@ trace :: proc(s: ^Server,g: ^Game,start,end: Vec,size: Bounds,skip,mask: i32,cap
         owner = shared(g,int(skip)).owner
         if owner == 1023 do owner = -1
     }
-    for i in 0..<g.count {
+    list: [1024]i32 = ---
+    count := area_entities(g,lo,hi,list[:])
+    for i in list[:count] {
         if result.allsolid != 0 do break
-        ent := shared(g,i)
-        if mask&ent.contents == 0 || !touching(ent,lo,hi) do continue
-        if skip != 1023 && (i32(i) == skip || ent.owner == skip || ent.owner == owner) do continue
+        ent := shared(g,int(i))
+        if mask&ent.contents == 0 do continue
+        if skip != 1023 && (i == skip || ent.owner == skip || ent.owner == owner) do continue
         model := clip_model(s,w,ent) or_return
         angles := ent.angles
         if ent.brush == 0 do angles = {}
@@ -142,7 +196,7 @@ trace :: proc(s: ^Server,g: ^Game,start,end: Vec,size: Bounds,skip,mask: i32,cap
         else if hit.startsolid != 0 { result.startsolid = 1 }
         if hit.fraction < result.fraction {
             hit.startsolid |= result.startsolid
-            hit.entity = i32(i)
+            hit.entity = i
             result = hit
         }
     }
