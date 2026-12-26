@@ -98,5 +98,6 @@ overlay :: proc(p:^Program)->core.Kind {
         }
         if s.catcher&4!=0 do field(p,&s.chat,s.team ? "say_team: " : "say: ",y,true) or_return
     }
+    if d:=&s.console.debug; d.timegraph!=0 || d.graph!=0 || d.move!=0 do graph(p,w,h) or_return
     return r.set_color(r.data,nil)
 }

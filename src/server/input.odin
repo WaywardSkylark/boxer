@@ -151,10 +151,13 @@ packet :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
         if cl.bot || cl.state < .Connected || cl.address.address != from.address || cl.channel.qport != qport do continue
         chan := cl.channel
         payload,status := p.receive(&chan,data)
+        log:=s.observer
+        if log.debug.packets!=0 || log.debug.drop!=0 do net.packet_log(log,&chan,data,false,status,from)
         if status == .More do cl.channel = chan
         if status != .Complete do return .None
         input: Incoming
         if !decode(s,&cl,payload,&input) do return .None
+        if log.debug.loss!=0 && chan.dropped>0 do c.say(log,"client %d: lost %d packets at %d\n",cl.number,chan.dropped,chan.incoming)
         cl.address.port = from.port
         cl.channel = chan
         return execute(s,&cl,&input)

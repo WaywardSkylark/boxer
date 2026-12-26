@@ -66,6 +66,7 @@ clip_facet :: proc(t:^Work,p:^Patch,f:^Facet) {
 }
 
 patch_trace :: proc(w:^World,t:^Work,p:^Patch) {
+    if w.count do w.counters.patches+=1
 	if !t.still && !intersects(t.bounds,p.bounds,0.125) do return
 	before:=t.r.fraction
 	if t.point {

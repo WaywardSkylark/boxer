@@ -72,15 +72,19 @@ mouse_move :: proc(s:^Shell,cmd:^p.Command,strafe:bool) {
     sens,accel := value(s,"sensitivity"),value(s,"cl_mouseAccel")
     if accel!=0 && enabled(s,"cl_mouseAccelStyle") {
         offset := value(s,"cl_mouseAccelOffset")
-        for &axis in d {
+        rates,powers:[2]f32
+        for &axis,i in d {
             rate := abs(axis)/f32(s.elapsed)
             power := math.pow(rate/offset,accel)
+            rates[i],powers[i]=rate,power
             axis=sens*(axis+(axis<0 ? -power : power)*offset)
         }
+        if s.console.debug.mouse!=0 do c.say(&s.console,"ratex: %f, ratey: %f, powx: %f, powy: %f\n",rates.x,rates.y,powers.x,powers.y)
     } else {
         if accel!=0 {
             rate := f32(math.sqrt(f64(d.x*d.x+d.y*d.y))/f64(s.elapsed))
             sens += rate*accel
+            if s.console.debug.mouse!=0 do c.say(&s.console,"rate: %f, accelSensitivity: %f\n",rate,sens)
         }
         d *= sens
     }

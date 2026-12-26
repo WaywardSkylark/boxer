@@ -51,6 +51,7 @@ clip_side :: proc(c:^Clip,a,b:f32,i:int)->bool {
 }
 
 brush_trace :: proc(w:^World,t:^Work,br:^Brush,box:=false) {
+    if w.count do w.counters.brushes+=1
 	if br.contents&t.mask==0 || !intersects(t.bounds,br.bounds,t.still ? 0 : 0.125) do return
 	c:=Clip{-1,1,-1}
 	outside,escape:=false,false
@@ -164,6 +165,7 @@ sphere_for :: proc(v:Vec,use:bool)->Sphere {
 
 // Query stamps and temporary hulls are per world. Serialize queries on one instance.
 trace :: proc(w:^World,start,end:Vec,size:Bounds,model:int,mask:i32,capsule:=false,origin:=Vec{},sphere:^Sphere=nil)->Trace {
+    if w.count do w.counters.traces+=1
 	t:Work
 	t.r.fraction=1
 	if len(w.nodes)==0 do return t.r

@@ -79,8 +79,10 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
     s.log = log
     sv.dedicated(s) or_return
     startup(s,args,false) or_return
+    c.developer_commands(&s.console)
     base,home := sv.value(s,"fs_basepath"),sv.value(s,"fs_homepath")
     files.init(&fs,&e.errors,home)
+    fs.console=&s.console
     fs.dedicated = true
     mod := sv.value(s,"fs_game")
     for game in ([2]string{"baseq3",mod}) {

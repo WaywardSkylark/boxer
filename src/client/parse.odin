@@ -196,6 +196,9 @@ snapshot :: proc(cl:^Client,m:^p.Message)->bool {
         if v.valid && s.seq-v.seq>=32 do v.valid=false
     }
     s.valid=true
+    if log:=diagnostics(cl); log!=nil && log.debug.network==3 {
+        c.say(log,"snapshot:%d delta:%d entities:%d\n",s.seq,s.delta,s.count)
+    }
     cl.parsed+=i64(s.count)
     cl.latest=&cl.snapshots[s.seq&31]
     cl.latest^=s
@@ -207,6 +210,10 @@ snapshot :: proc(cl:^Client,m:^p.Message)->bool {
 // are recoverable and cause the next outgoing move to request a full frame.
 parse :: proc(cl:^Client,seq:i32,data:[]byte)->bool {
     if len(data)>p.MAX_MESSAGE || seq<0 do return false
+    log:=diagnostics(cl)
+    verbose:=log!=nil && log.debug.network>=2
+    if verbose { c.say(log,"------------------\n") }
+    else if log!=nil && log.debug.network==1 do c.say(log,"%d ",len(data))
     m:=p.Message{data=data}
     ack:=read(&m,32)
     if !cl.playback && ack>cl.seq do return false
@@ -214,6 +221,10 @@ parse :: proc(cl:^Client,seq:i32,data:[]byte)->bool {
     cl.message=seq
     for !m.failed {
         op:=read(&m,8)
+        if verbose {
+            names:=[?]string{"svc_bad","svc_nop","svc_gamestate","svc_configstring","svc_baseline","svc_serverCommand","svc_download","svc_snapshot","END OF MESSAGE","svc_voipSpeex","svc_voipOpus"}
+            if u32(op)<len(names) do c.say(log,"%3d:%s\n",p.size(&m)-1,names[op])
+        }
         switch op {
         case 1: continue
         case 2: if !gamestate(cl,&m) do return false

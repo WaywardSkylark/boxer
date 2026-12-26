@@ -40,6 +40,7 @@ inside :: proc(w: ^World, br: ^Brush, p: Vec) -> bool {
 }
 
 point_contents :: proc(w: ^World, p: Vec, model:=0) -> i32 {
+    if w.count do w.counters.points+=1
 	if model==BOX do return inside(w,&w.box,p) ? BODY : 0
 	if len(w.nodes)==0 || model<0 || model>=len(w.models) do return 0
 	result: i32

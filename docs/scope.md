@@ -14,7 +14,7 @@ and listen server share one executable. The following features are outside this 
 | Multiplayer | Protocols 68 and 71, pure package checks, direct connections, IPv4 LAN and master-list queries, public dedicated server listing, IPv4 bans and exceptions, opt-in package transfers over UDP and HTTP | IPv6 browser lists and HTTPS transfers. Install original game archives locally. |
 | Packages | Stored and Deflate ZIP members, loose files under game roots | ZIP64 and encrypted archives. See [file limits](../tools/reference-world/README.md#deliberate-restrictions) for sizes and path rules. |
 | Bot tools | Runtime decisions, routing, movement and bot chat | Developer visualization, diagnostic dumps and training-file output |
-| Engine utilities | Console and configuration files, server terminal input | Event journaling, PID-file crash recovery, the full reference logging and timing graphs, and command-pipe input |
+| Engine utilities | Console and configuration files, server terminal input, developer reports and timing graphs | Event journaling, PID-file crash recovery, continuous console logging and command-pipe input |
 
 ## Differences when using existing configurations
 
@@ -32,14 +32,45 @@ and listen server share one executable. The following features are outside this 
   Server operators should check the reported bind address, server name
   and limits instead of relying on imported defaults or archive flags.
   Some dedicated chat and single-player map command aliases are missing.
-- The client omits the message of the day request, console scaling and
-  offset controls, several mouse and keyboard debug switches and the
-  developer `clientLevelShot` thumbnail workflow. Sound uses a fixed mixer
-  policy without the original cache size, mix-ahead and test tone controls.
-- Scripts that inspect file search paths, list renderer resources, profile
-  VMs, tune memory arenas, override curve collision or trace input and
-  packets cannot rely on the original developer commands. A setting saved
-  by `seta` can exist even when the engine has no behavior for it.
+- The client omits the message of the day request and console scaling and
+  offset controls. Sound uses a fixed mixer policy without the original
+  cache size, mix-ahead and test tone controls.
+
+### Developer tools
+
+- `meminfo` shows engine arena reservations, map and client storage and VM
+  allocations. VM data and decoded instructions live inside the arenas.
+  These figures overlap and do not measure total process memory.
+  `zonelog`, `hunklog` and `hunksmalllog` also append reports to the active
+  game's `qconsole.log` in the home folder. There is no separate zone heap.
+- `vminfo` lists loaded modules. With `developer 1`, `vmprofile` reports
+  instructions charged to each numbered vmMain entry in each module since
+  the previous report. This works in interpreted and compiled mode without
+  function symbols.
+- `fdir *q3dm*.bsp` filters the current search path. `fs_debug 1` prints file
+  lookups. `sectorlist` counts linked entities. `changeVectors` compares
+  matching entities in consecutive snapshots still held by the server.
+- `imagelist` shows image sources and available mip counts. `shaderlist`
+  shows pass counts and names. Add an argument to sort by draw order.
+  `skinlist` lists surface assignments and `modellist` lists loaded model
+  bytes and levels of detail.
+- `showpackets` traces channel traffic, `showdrop` reports gaps and rejected
+  packets and `sv_showloss` identifies clients with sequence gaps.
+  `cl_shownet` selects message sizes (1), service names (2) or snapshot
+  summaries as well (3). `cl_showSend` prints outgoing command counts and sizes.
+- `com_speeds` prints frame timings in milliseconds. On the client, renderer
+  time covers submission and presentation. `com_showtrace` counts collision
+  queries. `cm_noCurves`, `cm_noAreas` and `cm_playerCurveClip` control curve
+  collision, area checks and point traces against curves. These collision
+  controls and trace counts require cheats.
+- `timegraph` plots one pixel per four milliseconds by default. `cl_debugMove 1` plots yaw changes and 2
+  plots pitch changes. `debuggraph` displays the sample history.
+  `graphheight`, `graphscale` and `graphshift` adjust the plot. The graph
+  controls except `cl_debugMove` require cheats. `in_keyboardDebug` prints
+  key translations and `cl_showMouseRate` prints mouse acceleration data.
+- `setenv` reads or changes a process environment variable. Starting with
+  `+set developer 1` also registers `freeze <seconds>` and `crash`. The
+  latter requests a fatal engine error without a memory fault.
 
 ### Network compatibility
 
@@ -66,4 +97,6 @@ are outside the target.
 
 The screenshot and screenshotJPEG commands save TGA and JPEG files under
 the current game's screenshots directory. Capture requires a readable
-RGBA8 or BGRA8 swapchain. The levelshot thumbnail command is omitted.
+RGBA8 or BGRA8 swapchain. In a local game, `screenshot levelshot` writes
+a 128 × 128 TGA to `levelshots`. The game module can request this with
+`clientLevelShot`. Remote servers and demo playback cannot trigger it.

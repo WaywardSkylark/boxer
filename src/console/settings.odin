@@ -25,6 +25,7 @@ MODIFIED       :: u32(0x40000000)
 NONEXISTENT    :: u32(0x80000000)
 
 Var :: struct {
+	mirror: ^i32,
 	name, value, initial, pending, description: string,
 	flags: u32,
 	handle, changes, integer: i32,
@@ -34,6 +35,7 @@ Var :: struct {
 }
 
 Console :: struct {
+	debug: Debug,
 	errors: ^engine.Errors,
 	slots: [2048]^Var,
 	buckets: [256]^Var,
@@ -51,6 +53,7 @@ Console :: struct {
 }
 
 init :: proc(c: ^Console, errors: ^engine.Errors) {
+	c.debug.player_clip=1
 	c.errors = errors
 	c.cheats, _ = get(c, "sv_cheats", "1", ROM|SYSTEMINFO)
 	for name in ([]string{"cmdlist","exec","execq","vstr","echo","wait","print","toggle","set","sets","setu","seta","reset","unset","cvarlist","cvar_modified","cvar_restart"}) do register(c,name,builtin)
@@ -167,6 +170,7 @@ assign :: proc(v: ^Var, value: string) {
 	replace(&v.value, value)
 	v.number, _ = number(v.value)
 	v.integer = integer(v.value)
+	if v.mirror!=nil do v.mirror^=v.integer
 	v.modified = true
 	v.changes += 1
 }

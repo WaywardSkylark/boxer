@@ -180,3 +180,11 @@ a one-capture limit and a one-minute time limit, then lets the bots play,
 including overtime. It checks the intermission camera, server shutdown,
 the UI key catcher and the elapsed time on the result page. It runs without
 a graphics device and does not compare pixels.
+
+## Developer commands
+
+For the developer tools, run `build/play-test GAME HOME TRACE developer`
+with a fresh test home. This headless q3dm1 run uses the stock VM modules
+and CPU renderer scene. It checks the loaded asset lists, profiling and
+memory reports, filesystem lookup, channel traffic, timings and trace
+counts. The log commands append to HOME/baseq3/qconsole.log.

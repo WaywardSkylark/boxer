@@ -15,6 +15,7 @@ import "../sound"
 
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
+    monitor:Monitor,
     display:^Display,
     overlay:Overlay,
     search:Search,
@@ -113,6 +114,15 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     sh.init(s,&p.engine.errors) or_return
     s.owner,s.connection,s.disconnected=p,&p.client,true
     con.print,con.read=print,script
+    c.debug_settings(con,true) or_return
+    for name in ([]string{"imagelist","modellist","skinlist","shaderlist"}) do c.register(con,name,resource_list)
+    for name in sv.tool_names {
+        c.register(con,name,proc(local:^c.Console,args:[]string)->core.Kind {
+            p:=owner(local.host)
+            sv.tools(&p.server,local,args,&p.fs,&p.modules.cg.image,&p.modules.ui.image,&p.engine)
+            return .None
+        })
+    }
     client_commands(con) or_return
     mode_settings(con) or_return
     c.get(con,"r_availableModes","",c.ROM) or_return
@@ -158,6 +168,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     c.get(con,"password","",c.USERINFO) or_return
     settings(con,args,false) or_return
+    c.developer_commands(con)
     mount_games(p,get(p,"fs_game")) or_return
     print(s,core.BUILD+"\n")
     ui,found:=files.open(&p.fs,"vm/ui.qvm")
@@ -168,6 +179,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     bind_socket(p) or_return
     sv.init(&p.server,&p.local,&p.mounts,8) or_return
     sv.dedicated(&p.server) or_return
+    p.server.observer=con
     c.register(&p.server.console,"postgame",postgame)
     for name in ([]string{"spWin","spLose","centerview"}) {
         c.register(&p.server.console,name,skirmish_command)
