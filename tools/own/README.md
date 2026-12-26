@@ -49,3 +49,20 @@ velocity, grounded state, crouch, jump latch, water depth, landing timer or wate
 timer stops the check and prints both results. To replay the random
 commands from a real spawn, pass a standalone BSP followed by `--map`. The fixture isolates movement from collision implementation
 differences, rendering, network prediction and server spawn logic.
+
+## Obstacle signs
+
+Use the movement course with the red 320-unit gap. Extract its BSP
+to a temporary directory and run the check from the repository root.
+
+```sh
+odin build tools/own/signs -thread-count:2 -out:build/check-signs
+build/check-signs "$COURSE/maps/test_move.bsp"
+```
+
+The check uses the collision map to run up each step and slope, enter
+the low passage standing and crouched, swim out of the pool and jump
+each gap at six frame intervals. The jumps start at full straight-line
+speed and leave the platform earlier for shorter gaps. The earlier
+256-unit red gap could be crossed at 125 frames per second because the
+player can land with only part of the collision box on the far side.
