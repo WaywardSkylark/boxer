@@ -2,6 +2,7 @@
 package render
 
 import "core:testing"
+import vk "vendor:vulkan"
 import "core:mem"
 import "core:bytes"
 import ms "mapscene"
@@ -60,4 +61,12 @@ cell_lifetime :: proc(t:^testing.T) {
 	defer delete(mesh.parts)
 	_,full:=add_cell(r,mesh)
 	testing.expect(t,full==.No_Room)
+}
+
+@(test)
+reverse_viewport :: proc(t:^testing.T) {
+	vp:=vk.Viewport{maxDepth=1}
+	testing.expect(t,set_depth_range(&vp,true,false,true) && vp.minDepth==0 && vp.maxDepth==0)
+	testing.expect(t,set_depth_range(&vp,false,true,true) && vp.minDepth==0.7 && vp.maxDepth==1)
+	testing.expect(t,set_depth_range(&vp,false,false,true) && vp.minDepth==0 && vp.maxDepth==1)
 }

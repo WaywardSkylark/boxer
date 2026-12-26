@@ -143,7 +143,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	g.view_number+=1
-	c:=view_camera(r,s.settings.near)
+	c:=view_camera(r,s.settings.near,s.reverse_depth)
 	if r.flags&api.RDF_HYPERSPACE!=0 {
 		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,false,1+int(r.time&255)})
 		return clear_scene(g)

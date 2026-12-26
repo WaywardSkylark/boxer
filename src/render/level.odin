@@ -56,6 +56,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		check(r,vk.QueueWaitIdle(r.queue),"Finish loading views") or_return
 		for &b in l.vertices do free_buffer(r.device,&b)
 		for &b in l.indices do free_buffer(r.device,&b)
+		if level.reverse_depth do free_pipelines(r)
 		l.loading=false
 	} else {
 		l.scene=level
@@ -187,7 +188,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			if view.clear_depth && rect.extent.width!=0 && rect.extent.height!=0 {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
 				if has_stencil(r) && !r.target.measure do clear.aspectMask+={.STENCIL}
-				clear.clearValue.depthStencil={1,0}
+				clear.clearValue.depthStencil={s.reverse_depth ? 0 : 1,0}
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
 				if view.flash!=0 {
@@ -207,12 +208,15 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		if i==len(s.batches) {break}
 		batch:=s.batches[i]
 		if s.settings.debug_sort>0 && batch.sort>s.settings.debug_sort {continue}
-		if set_depth_range(&vp,batch.sky,batch.weapon) {
+		if set_depth_range(&vp,batch.sky,batch.weapon,s.reverse_depth) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
-			if s.modes[batch.mode].offset do vk.CmdSetDepthBias(cmd,s.settings.units,0,s.settings.factor)
+			if s.modes[batch.mode].offset {
+				sign:=f32(s.reverse_depth ? -1 : 1)
+				vk.CmdSetDepthBias(cmd,sign*s.settings.units,0,sign*s.settings.factor)
+			}
 			last=batch.mode
 		}
 		mvp:=batch.sky ? camera.sky : camera.transform
@@ -243,9 +247,10 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 
 // As in RB_StageIteratorSky, collapse depth after perspective division.
 // Setting clip z to w can still leave different depths across triangles.
-set_depth_range :: proc(vp:^vk.Viewport,sky,weapon:bool) -> bool {
+set_depth_range :: proc(vp:^vk.Viewport,sky,weapon:bool,reverse:=false) -> bool {
 	lo:=f32(sky ? 1 : 0)
 	hi:=f32(weapon && !sky ? 0.3 : 1)
+	if reverse do lo,hi=1-hi,1-lo
 	if vp.minDepth==lo && vp.maxDepth==hi {return false}
 	vp.minDepth,vp.maxDepth=lo,hi
 	return true

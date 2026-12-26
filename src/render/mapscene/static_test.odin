@@ -2,6 +2,7 @@
 package mapscene
 
 import "core:testing"
+import "../api"
 import sh "../script"
 import world "../../world"
 
@@ -123,4 +124,27 @@ resident_ranges :: proc(t:^testing.T) {
 	testing.expect(t,len(s.batches)==2 && s.batches[1].first==6)
 	s.read_depth=true
 	testing.expect(t,!resident_group(&s,g,2))
+}
+
+@(test)
+distant_depth :: proc(t:^testing.T) {
+	r:=api.Refdef{fov_x=90,fov_y=65,view_axis={{1,0,0},{0,1,0},{0,0,1}}}
+	for step in 0..<256 {
+		r.view_origin.x=f32(step)*0.125
+		c:=view_camera(&r,4,true)
+		z:=c.transform[2,3]
+		testing.expect(t,z==4 && c.transform[2,0]==0 && c.transform[3,0]==1)
+		d:=f32(65000)+c.transform[3,3]
+		testing.expect(t,z/d>z/(d+0.125) && z/d>0)
+	}
+}
+
+@(test)
+inline_visibility :: proc(t:^testing.T) {
+	e:=api.Entity{origin={10,20,0},axis={{1,0,0},{0,1,0},{0,0,1}}}
+	c:=camera(View{},1)
+	b:=world.Bounds{{-15,-1,-1},{1,1,1}}
+	testing.expect(t,outside_model(&c,&e,b))
+	e.axis={{0,1,0},{-1,0,0},{0,0,1}}
+	testing.expect(t,!outside_model(&c,&e,b))
 }

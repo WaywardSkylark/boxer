@@ -171,7 +171,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 	} else if r.level.scene != nil {
 		vertex.vertexBindingDescriptionCount, vertex.pVertexBindingDescriptions = 1, &binding
 		vertex.vertexAttributeDescriptionCount, vertex.pVertexAttributeDescriptions = 3, &attrs[0]
-		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : .LESS_OR_EQUAL
+		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : (r.level.scene.reverse_depth ? .GREATER_OR_EQUAL : .LESS_OR_EQUAL)
 		depth.depthWriteEnable = m.state&sh.DEPTH_WRITE!=0
 		depth.depthTestEnable = m.state&sh.DEPTH_OFF==0
 		if m.state&ms.LINES!=0 do assembly.topology=.LINE_LIST

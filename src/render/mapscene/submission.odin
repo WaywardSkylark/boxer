@@ -73,7 +73,7 @@ material :: proc(g:^Game,id:api.Handle) -> ^Material {
 	return m
 }
 
-view_camera :: proc(r:^api.Refdef,near:=f32(4)) -> Camera {
+view_camera :: proc(r:^api.Refdef,near:=f32(4),reverse:=false) -> Camera {
 	f,right,up:=r.view_axis[0],-r.view_axis[1],r.view_axis[2]
 	x:=1/math.tan(r.fov_x*(math.PI/360))
 	y:=1/math.tan(r.fov_y*(math.PI/360))
@@ -84,6 +84,12 @@ view_camera :: proc(r:^api.Refdef,near:=f32(4)) -> Camera {
 	c.sky={right.x*x,right.y*x,right.z*x,0,-up.x*y,-up.y*y,-up.z*y,0,
 	       f.x*z,f.y*z,f.z*z,-n*z,f.x,f.y,f.z,0}
 	c.transform=c.sky*la.matrix4_translate_f32(-c.eye)
+	// Infinite reversed Z. Set the numerator directly, since subtracting
+	// the old Z from W after projection already lost distant detail.
+	if reverse {
+		for i in 0..<3 do c.transform[2,i]=0
+		c.transform[2,3]=n
+	}
 	return c
 }
 

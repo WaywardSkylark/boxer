@@ -22,7 +22,7 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 		clear[0].color.float32={0,0,0,1}
 		if r.level.scene.settings.clear_color do clear[0].color.float32={1,0,0.5,1}
 	}
-	clear[1].depthStencil = {1, 0}
+	clear[1].depthStencil = {r.level.scene!=nil && r.level.scene.reverse_depth ? 0 : 1, 0}
 	area := vk.Rect2D{extent = t.size}
 	info := vk.RenderPassBeginInfo{sType = .RENDER_PASS_BEGIN_INFO, renderPass = t.pass, framebuffer = a.framebuffer,
 		renderArea = area, clearValueCount = 2, pClearValues = &clear[0]}

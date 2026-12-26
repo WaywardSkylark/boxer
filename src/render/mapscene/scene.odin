@@ -24,6 +24,7 @@ Face :: struct {
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool }
 Scene :: struct {
 	owner:^Game,
+	reverse_depth:bool,
 	settings:Settings,
 	collision:^world.World,
 	log:^con.Console,
