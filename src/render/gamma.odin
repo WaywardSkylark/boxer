@@ -11,8 +11,13 @@ display_bits :: proc(r:^Renderer) -> uint {
 	return r.level.scene.settings.overbright
 }
 
+greyscale :: proc(r:^Renderer) -> f32 {
+	if r.level.scene==nil {return 0}
+	return r.level.scene.settings.grey
+}
+
 needs_gamma :: proc(r:^Renderer) -> bool {
-	return r.gamma!=1 || display_bits(r)!=0
+	return r.gamma!=1 || display_bits(r)!=0 || greyscale(r)!=0
 }
 
 set_gamma :: proc(r:^Renderer,value:f32) {
@@ -82,8 +87,8 @@ gamma_draw :: proc(r:^Renderer,cmd:vk.CommandBuffer,a:^Attachment) {
 	vk.CmdSetViewport(cmd,0,1,&vp)
 	vk.CmdSetScissor(cmd,0,1,&area)
 	vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&a.source,0,nil)
-	correction:=[2]f32{1/r.gamma,f32(int(1)<<display_bits(r))}
-	vk.CmdPushConstants(cmd,r.layout,{.FRAGMENT},68,8,&correction)
+	correction:=[3]f32{1/r.gamma,f32(int(1)<<display_bits(r)),greyscale(r)}
+	vk.CmdPushConstants(cmd,r.layout,{.FRAGMENT},68,12,&correction)
 	vk.CmdDraw(cmd,3,1,0,0)
 	vk.CmdEndRenderPass(cmd)
 }

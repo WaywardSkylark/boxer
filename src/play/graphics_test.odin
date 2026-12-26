@@ -128,6 +128,17 @@ graphics_controls :: proc(t:^testing.T) {
         r:=api.Refdef{width=640,height=480,fov_x=90,fov_y=75,flags=api.RDF_HYPERSPACE|api.RDF_NOWORLDMODEL,time=time}
         testing.expect(t,ms.render_scene(g,&r)==.None && len(s.spans)==1 && s.spans[0].flash==1+int(time&255))
     }
+    c.set(con,"r_fullbright","1")
+    c.set(con,"r_lightmap","1")
+    c.set(con,"r_mapOverBrightBits","0")
+    c.set(con,"r_intensity","2")
+    c.set(con,"r_greyscale","0.5")
+    c.set(con,"r_mapGreyScale","1")
+    testing.expect(t,live_settings(p)==.None && s.settings.lightmap && !s.settings.fullbright)
+    testing.expect(t,s.settings.map_shift==0 && d.textures.intensity==1)
+    restart(p)
+    testing.expect(t,s.settings.fullbright && s.settings.map_shift== -2 && d.textures.intensity==2)
+    testing.expect(t,s.settings.grey==0.5 && s.settings.map_grey==1)
 }
 
 @(test)

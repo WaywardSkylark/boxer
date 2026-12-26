@@ -345,7 +345,7 @@ lerp_tag :: proc(data:rawptr,out:^api.Orientation,id:api.Handle,start,end:i32,t:
 light_for_point :: proc(data:rawptr,point:Vec,out:^api.Lighting) -> (bool,engine.Kind) {
 	s:=&game(data).scene
 	ok:bool
-	out^,ok=sample_light(&s.grid,&s.sines,point,s.settings.overbright)
+	out^,ok=sample_light(&s.grid,&s.sines,point,s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 	return ok,.None
 }
 in_pvs :: proc(data:rawptr,a,b:Vec) -> (bool,engine.Kind) {

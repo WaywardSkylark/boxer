@@ -116,6 +116,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	for &d in p.deforms[:p.deform_count] do deform(s.scratch[:],&d,c,t,input)
 	for &stage,i in p.stages[:p.count] {
 		pass:=&m.group.passes[i]
+		if s.settings.lightmap && i>0 && p.stages[i-1].lightmap {break}
 		image:=pass.pictures[animation(&stage,t)]
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
@@ -188,7 +189,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 			first:=len(s.indices)
 			if f.grid!=nil {
 				if 6*(f.grid.width-1)*(f.grid.height-1)>cap(s.indices)-first {overflow(s);continue}
-				patch_indices(f.grid,0,obj.eye,obj.forward,&s.indices)
+				patch_indices(f.grid,0,obj.eye,obj.forward,&s.indices,s.settings.curve_error)
 			} else {
 				if int(surf.indices)>cap(s.indices)-first {overflow(s);continue}
 				for n in g.bsp.indices[surf.first_index:surf.first_index+surf.indices] do append(&s.indices,u32(n))

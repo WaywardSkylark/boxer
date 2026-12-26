@@ -6,6 +6,10 @@ import engine "../../core"
 import sh "../script"
 
 Settings :: struct {
+	fullbright, lightmap, no_light_backs:bool,
+	curve_error, rail_width, core_width, segment:f32,
+	map_shift:int, // relative to the stock two baked bits
+	map_grey, grey:f32,
 	overbright:uint, // effective display bits for this registration, 0..2
 	subdivisions, lod_scale:f32,
 	lod_bias:int,
@@ -17,7 +21,7 @@ identity_light :: #force_inline proc(bits:uint) -> f32 {
 }
 
 // The viewer can construct a Scene directly, without a client console.
-defaults :: Settings{subdivisions=4,lod_scale=5}
+defaults :: Settings{subdivisions=4,lod_scale=5,curve_error=250,rail_width=16,core_width=6,segment=32}
 
 effects :: proc(g:^Game,shadows:int,flares:bool) -> engine.Kind {
 	if g.shadows!=shadows {

@@ -84,6 +84,14 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
 }
 
+// LightScaleTexture operates after picmip reduction and before generating mips.
+intensify :: proc(rgba:[]byte,scale:f32) {
+	if scale<=1 {return}
+	for i:=0;i<len(rgba);i+=4 {
+		for &v in rgba[i:i+3] do v=byte(min(255,f32(v)*scale))
+	}
+}
+
 // Registration is append-only for a level. Existing descriptor sets and
 // pipelines remain valid for earlier frames still in flight.
 sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
@@ -109,8 +117,12 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			l.missing += 1
 			continue
 		}
+		if level.settings.map_grey>0 && i>=level.map_first && i<level.map_end && !source.video {
+			ms.desaturate(p.rgba,level.settings.map_grey)
+		}
 		// Sky and explicitly unscaled stages retain level zero.
 		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
+		if source.flags&sh.MIP!=0 do intensify(base.rgba,r.textures.intensity)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}

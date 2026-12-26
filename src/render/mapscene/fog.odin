@@ -23,6 +23,10 @@ read_fogs :: proc(s:^Scene) {
 		p:sh.Shader
 		if body,ok:=sh.lookup(&s.library,world.name(f.name[:]));ok do _=sh.parse(body,&p)
 		rgb:=p.fog*identity_light(s.settings.overbright)
+		if amount:=s.settings.map_grey;amount>0 {
+			luma:=world.dot(rgb,{0.2126,0.7152,0.0722})
+			rgb+=(Vec{luma,luma,luma}-rgb)*amount
+		}
 		out.color={channel(rgb.x),channel(rgb.y),channel(rgb.z),255}
 		out.scale=1/(8*max(f32(1),p.depth))
 		if f.visible>=0 {

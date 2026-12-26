@@ -9,6 +9,11 @@ import sh "../shell"
 
 graphics_settings :: proc(con:^c.Console)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
+        {"r_dlightBacks","1",c.ARCHIVE},{"r_lodCurveError","250",c.CHEAT|c.ARCHIVE},
+        {"r_railWidth","16",c.ARCHIVE},{"r_railCoreWidth","6",c.ARCHIVE},{"r_railSegmentLength","32",c.ARCHIVE},
+        {"r_fullbright","0",c.LATCH},{"r_lightmap","0",0},
+        {"r_mapOverBrightBits","2",c.LATCH},{"r_intensity","1",c.LATCH},
+        {"r_mapGreyScale","0",c.ARCHIVE|c.LATCH},{"r_greyscale","0",c.ARCHIVE|c.LATCH},
         {"r_detailTextures","1",c.ARCHIVE|c.LATCH},
         {"r_simpleMipMaps","1",c.ARCHIVE|c.LATCH},
         {"r_picmip","1",c.ARCHIVE|c.LATCH},{"r_subdivisions","4",c.ARCHIVE|c.LATCH},
@@ -24,6 +29,8 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
     }) {
         setting:=c.get(con,v.name,v.val,v.bits) or_return
         if v.name=="r_picmip" do c.check_range(con,setting,0,16,true)
+        if v.name=="r_intensity" do c.check_range(con,setting,1,255,false)
+        if v.name=="r_mapOverBrightBits" do c.check_range(con,setting,0,8,true)
         if v.name=="r_gamma" do c.check_range(con,setting,0.5,3,false)
     }
     return .None
@@ -40,10 +47,14 @@ level_settings :: proc(p:^Program) {
         limit:=cfg.color_bits>16 ? 2 : 1
         o.overbright=uint(clamp(number(p,"r_overBrightBits"),0,limit))
     }
+    o.fullbright=sh.enabled(s,"r_fullbright")
+    o.map_shift=number(p,"r_mapOverBrightBits")-2
+    o.map_grey=clamp(sh.value(s,"r_mapGreyScale"),-1,1)
+    o.grey=clamp(sh.value(s,"r_greyscale"),0,1)
     o.subdivisions=sh.value(s,"r_subdivisions")
     o.no_detail=!sh.enabled(s,"r_detailTextures")
     o.vertex_light=sh.enabled(s,"r_vertexLight")
-    d.textures={weighted_mips=number(p,"r_simpleMipMaps")==0,
+    d.textures={intensity=sh.value(s,"r_intensity"),weighted_mips=number(p,"r_simpleMipMaps")==0,
                 picmip=number(p,"r_picmip"),filter=render.filter_mode(get(p,"r_textureMode"))}
     if sh.enabled(s,"r_ext_texture_filter_anisotropic") {
         d.textures.anisotropy=sh.value(s,"r_ext_max_anisotropy")
@@ -53,6 +64,12 @@ level_settings :: proc(p:^Program) {
 live_settings :: proc(p:^Program)->core.Kind {
     d,s:=p.display,&p.shell
     o:=&d.scene.scene.settings
+    o.no_light_backs=!sh.enabled(s,"r_dlightBacks")
+    o.curve_error=sh.value(s,"r_lodCurveError")
+    o.rail_width=sh.value(s,"r_railWidth")
+    o.core_width=f32(number(p,"r_railCoreWidth"))
+    o.segment=max(f32(1),sh.value(s,"r_railSegmentLength"))
+    o.lightmap=sh.enabled(s,"r_lightmap")
     o.fast_sky=sh.enabled(s,"r_fastsky")
     o.no_lights=!sh.enabled(s,"r_dynamiclight") || o.vertex_light
     o.no_world=!sh.enabled(s,"r_drawworld")

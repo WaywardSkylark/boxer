@@ -297,3 +297,10 @@ default_image :: proc(t:^testing.T) {
 		}
 	}
 }
+
+@(test)
+texture_intensity :: proc(t:^testing.T) {
+	data:=[8]byte{0,60,200,49,4,127,128,128}
+	intensify(data[:],1.5)
+	testing.expect(t,data==[8]byte{0,90,255,49,6,190,192,128})
+}

@@ -63,7 +63,8 @@ brush_lights :: proc(s:^Scene,g:^Group) {
 	}
 }
 
-group :: proc(s:^Scene,shader,lm,fog:int) -> int {
+group :: proc(s:^Scene,shader,lightmap,fog:int) -> int {
+	lm:=s.settings.fullbright ? -2 : lightmap
 	// Even with an atlas, keep the GL1 shader and lightmap pair intact.
 	// Otherwise coincident faces multiply both textures into the last lightmap.
 	key:=[3]int{shader,lm,fog}
@@ -74,6 +75,12 @@ group :: proc(s:^Scene,shader,lm,fog:int) -> int {
 		sh.finish(&g.program,s.settings.no_detail)
 	} else {
 		g.program=sh.implicit(name,lm)
+		if s.settings.fullbright {
+			g.program.count=1
+			g.program.stages[0]=g.program.stages[1]
+			g.program.stages[0].state=sh.DEPTH_WRITE
+			g.program.stages[0].rgb=.Identity_Lighting
+		}
 	}
 	if s.settings.vertex_light do vertex_lighting(&g.program,lm)
 	register(s,&g.program,&g,lm>=0)
@@ -163,7 +170,7 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 			copy(s.scratch[start:],s.vertices[f.start:f.start+f.count])
 		}
 		if f.grid!=nil {
-			patch_indices(f.grid,start,c.eye,c.forward,&s.indices)
+			patch_indices(f.grid,start,c.eye,c.forward,&s.indices,s.settings.curve_error)
 		} else {
 			surf:=&s.w.surfaces[i]
 			offset:=len(s.indices)
@@ -192,6 +199,7 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	if fixed && compact do packed_first=fixed_indices(s,head,first,count)
 	for &p,i in program.stages[:program.count] {
 		pass:=&g.passes[i]
+		if s.settings.lightmap && i>0 && program.stages[i-1].lightmap {break}
 		image:=pass.pictures[animation(&p,t)]
 		if fixed && pass.fixed!=0 {
 			append(&s.batches,Batch{image,u32(packed_first),u32(count),false,pass.mode,i32(pass.fixed-1),program.sort,false,g.shader_order,true})

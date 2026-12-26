@@ -55,6 +55,11 @@ rail_core_gradient :: proc(t:^testing.T) {
 		if s.scratch[index].color[0]==63 {dim+=1}
 	}
 	testing.expect(t,len(s.indices)==6 && dim==1)
+	s.settings=defaults
+	s.settings.core_width=11
+	clear(&s.indices);clear(&s.batches);clear(&s.output)
+	effect(&g,&c,&e)
+	testing.expect(t,abs(s.scratch[0].pos.z)==11)
 }
 
 @(test)

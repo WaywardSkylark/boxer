@@ -108,9 +108,9 @@ subdivide :: proc(g: ^Grid, p: ^Patch, threshold:=f32(4)) {
 	p.width, p.height = w,h
 }
 
-patch_indices :: proc(p: ^Patch, start: u32, eye, forward: Vec, out: ^[dynamic]u32) {
+patch_indices :: proc(p: ^Patch, start: u32, eye, forward: Vec, out: ^[dynamic]u32, error:=f32(250)) {
 	d := abs(world.dot(p.origin-eye,forward))-p.radius
-	threshold := 250/max(f32(1),d)
+	threshold := max(error,0)/max(f32(1),d)
 	columns: [LIMIT]u32
 	n := 0
 	for i in 0..<p.width {

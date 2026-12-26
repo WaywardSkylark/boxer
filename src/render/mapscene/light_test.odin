@@ -47,6 +47,9 @@ dynamic_inputs :: proc(t:^testing.T) {
 	l.origin.x=70
 	_,bits=project_vertex(&v,l)
 	testing.expect(t,bits==2)
+	v.normal={0,0,-1}
+	_,bits=project_vertex(&v,l,false)
+	testing.expect(t,bits==63)
 }
 
 @(test)
@@ -183,4 +186,11 @@ light_face_batches :: proc(t:^testing.T) {
 	for v,i in vertices do testing.expect(t,i<len(s.output) && s.output[i]==v)
 	for v,i in indices do testing.expect(t,i<len(s.indices) && s.indices[i]==v)
 	for v,i in batches do testing.expect(t,i<len(s.batches) && s.batches[i]==v)
+}
+
+@(test)
+map_colour_controls :: proc(t:^testing.T) {
+	testing.expect(t,lighting({7,9,3},1,0)==[4]byte{3,4,1,255})
+	testing.expect(t,lighting({20,10,5},1,3)==[4]byte{80,40,20,255})
+	testing.expect(t,lighting({255,0,0},1,1,1)==[4]byte{54,54,54,255})
 }

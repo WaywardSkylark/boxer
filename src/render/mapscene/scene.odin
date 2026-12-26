@@ -50,6 +50,7 @@ Scene :: struct {
 	max_vertices:int,
 	time:f32,
 	sources: [dynamic]Source,
+	map_first, map_end:int,
 	faces: []Face,
 	light_bounds: []Light_Bounds,
 	vertices: [dynamic]Vertex,
@@ -98,11 +99,23 @@ destroy :: proc(s: ^Scene) {
 
 // R_ColorShiftLightingBytes. Maps have two bits of headroom. Reserve
 // the display's share until after blending, then normalize by peak.
-lighting :: proc(rgb: [3]byte, bits:=uint(0)) -> [4]byte {
-	gain := int(4)>>bits
-	scale := max(255,gain*int(max(rgb[0],rgb[1],rgb[2])))
+// Negative r_mapGreyScale affects baked lighting alone.
+desaturate :: proc(rgba:[]byte,scale:f32) {
+	for i:=0;i+3<len(rgba);i+=4 {
+		c:=rgba[i:i+3]
+		luma:=0.2126*f32(c[0])+0.7152*f32(c[1])+0.0722*f32(c[2])
+		for &v in c do v=byte(f32(v)+(luma-f32(v))*scale)
+	}
+}
+
+lighting :: proc(rgb: [3]byte, bits:=uint(0),map_bits:=uint(2),grey:=f32(0)) -> [4]byte {
+	// Negative map-to-display shifts lose low bits before normalization.
+	values:[3]int
+	for v,i in rgb do values[i]=(int(v)<<map_bits)>>bits
+	scale := max(255,max(values[0],values[1],values[2]))
 	c: [4]byte
-	for v,i in rgb do c[i] = byte(gain*int(v)*255/scale)
+	for v,i in values do c[i] = byte(v*255/scale)
+	if grey!=0 do desaturate(c[:],abs(grey))
 	c[3] = 255
 	return c
 }
@@ -120,16 +133,16 @@ atlas :: proc(s: ^Scene) -> []byte {
 			u,v:=j%TILE_SIZE,j/TILE_SIZE
 			k:=clamp(v-1,0,127)*128+clamp(u-1,0,127)
 			a := 4*((y+v)*size+x+u)
-			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright)
+			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 			copy(pixels[a:a+4],c[:])
 		}
 	}
 	return pixels
 }
 
-vertex :: proc(v:world.Vertex,lm:int,bits:uint) -> Vertex {
+vertex :: proc(v:world.Vertex,lm:int,bits:uint,map_bits:=uint(2),grey:=f32(0)) -> Vertex {
 	out:=Vertex{pos=v.xyz,normal=v.normal,uv=v.st,lm=v.light,tile=max(0,lm)}
-	out.color=lighting({v.color[0],v.color[1],v.color[2]},bits)
+	out.color=lighting({v.color[0],v.color[1],v.color[2]},bits,map_bits,grey)
 	out.color[3]=v.color[3]
 	return out
 }
@@ -150,6 +163,7 @@ lightmap_index :: proc(surf:^world.Surface) -> int {
 
 build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
+	s.map_first=len(s.sources)
 	s.grid=grid_for_world(w)
 	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
@@ -222,13 +236,13 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			p.origin = (surf.axes[0]+surf.axes[1])*0.5
 			v := p.origin-surf.axes[0]
 			p.radius = math.sqrt(world.dot(v,v))
-			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.settings.overbright)
+			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 			subdivide(g,p,s.settings.subdivisions)
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
 			for v in verts {
-				point:=vertex(v,lm,s.settings.overbright)
+				point:=vertex(v,lm,s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 				if surf.kind==1 do point.normal=surf.axes[2]
 				append(&s.vertices,point)
 			}
@@ -277,6 +291,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	reserve(&s.scratch,max(128,len(s.vertices)))
 	reserve(&s.batches,len(s.groups)*41+16)
 	reserve(&s.output,s.max_vertices)
+	s.map_end=len(s.sources)
 	reserve(&s.indices,s.max_indices)
 	return .None
 }

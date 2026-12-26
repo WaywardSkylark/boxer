@@ -93,7 +93,7 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Rail_Core,.Lightning:
 		side:=unit(cross(unit(start-c.eye),unit(end-c.eye)))
 		reps:=e.kind==.Lightning ? 4 : 1
-		width:=e.kind==.Lightning ? f32(8) : f32(6)
+		width:=e.kind==.Lightning ? f32(8) : s.settings.core_width
 		for i in 0..<reps {
 			d:=side*width
 			k:=len(s.scratch)
@@ -107,10 +107,12 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Rail_Rings:
 		right:=perpendicular(dir)
 		up:=cross(dir,right)
-		count:=clamp(int(length/32)-1,1,2048)
+		segment:=max(f32(1),s.settings.segment)
+		radius:=2.828427*(s.settings.rail_width/16)
+		count:=clamp(int(length/segment)-1,1,2048)
 		for i in 0..<count {
-			o:=start+dir*(32*f32(i+int(count>1)))
-			stamp(s,o,right*2.828427,up*2.828427,-dir,color)
+			o:=start+dir*(segment*f32(i+int(count>1)))
+			stamp(s,o,right*radius,up*radius,-dir,color)
 		}
 	case .Beam:
 		right:=perpendicular(dir)*4
