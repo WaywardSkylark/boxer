@@ -149,7 +149,7 @@ outside_light :: #force_inline proc(b:^world.Bounds,l:Light) -> bool {
 
 // Copy only hit triangles. A separate budget keeps all subsequent
 // surface and fog draws within the original buffer reservation.
-project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:= -1) {
+project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:= -1,packed:=false) {
 	if g.program.sort>3 || g.program.surface&(SKY|0x20000)!=0 {return}
 	for light in s.lights {
 		l:=light
@@ -158,12 +158,19 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:
 		if l.radius<=0 {continue}
 		base,start:=len(s.output),len(s.indices)
 		face,end:=head,first
+		vertices:=s.scratch[:]
+		slot:u32
 		// Only undeformed world surfaces retain their load-time bounds.
 		if g.program.deform_count!=0 || len(s.light_bounds)==0 do face= -1
 		for k:=first;k+2<first+count && s.light_left>=3;k+=3 {
 			for face>=0 && k>=end {
 				i:=face
 				end=s.light_bounds[i].end_index
+				if packed {
+					f:=&s.faces[i]
+					vertices=s.vertices[f.start:f.start+f.count]
+					slot=f.slot
+				}
 				face=s.faces[i].next
 				if outside_light(&s.light_bounds[i].box,l) do k=end
 			}
@@ -172,7 +179,7 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:
 			mask:=63
 			for &out,j in tri {
 				clip:int
-				out,clip=project_vertex(&s.scratch[s.indices[k+j]],l)
+				out,clip=project_vertex(&vertices[s.indices[k+j]-slot],l)
 				mask&=clip
 			}
 			if mask!=0 {continue}
@@ -185,7 +192,7 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:
 		}
 		if len(s.indices)>start {
 			pass:=g.light_modes[int(l.additive)]
-			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false,g.shader_order})
+			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false,g.shader_order,false})
 		}
 	}
 }

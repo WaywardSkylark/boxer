@@ -79,7 +79,7 @@ stencil_shadow :: proc(g:^Game,input:^Inputs,first:int) {
 	}
 	if len(s.indices)>start {
 		g.has_volume=true
-		for m in g.shadow_mode[:2] do append(&s.batches,Batch{WHITE,u32(start),u32(len(s.indices)-start),false,m,i32(base),4,false,0})
+		for m in g.shadow_mode[:2] do append(&s.batches,Batch{WHITE,u32(start),u32(len(s.indices)-start),false,m,i32(base),4,false,0,false})
 	}
 }
 
@@ -92,6 +92,6 @@ finish_shadow :: proc(g:^Game,c:^Camera) {
 	a,b:=c.right*2048,c.up*2048
 	for p in ([4]Vec{o-a-b,o-a+b,o+a+b,o+a-b}) do append(&s.output,Draw_Vertex{p,{}, {153,153,153,255}})
 	append(&s.indices,0,1,2,0,2,3)
-	append(&s.batches,Batch{WHITE,u32(first),6,false,g.shadow_mode[2],i32(base),20,false,0})
+	append(&s.batches,Batch{WHITE,u32(first),6,false,g.shadow_mode[2],i32(base),20,false,0,false})
 }
 

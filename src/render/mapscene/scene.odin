@@ -16,11 +16,11 @@ NODRAW :: 0x80
 Source :: struct { name: string, flags: int, video:bool }
 Face :: struct {
 	picture, next: int,
-	start,count: u32,
+	start,count,slot: u32,
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16 }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool }
 Scene :: struct {
 	settings:Settings,
 	stitches:int,
@@ -55,7 +55,8 @@ Scene :: struct {
 	vertices: [dynamic]Vertex,
 	indices: [dynamic]u32,
 	batches: [dynamic]Batch,
-	max_indices, tile_count: int,
+	max_indices, tile_count, extra_indices: int,
+	read_depth:bool,
 	heads: []int,
 	visible: [dynamic]int,
 	leaf_order: [dynamic]int,

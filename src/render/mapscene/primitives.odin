@@ -185,6 +185,8 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	if !no_world {
 		s.area_mask=r.area_mask
 		s.lights=g.lights[:]
+		// Software flare visibility reads depth-writing vertices on the CPU.
+		s.read_depth=g.flares
 		if !s.settings.no_world do draw_world(s,&c,marked)
 	}
 	for &e in g.entities {
