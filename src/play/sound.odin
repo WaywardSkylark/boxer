@@ -7,6 +7,7 @@ import "../core"
 import sh "../shell"
 import s "../sound"
 import "../sound/output"
+import "../sound/vorbis"
 import sdl "vendor:sdl3"
 
 Audio :: struct {
@@ -17,13 +18,13 @@ Audio :: struct {
     names:[4096]string,
     count:int,
     track:s.Track,
-    tracks:[2][dynamic]byte,
+    tracks:[2]Sound_File,
     enabled,focused:bool,
 }
 
 stop_music :: proc(a:^Audio) {
     s.stop_track(&a.mixer,&a.track)
-    for &data in a.tracks { delete(data); data=nil }
+    for &file in a.tracks do close_sound(&file)
     a.track={}
 }
 
@@ -63,29 +64,51 @@ set_device :: proc(a:^Audio,device:bool) {
     if a.enabled do output.open(&a.device,a.mixer.rate)
 }
 
-sound_file :: proc(p:^Program,name:string)->[dynamic]byte {
-    if name=="" || name[0]=='*' do return nil
-    data,found,err:=read(p,name)
-    if found || err!=.None do return data
-    if !strings.has_suffix(name,".wav") {
-        path:=strings.concatenate({name,".wav"})
-        defer delete(path)
-        data,_,_=read(p,path)
+// An open sound file. The source reads from data.
+Sound_File :: struct { data:[dynamic]byte, source:s.Source }
+
+close_sound :: proc(f:^Sound_File) {
+    vorbis.close(&f.source)
+    delete(f.data)
+    f^={}
+}
+
+// S_CodecGetSound: the named file if its type is known and it is sound, else
+// the other types under the same name. A .wav goes before an .ogg.
+sound_file :: proc(p:^Program,name:string)->(Sound_File,bool) {
+    if name=="" || name[0]=='*' do return {},false
+    types:=[2]string{".wav",".ogg"}
+    base,tried:=name, -1
+    for ext,i in types {
+        if len(name)<len(ext) || !c.same(name[len(name)-len(ext):],ext) do continue
+        if f,ok:=open_sound(p,name,i==1); ok do return f,true
+        base,tried=name[:len(name)-len(ext)],i
     }
-    return data
+    for ext,i in types {
+        if i==tried do continue
+        path:=strings.concatenate({base,ext})
+        defer delete(path)
+        if f,ok:=open_sound(p,path,i==1); ok do return f,true
+    }
+    return {},false
+}
+
+open_sound :: proc(p:^Program,path:string,ogg:bool)->(f:Sound_File,ok:bool) {
+    f.data,_,_=read(p,path)
+    if ogg { f.source,ok=vorbis.open(f.data[:]) } else { f.source,ok=s.wav_source(f.data[:]) }
+    if !ok do close_sound(&f)
+    return
 }
 
 music :: proc(p:^Program,intro,loop:string) {
     a:=&p.audio
     stop_music(a)
     if intro=="" do return
-    src:[2]s.Source
     for name,i in ([2]string{intro,loop}) {
         if i==1 && (name=="" || name==intro) do break
-        a.tracks[i]=sound_file(p,name)
-        src[i],_=s.wav_source(a.tracks[i][:])
+        a.tracks[i],_=sound_file(p,name)
     }
-    s.start_track(&a.track,src[0],src[1])
+    s.start_track(&a.track,a.tracks[0].source,a.tracks[1].source)
 }
 
 register_sound :: proc(p:^Program,name:string)->i32 {
@@ -94,9 +117,12 @@ register_sound :: proc(p:^Program,name:string)->i32 {
         if a.names[i]==name do return i32(i)
     }
     if a.count+1>=len(a.effects) do return 0
-    data:=sound_file(p,name)
-    defer delete(data)
-    fx,ok:=s.load(data[:],a.mixer.rate)
+    file,found:=sound_file(p,name)
+    if !found do return 0
+    defer close_sound(&file)
+    fx:s.Effect
+    ok:bool
+    if file.source.read!=nil { fx,ok=s.decode_effect(&file.source,a.mixer.rate) } else { fx,ok=s.load(file.data[:],a.mixer.rate) }
     if !ok do return 0
     a.count+=1
     a.effects[a.count]=fx

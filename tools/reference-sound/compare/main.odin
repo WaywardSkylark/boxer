@@ -64,4 +64,14 @@ main :: proc() {
     for ch,i in m.channels do fmt.printf("slot\t%d\t%d %d\n",i,ch.entity,ch.allocated)
     s.listen(&m,0,origin,left)
     block(&m,200)
+    wide,ok:=s.resample({data[44:44+8192],44100,2,2},m.rate)
+    assert(ok)
+    defer s.release(&wide)
+    defer s.stop_all(&m)
+    s.start(&m,&wide,0,1,105*51,local=true)
+    s.add_loop(&m,5,&wide,{20,3,0},{})
+    s.listen(&m,0,origin,left)
+    m.master=0.05
+    block(&m,3000)
+    block(&m,3000)
 }

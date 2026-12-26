@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force -Path build | Out-Null
+    Copy-Item (Join-Path (odin root) 'vendor\stb\lib\stb_vorbis.lib') build
     if ($Action -eq 'build') {
         odin build src -o:speed -source-code-locations:filename -out:build/iodinquake3.exe -thread-count:2
         if ($LASTEXITCODE -ne 0) { throw 'Engine build failed' }
@@ -16,7 +17,7 @@ try {
             $packages = @(
                 'core','protocol','console','files','vm','net','server','render',
                 'render/md3','render/script','render/mapscene','world','client',
-                'sound','sound/output','video','bots','shell','shell/sdl','play'
+                'sound','sound/output','sound/vorbis','video','bots','shell','shell/sdl','play'
             )
             foreach ($package in $packages) {
                 $name = $package.Split('/')[-1]

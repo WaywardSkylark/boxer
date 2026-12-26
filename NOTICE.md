@@ -44,7 +44,8 @@ assets remain separate. The project licence covers the engine and tools.
   accompanies the bindings. The Windows package includes SDL3.dll. The client loads the system Vulkan loader at
   runtime through Odin's Vulkan bindings. The declarations are generated
   from Khronos Vulkan-Headers. No driver, SDK or loader ships here.
-- The optional Vorbis test compiles the public-domain stb_vorbis decoder
-  from the Odin distribution. The standard client does not link it.
+- Ogg Vorbis sound uses stb_vorbis by Sean Barrett and contributors, which
+  is in the public domain. The program contains the decoder from the
+  compiler distribution. No source or library file of it ships here.
 - The separate reference build and any tools installed to run comparisons
   retain their own notices. No reference executable is shipped here.

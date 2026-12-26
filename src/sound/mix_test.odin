@@ -134,3 +134,39 @@ listener_change :: proc(t:^testing.T) {
         testing.expect(t,count==2)
     }
 }
+
+@(test)
+stereo_effect :: proc(t:^testing.T) {
+    m:=new(Mixer)
+    defer free(m)
+    init(m)
+    m.master=1
+    defer stop_all(m)
+    // The same sound in one channel and in two, the right one twice as loud.
+    one,two:[3000]i16
+    both:[6000]i16
+    for i in 0..<3000 {
+        one[i]=i16(i%700*10)
+        two[i]=one[i]*2
+        both[2*i],both[2*i+1]=one[i],two[i]
+    }
+    left,right,wide:=Effect{one[:],1},Effect{two[:],1},Effect{both[:],2}
+    testing.expect_value(t,frames(&wide),3000)
+    render :: proc(m:^Mixer,fx:^Effect,scale:f32,out:[]Pair) {
+        ch:=Channel{effect=fx,gain={100,100},scale=scale}
+        for at:=0;at<len(out);at+=500 do paint_channel(&ch,out[at:at+500],at,255)
+    }
+    for scale in ([3]f32{1,1.25,2.5}) {
+        a,b,c:[1000]Pair
+        render(m,&left,scale,a[:])
+        render(m,&right,scale,b[:])
+        render(m,&wide,scale,c[:])
+        same:=true
+        for v,i in c do same&=v.x==a[i].x && v.y==b[i].y
+        testing.expectf(t,same,"scale %v",scale)
+    }
+    testing.expect(t,start(m,&wide,0,1,0,nil,true))
+    out:[4000]Frame
+    mix(m,0,out[:])
+    testing.expect(t,out[600].y>out[600].x && out[2999]!=(Frame{}) && out[3000]==(Frame{}))
+}

@@ -32,7 +32,7 @@ int main(void) {
     for(int i=0;i<sizeof data;i++) data[i]=(i*37+i/13)&255;
     dma.speed=22050; dma.channels=2; dma.samplebits=16;
     dma.buffer=(byte*)output; dma.fullsamples=32768;
-    s_testsound=s_show=&zero; s_soundStarted=1; s_numSfx=2;
+    s_testsound=s_show=&zero; s_soundStarted=1; s_numSfx=3;
     S_ChannelSetup();
     for(int i=0;i<2;i++){
         sfx_t *s=&s_knownSfx[i];
@@ -74,5 +74,13 @@ int main(void) {
         printf("slot\t%d\t%d %d\n",i,s_channels[i].entnum,s_channels[i].allocTime);
     S_Base_Respatialize(0,origin,axis,0);
     block(200);
+    sfx_t *wide=&s_knownSfx[2];
+    wide->soundLength=ResampleSfx(wide,2,44100,2,2048,data,0);
+    wide->soundChannels=2; wide->inMemory=1;
+    ms+=51;
+    S_Base_StartLocalSound(2,1);
+    S_Base_AddLoopingSound(5,(vec3_t){20,3,0},vec3_origin,2);
+    S_Base_Respatialize(0,origin,axis,0);
+    volume.value=0.05f; block(3000); block(3000);
     return 0;
 }

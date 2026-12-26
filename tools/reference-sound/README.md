@@ -27,18 +27,18 @@ the mixer. The mixer has no device dependency.
 
 The WAV reader checks the RIFF envelope, chunk bounds, PCM format, complete
 frames, channel count and rate. These checks intentionally reject malformed
-inputs the old reader could misinterpret. Effects are mono. Stream sources
-can also be stereo.
+inputs the old reader could misinterpret. Effects and streams can be mono or
+stereo. The comparison covers a stereo effect and a still loop at 44 kHz. In
+stereo the reference can start on the right channel, when it resamples from
+a rate which is not a multiple of the output rate and in Doppler loops. The
+port keeps the sides apart.
 
 ## Music and device output
 
 `sh tools/reference-sound/audio.sh` tests WAV streaming, SDL3 on its dummy
-driver and Vorbis decode and rewind on a short file of zero samples. It
-needs SDL3, ffmpeg, cc and ar. The optional src/sound/vorbis adapter uses
-Odin's own STB binding. The script builds its missing native archive locally
-and stages the binding under build/sound/stb. Use
-`-collection:stb=build/sound/stb` for this adapter after that step. The
-mixer and SDL output build without this collection.
+driver and Vorbis decode, rewind and damaged files on a short tone. It needs
+SDL3 and the decoder that `./build.sh` leaves in build. The mixer and SDL
+output build without it.
 
 Use wav_source or vorbis.open, then start_track. These sources borrow the
 compressed or PCM file bytes. Decoding and queueing are incremental. Keep

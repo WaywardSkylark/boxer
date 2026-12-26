@@ -31,6 +31,22 @@ start_track :: proc(t:^Track,intro:Source,loop:=Source{}) {
     t.playing=intro.rate>0
 }
 
+// Decode a whole stream for use as an effect. An effect of over six minutes
+// at 44 kHz is refused: a few damaged bytes can claim hours of sound.
+decode_effect :: proc(source:^Source,rate:int)->(Effect,bool) {
+    size:=source.width*source.channels
+    pcm:[dynamic]byte
+    defer delete(pcm)
+    block:[16384]i16
+    for {
+        n:=source.read(source.handle,(cast([^]byte)&block)[:size_of(block)/size*size])
+        if n<=0 do break
+        if len(pcm)+n*size>16<<20*size do return {},false
+        append(&pcm,..(cast([^]byte)&block)[:n*size])
+    }
+    return resample({pcm[:],source.rate,source.width,source.channels},rate)
+}
+
 stop_track :: proc(m:^Mixer,t:^Track) {
     t.playing=false
     m.streams[0].end=0
