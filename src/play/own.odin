@@ -18,6 +18,7 @@ import "../world"
 Local :: struct {
     menu,walking,missing_game,hidden:bool,
     session:own.Session,
+    machine:Machine_Sound,
     key:proc(^sh.Shell,int,bool),
 }
 
@@ -59,6 +60,9 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
+    range:=c.get(con,"cg_rideRange","6.5",c.ARCHIVE) or_return
+    c.check_range(con,range,2,15,false)
+    c.describe(range,"Metres from the camera to the machine you ride, in third person")
     own.gauge_settings(con) or_return
     // Before default.cfg and the saved profile, with command-line overrides
     // still to be reapplied. A saved zero must survive the next launch.
@@ -292,6 +296,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
     own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height),h) or_return
     present(p) or_return
+    ride_sound(p)
     pump(p)
     return .None
 }
@@ -325,4 +330,5 @@ end_own :: proc(p:^Program) {
     p.shell.module_key=p.own.key
     own.clear(&p.own.session)
     p.own.walking=false
+    p.own.machine={}
 }

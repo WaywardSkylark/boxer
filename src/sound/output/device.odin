@@ -34,6 +34,14 @@ lost :: proc(o:^Output,id:sdl.AudioDeviceID) {
     if o.stream!=nil && sdl.GetAudioStreamDevice(o.stream)==id do close(o)
 }
 
+// How many samples the next pump will mix.
+wanted :: proc(o:^Output,rate:int)->int {
+    if o.stream==nil do return 0
+    return max(ahead(o,rate)-int(max(sdl.GetAudioStreamQueued(o.stream),0))/size_of(s.Frame),0)
+}
+@(private="file")
+ahead :: proc(o:^Output,rate:int)->int { return clamp(rate/16,1,len(o.buffer)) }
+
 // cursor is the first sample not yet submitted. A dry queue preserves that
 // position and is primed again. Gameplay can explicitly advance it on a seek.
 pump :: proc(o:^Output,m:^s.Mixer,cursor:^int,audible:bool,track:^s.Track=nil)->bool {
@@ -48,7 +56,7 @@ pump :: proc(o:^Output,m:^s.Mixer,cursor:^int,audible:bool,track:^s.Track=nil)->
     bytes:=sdl.GetAudioStreamQueued(o.stream)
     if bytes<0 || sdl.GetAudioStreamDevice(o.stream)==0 { close(o); return false }
     if bytes==0 && o.started do o.underruns+=1
-    need:=clamp(m.rate/16,1,len(o.buffer))-int(bytes)/size_of(s.Frame)
+    need:=ahead(o,m.rate)-int(bytes)/size_of(s.Frame)
     if track!=nil && !s.refill(m,track,cursor^) do return false
     if need<=0 do return true
     buf:=o.buffer[:need]

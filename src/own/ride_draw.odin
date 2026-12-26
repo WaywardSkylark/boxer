@@ -15,7 +15,7 @@ riding :: proc(s:^Session)->bool { return s.space.things!=nil && s.space.things.
 // From behind and above, nearer when a wall is in the way, or from the rider's place.
 @(private)
 ride_eye :: proc(s:^Session,h:^sh.Shell,axis:[3]move.Vec)->move.Vec {
-    BACK,UP,HEAD :: 5.5*METRE,1.6*METRE,1.45*METRE
+    UP,HEAD :: 0.3*METRE,1.45*METRE
     r:=s.space.things.ride
     if !sh.enabled(h,"cg_thirdPerson") do return r.seat+{0,0,HEAD}
     alone:=s.space
@@ -23,7 +23,7 @@ ride_eye :: proc(s:^Session,h:^sh.Shell,axis:[3]move.Vec)->move.Vec {
     from:=s.player.pos // the machine is there, so no wall
     t:=trace(&alone,from,r.seat+{0,0,UP},{-5,-5,-5},{5,5,5})
     if t.solid do return from
-    b:=trace(&alone,t.end,t.end-axis[0]*BACK,{-5,-5,-5},{5,5,5})
+    b:=trace(&alone,t.end,t.end-axis[0]*(sh.value(h,"cg_rideRange")*METRE),{-5,-5,-5},{5,5,5})
     return b.solid ? t.end : b.end
 }
 
@@ -50,6 +50,12 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
     m:=o.ride
     for i in 0..<walker.BODIES {
         p:=between(m,i,o.left)
+        if part:=walker.Part((i-1)%len(walker.Part)); i>0 && part==.Lower {
+            // The rod that slides out of the upper leg.
+            above:=between(m,i-1,o.left).at
+            way:=above-p.at
+            box(r,crate,{(above+p.at)/2,p.turn},{half={0.025,0.025,f64(move.length(way)/2/METRE)}},false) or_return
+        }
         if i>0 { box(r,crate,p,m.design.parts[walker.Part((i-1)%len(walker.Part))],false) or_return; continue }
         box(r,crate,p,m.design.chassis[0],true) or_return
         if !inside do box(r,crate,p,m.design.chassis[1],true) or_return // the rider
