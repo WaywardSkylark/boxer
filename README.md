@@ -1,11 +1,13 @@
 # iOdinquake3
 
 iOdinquake3 is an engine for Quake III Arena, written in Odin with a
-Vulkan renderer. It follows ioquake3 and runs the original game files:
-single player, bots, network games and dedicated servers.
+Vulkan renderer. It follows ioquake3 and runs the original game files of
+Quake III Arena and Team Arena: single player, bots, network games and
+dedicated servers.
 
 **You need your own copy of Quake III Arena, updated to 1.32**
-(`pak0.pk3` to `pak8.pk3` in `baseq3`). No game data is included.
+(`pak0.pk3` to `pak8.pk3` in `baseq3`). Team Arena also needs its
+`missionpack` folder. No game data is included.
 
 ## Play
 
@@ -21,16 +23,19 @@ folder alone, unpack anywhere and start the program with
 
 You need a 64-bit x86 system and a graphics driver with Vulkan 1.2. Linux
 also needs glibc 2.34 or newer and SDL3 from your distribution (the package
-is usually called `sdl3`, `SDL3` or `libsdl3-0`). The Windows package
-includes SDL3. On Windows a console window stays open beside the game.
+is usually called `sdl3`, `SDL3` or `libsdl3-0`). Voice chat on Linux
+needs the Opus library too (`libopus.so.0`). The Windows package includes
+both. On Windows a console window stays open beside the game.
 
 For a controller, open the console with the `~` key and enter `padsetup`.
 
 ## Good to know
 
 - It joins protocol 68 and 71 servers and plays their demos.
-- Package downloads are off by default. See [playing online](docs/playing.md#package-downloads).
-- Some mods run, but only the original game is supported.
+- [Voice chat](docs/playing.md#voice-chat) works with ioquake3 players. By
+  default the microphone is open only while you hold your voice key.
+- [Package downloads](docs/playing.md#package-downloads) are off by default.
+- Some mods run, but only Quake III Arena and Team Arena are supported.
 
 The full list is in [what is supported and what is left out](docs/scope.md).
 
