@@ -222,7 +222,7 @@ window_events :: proc(p:^Program)->core.Kind {
     if rescan do scan_pads(p) or_return
     poll_pad(p)
     relative:=p.audio.focused && p.shell.catcher&1==0 && number(p,"in_nograb")==0
-    if local_game(p) do relative=relative && walking(p)
+    if local_game(p) do relative=own_mouse_mode(p) && relative
     if relative!=d.relative && sdl.SetWindowRelativeMouseMode(d.window,relative) do d.relative=relative
     return .None
 }

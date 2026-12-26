@@ -13,7 +13,7 @@ import sh "../shell"
 import "../sound"
 
 Local :: struct {
-    menu,walking,missing_game:bool,
+    menu,walking,missing_game,hidden:bool,
     session:own.Session,
     key:proc(^sh.Shell,int,bool),
     mouse:proc(^sh.Shell,i32,i32),
@@ -130,7 +130,8 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     defer {
         e:=&p.engine.errors
         if e.pending==.Drop {
-            msg:=fmt.tprintf("Cannot load %.28s. %.56s. Choose another map.",name,string(e.message[:e.length]))
+            c.say(&p.shell.console,"%s: %s\n",path,string(e.message[:e.length]))
+            msg:=fmt.tprintf("Cannot load %.28s: the map file is damaged. Choose another map.",name)
             e.length=copy(e.message[:],msg)
             e.message[e.length]=0
         }
@@ -188,10 +189,19 @@ own_pointer :: proc(p:^Program,ev:^sdl.Event) {
     own.pointer(s,(x-d.left)/d.scale,(y-d.top)/d.scale)
 }
 
-walking :: proc(p:^Program)->bool { return p.own.session.page==.Walk }
+own_mouse_mode :: proc(p:^Program)->bool {
+    s:=&p.own.session
+    hide:=p.audio.focused && s.cursor!=0 && s.pointing && p.shell.catcher&1==0
+    if hide!=p.own.hidden {
+        if hide { _=sdl.HideCursor() } else { _=sdl.ShowCursor() }
+        p.own.hidden=hide
+    }
+    return s.page==.Walk
+}
 
 end_own :: proc(p:^Program) {
     if !p.own.menu && !p.own.walking do return
+    if p.own.hidden { _=sdl.ShowCursor(); p.own.hidden=false }
     p.shell.module_key,p.shell.module_mouse=p.own.key,p.own.mouse
     own.clear(&p.own.session)
     p.own.walking=false
