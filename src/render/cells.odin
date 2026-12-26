@@ -10,6 +10,8 @@ import "../core"
 
 // Call on the rendering thread between frames. Mesh storage stays immutable
 // and caller-owned until ready or removal. Handles are local to this level.
+// Cells draw in the main world view only. Mirrors and portals omit them,
+// and projected dynamic lights currently affect only the base scene.
 Cell_Handle :: distinct u64
 Cell_Result :: enum { Ok, No_Room, Invalid }
 Cell_Part :: struct { first,count:u32, material:api.Handle }

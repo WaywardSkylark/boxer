@@ -148,3 +148,19 @@ inline_visibility :: proc(t:^testing.T) {
 	e.axis={{0,1,0},{-1,0,0},{0,0,1}}
 	testing.expect(t,!outside_model(&c,&e,b))
 }
+
+@(test)
+reverse_exit_plane :: proc(t:^testing.T) {
+	r:=api.Refdef{view_origin={-10,2,5},view_axis={{1,0,0},{0,1,0},{0,0,1}},fov_x=90,fov_y=75}
+	e:=api.Entity{kind=.Portal_Surface,axis=r.view_axis}
+	for mirror in ([2]bool{true,false}) {
+		if !mirror do e.old_origin={100,0,0}
+		f:=portal_view(&r,&e,{-1,0,0},0).camera
+		b:=portal_view(&r,&e,{-1,0,0},0,4,true).camera
+		testing.expect(t,f.mirror==mirror && b.mirror==mirror)
+		for i in 0..<4 {
+			testing.expect(t,b.transform[3,i]==f.transform[3,i])
+			testing.expect(t,b.transform[2,i]==f.transform[3,i]-f.transform[2,i])
+		}
+	}
+}
