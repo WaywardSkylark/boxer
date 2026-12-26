@@ -14,6 +14,8 @@ Incoming :: struct {
     count, moves: int,
     delta: bool,
     cmds: [32]p.Command,
+    spoken: bool,
+    voice: p.Voice,
 }
 
 @(private)
@@ -45,6 +47,15 @@ decode :: proc(s: ^Server,cl: ^Client,data: []byte,input: ^Incoming) -> bool {
             input.lines[input.count] = line
             input.count += 1
         }
+        op = read(&m,8)
+    }
+    // Voice in Speex comes from old clients and is skipped.
+    if op == 6 {
+        p.read_voice(&m,&input.voice,true)
+        op = read(&m,8)
+    }
+    if op == 7 {
+        input.spoken = p.read_voice(&m,&input.voice,true)
         op = read(&m,8)
     }
     if op == 2 || op == 3 {
@@ -83,6 +94,7 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
                                      c.integer(args[3]),sums[:len(args)-6],c.integer(args[len(args)-1]))
         if result == .Reject do return drop(s,cl,"Cannot validate pure client!")
         if result == .Accept do cl.pure = true
+    case "voip": voice_command(cl,args)
     case "download","stopdl","nextdl": return download_command(s,cl,args)
     case "donedl":
         if cl.state==.Primed { cl.download={}; return prime(s,cl) }
@@ -115,6 +127,7 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
         client_command(s,cl,line) or_return
         if cl.state == .Zombie do return .None
     }
+    if input.spoken do relay_voice(s,cl,&input.voice)
     if cl.download.pak!=nil do return .None
     if input.moves == 0 do return .None
     cl.delta = input.delta ? cl.message : -1

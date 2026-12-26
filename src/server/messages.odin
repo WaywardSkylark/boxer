@@ -78,6 +78,7 @@ snapshot :: proc(s: ^Server,cl: ^Client,m: ^p.Message,now,old: ^Snapshot) -> boo
         }
     }
     p.write_bits(m,1023,10)
+    write_voice(cl,m)
     return p.write_bits(m,8,8)
 }
 

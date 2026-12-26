@@ -18,6 +18,7 @@ Server_Settings :: struct {
 server_settings_init :: proc(s:^Shell) -> core.Kind {
     c.get(&s.console,"fs_game","",c.SYSTEMINFO|c.INIT) or_return
     c.get(&s.console,"sv_pure","1",c.SYSTEMINFO|c.LATCH) or_return
+    c.get(&s.console,"sv_voip","1",c.LATCH) or_return
     c.get(&s.console,"sv_serverid","0",c.SYSTEMINFO|c.ROM) or_return
     return .None
 }

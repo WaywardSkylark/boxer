@@ -25,6 +25,7 @@ Client :: struct {
     host:rawptr,
     send:Send,
     fs:^files.System,
+    voice:^Voice,
     peer:net.Address,
     info,reason:Line,
     channel:p.Channel,
@@ -62,10 +63,10 @@ begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:in
     saved,game:Line
     set(&game,gamename)
     set(&saved,info)
-    send,host,fs,address:=cl.send,cl.host,cl.fs,peer
+    send,host,fs,voice,address:=cl.send,cl.host,cl.fs,cl.voice,peer
     cancel_download(cl)
     mem.zero(cl,size_of(Client))
-    cl.send,cl.host,cl.fs=send,host,fs
+    cl.send,cl.host,cl.fs,cl.voice=send,host,fs,voice
     cl.protocol,cl.gamename,cl.legacy_protocol=protocol,game,legacy_protocol
     cl.state,cl.peer,cl.info,cl.nonce=.Challenging,address,saved,nonce
     cl.channel=p.Channel{client=true,legacy=protocol==68,qport=qport,outgoing=1,storage=cl.fragments[:]}
@@ -149,6 +150,7 @@ write_packet :: proc(cl:^Client,dup:=1,no_delta:=false)->bool {
         p.write_bits(&m,i32(i),32)
         p.write_string(&m,text(&cl.outgoing[i&63]))
     }
+    write_voice(cl,&m)
     seq:=int(cl.channel.outgoing)
     count:=min(32,cl.cmd_num-cl.sent[(seq-1-clamp(dup,0,5))&31])
     if count>0 {

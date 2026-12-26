@@ -232,6 +232,7 @@ parse :: proc(cl:^Client,seq:i32,data:[]byte)->bool {
         case 6: if !download_block(cl,&m) do return false
         case 7: if !snapshot(cl,&m) do return false
         case 8: return !m.failed
+        case 9,10: if !voice(cl,&m,op==10) do return false
         case: return false
         }
     }

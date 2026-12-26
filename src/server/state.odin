@@ -46,6 +46,7 @@ Client :: struct {
     reliable: [64]string,
     pending: [1024]bool,
     history: []Snapshot,
+    voice: Voice,
 }
 Level :: struct {
     id, feed, time, first_id, restart_at: i32,
@@ -177,6 +178,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_serverid","0",c.SYSTEMINFO|c.ROM},{"sv_pure","1",c.SYSTEMINFO|c.LATCH},
         {"sv_allowDownload","0",c.SERVERINFO},{"sv_dlURL","",c.SERVERINFO|c.ARCHIVE},
         {"sv_banFile","serverbans.dat",c.ARCHIVE|c.PROTECTED},
+        {"sv_voip","1",c.LATCH},{"sv_voipProtocol","opus",c.SYSTEMINFO|c.ROM},
         {"g_gametype","0",c.SERVERINFO|c.LATCH},{"sv_fps","20",0},{"sv_timeout","200",0},
         {"sv_zombietime","2",0},{"sv_reconnectlimit","3",0},{"sv_floodProtect","1",c.SERVERINFO},
         {"sv_minRate","0",c.ARCHIVE|c.SERVERINFO},{"sv_maxRate","0",c.ARCHIVE|c.SERVERINFO},
@@ -194,6 +196,7 @@ release_client :: proc(cl: ^Client) {
     for text in cl.reliable do delete(text)
     delete(cl.history)
     delete(cl.fragments)
+    delete(cl.voice.queue)
     cl^ = {}
 }
 

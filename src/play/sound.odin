@@ -20,6 +20,7 @@ Audio :: struct {
     track:s.Track,
     tracks:[2]Sound_File,
     enabled,focused:bool,
+    capture:output.Capture,
 }
 
 stop_music :: proc(a:^Audio) {
@@ -41,6 +42,7 @@ release_audio :: proc(a:^Audio) {
 
 close_audio :: proc(a:^Audio) {
     release_audio(a)
+    output.end_capture(&a.capture)
     output.close(&a.device)
     if a.enabled do sdl.QuitSubSystem(sdl.INIT_AUDIO)
     a.enabled=false
@@ -188,6 +190,7 @@ pump :: proc(p:^Program) {
     muted:=mute_audio(p,minimized)
     if muted!=(number(p,"s_muted")!=0) do c.set(&p.shell.console,"s_muted",muted ? "1" : "0",.Engine)
     output.pump(&a.device,&a.mixer,&a.cursor,!muted,&a.track)
+    if a.device.stream!=nil do sdl.SetAudioStreamGain(a.device.stream,voice_volume(p))
 }
 
 sound_command :: proc(con:^c.Console,args:[]string)->core.Kind {

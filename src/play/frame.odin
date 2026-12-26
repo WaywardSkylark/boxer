@@ -260,6 +260,7 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     s.realtime=i32(p.real)
     x.timeout=int(clamp(sh.value(s,"cl_timeout"),0,86400)*1000)
     if p.downloads.busy do download_progress(p) or_return
+    talk(p) or_return
     send_commands(p,ms) or_return
     if x.state<.Connected do cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))

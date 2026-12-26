@@ -97,6 +97,32 @@ shoulders cycle weapons. Back shows scores and Start toggles the menu.
 It adjusts default forward and side sensitivity for full stick travel,
 keeps custom values and saves the setup in your profile.
 
+## Voice chat
+
+Bind a key to talk, for example `bind v +voiprecord`, and hold it down. The
+microphone is open only while you hold the key, and nothing is recorded to
+disk, except that a demo you record has your voice in it. A meter at the
+top of the screen shows the level. It works with ioquake3 players on servers
+of both engines, and needs a `rate` of 25000 or more. The program loads the
+Opus library when it starts: `opus.dll` beside the program on Windows, the
+system's `libopus.so.0` on Linux. Without it the game says once that voice
+chat is off.
+
+| Setting | Meaning |
+| --- | --- |
+| `cl_voip` | 0 turns voice chat off, both ways |
+| `cl_voipSendTarget` | Who hears you: `all`, `none`, `attacker`, `crosshair`, `spatial` (everybody, from where you stand) or client numbers such as `0,3`. It starts as `spatial` for every server |
+| `cl_voipUseVAD` | 1 opens the microphone for as long as you play and sends when you speak. Off unless you set it |
+| `cl_voipVADThreshold` | How loud speech must be for that, 0.25 at first |
+| `cl_voipCaptureMult` | Makes your voice louder, 2 at first |
+| `cl_voipGainDuringCapture` | The volume of the game while you talk, 0.2 at first |
+| `cl_voipShowMeter` | 0 hides the meter |
+| `sv_voip` | On a server, 0 stops relaying voice from the next map on |
+
+`voip ignore 3` and `voip unignore 3` silence one player, `voip gain 3 0.5`
+sets how loud that player is, and `voip muteall` and `voip unmuteall` are for
+everybody. `status` on the server lists the numbers.
+
 ## Frame pacing
 
 A fresh profile defaults to `r_swapInterval 0` (vsync off). A saved value

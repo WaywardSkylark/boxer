@@ -69,13 +69,14 @@ next_id :: proc(s: ^Server) -> i32 {
 
 apply_settings :: proc(s: ^Server) -> core.Kind {
     con := &s.console
-    for name in ([]string{"sv_maxclients","sv_pure","g_gametype","bot_enable"}) {
+    for name in ([]string{"sv_maxclients","sv_pure","sv_voip","g_gametype","bot_enable"}) {
         v := c.find(con,name)
         if v==nil do continue
         _,err := c.get(con,name,v.initial,v.flags)
         if err != .None do return err
         v.modified = false
     }
+    c.set(con,"sv_voipProtocol",number(s,"sv_voip")!=0 ? "opus" : "",.Engine) or_return
     count := clamp(number(s,"sv_maxclients"),1,64)
     for &cl,i in s.clients {
         if cl.state >= .Connected do count = max(count,i+1)

@@ -67,10 +67,10 @@ Demo_Status :: enum { Invalid, Message, End, Truncated }
 
 play :: proc(cl:^Client) {
     if cl.recording!=nil do stop_recording(cl)
-    host,send,fs:=cl.host,cl.send,cl.fs
+    host,send,fs,voice:=cl.host,cl.send,cl.fs,cl.voice
     cancel_download(cl)
     mem.zero(cl,size_of(Client))
-    cl.host,cl.send,cl.fs=host,send,fs
+    cl.host,cl.send,cl.fs,cl.voice=host,send,fs,voice
     cl.playback=true
     cl.state=.Connected
 }
