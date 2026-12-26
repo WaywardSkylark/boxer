@@ -132,6 +132,9 @@ ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Ki
     case 4,6,7,8:
         name:=string_at(m,x) or_return
         v:=c.find(con,name)
+        // Start Server writes the dedicated selector even for a local
+        // skirmish. This process selects its operating mode at startup.
+        if op==6 && c.same(name,"dedicated") do return 0,.None
         // Stock Graphics maps negative modes to 3 and writes every field
         // on Accept. Its list ends in a null label (drawn blank). Keep that
         // index UI-only so a real selection of mode 3 still means 640x480.

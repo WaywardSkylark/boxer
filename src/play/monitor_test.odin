@@ -11,6 +11,8 @@ import ms "../render/mapscene"
 monitor_bars :: proc(t:^testing.T) {
     p:=new(Program)
     defer free(p)
+    c.init(&p.shell.console,&p.engine.errors)
+    defer c.destroy(&p.shell.console)
     d:=&p.shell.console.debug
     d.height,d.scale,d.shift=32,2,-1
     sample(&p.monitor,0)

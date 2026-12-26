@@ -24,12 +24,6 @@ client_commands :: proc(con:^c.Console)->core.Kind {
             return sv.admin(&p.server.console,args)
         })
     }
-    con.changed=proc(host:rawptr,v:^c.Var) {
-        p:=owner(host)
-        if p.server.game==nil || !server_setting(v.name) || v.flags&(c.ROM|c.SERVER_CREATED)!=0 do return
-        // Use console permissions, including the server's own latch rules.
-        c.set(&p.server.console,v.name,v.value,.Console)
-    }
     for name in ([]string{"net_restart","path","which","dir","touchFile","gfxinfo","minimize","screenshot","screenshotJPEG","clientinfo","configstrings","model","showip","fs_openedList","fs_referencedList","sayto"}) {
         c.register(con,name,client_command)
     }

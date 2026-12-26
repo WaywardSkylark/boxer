@@ -106,13 +106,12 @@ skirmish_settings :: proc(t:^testing.T) {
     local,server:=&p.shell.console,&p.server.console
     c.init(local,&p.engine.errors)
     defer c.destroy(local)
-    c.init(server,&p.local.errors)
+    c.init(server,&p.local.errors,local)
     defer c.destroy(server)
     c.get(local,"ui_singlePlayerActive","1",0)
     c.get(local,"ui_scoreTime","123",0)
-    testing.expect(t,sync_server(p)==.None)
     testing.expect(t,c.find(server,"ui_singlePlayerActive").integer==1)
-    testing.expect(t,c.find(server,"ui_scoreTime")==nil)
+    testing.expect(t,c.find(server,"ui_scoreTime")==c.find(local,"ui_scoreTime"))
     server.host=&p.server
     p.server.host,p.server.game=p,p
     for cmd in ([]string{"spwin","spLose","centerview","quit"}) {

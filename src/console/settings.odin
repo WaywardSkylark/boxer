@@ -31,36 +31,51 @@ Var :: struct {
 	handle, changes, integer: i32,
 	number, low, high: f32,
 	modified, latched, bounded, integral: bool,
+	host_only: bool,
 	next, prev, hash_next: ^Var,
 }
 
-Console :: struct {
+Variables :: struct {
 	debug: Debug,
-	errors: ^engine.Errors,
 	slots: [2048]^Var,
 	buckets: [256]^Var,
 	count: int,
 	first, cheats: ^Var,
 	modified: u32,
+}
+
+// A listen server shares cvar handles, latches and dirty flags with the
+// client. Command queues, callbacks and errors stay with each console.
+Console :: struct {
+	using variables: ^Variables,
+	borrowed, remote: bool,
+	errors: ^engine.Errors,
 	queue: [128*1024]byte,
 	used, wait: int,
 	host: rawptr,
-	changed: proc(host:rawptr,v:^Var),
 	read: proc(host: rawptr, name: string) -> (string, bool),
 	print: proc(host: rawptr, text: string),
 	forward: proc(host: rawptr, line: string, args: []string),
 	commands: [dynamic]Command,
 }
 
-init :: proc(c: ^Console, errors: ^engine.Errors) {
-	c.debug.player_clip=1
+init :: proc(c: ^Console, errors: ^engine.Errors, owner: ^Console = nil) {
+	if owner == nil {
+		c.variables = new(Variables)
+		c.debug.player_clip = 1
+	} else {
+		c.variables, c.borrowed = owner.variables, true
+	}
 	c.errors = errors
 	c.cheats, _ = get(c, "sv_cheats", "1", ROM|SYSTEMINFO)
 	for name in ([]string{"cmdlist","exec","execq","vstr","echo","wait","print","toggle","set","sets","setu","seta","reset","unset","cvarlist","cvar_modified","cvar_restart"}) do register(c,name,builtin)
 }
 
 destroy :: proc(c: ^Console) {
-	for c.first != nil do unset(c, c.first)
+	if c.variables != nil && !c.borrowed {
+		for c.first != nil do unset(c, c.first)
+		free(c.variables)
+	}
 	for cmd in c.commands do delete(cmd.name)
 	delete(c.commands)
 	c^ = {}
@@ -92,6 +107,7 @@ bucket :: proc(name:string) -> u8 {
 }
 
 find :: proc(c: ^Console, name: string) -> ^Var {
+	if c.variables == nil do return nil
 	for v := c.buckets[bucket(name)]; v != nil; v = v.hash_next {
 		if same(v.name, name) do return v
 	}
@@ -221,6 +237,7 @@ get :: proc(c: ^Console, name, value: string, bits: u32) -> (^Var, engine.Kind) 
 	if i == len(c.slots) do return nil, engine.raise_error(c.errors,.Fatal,"Too many cvars")
 	v := new(Var)
 	v.handle, v.flags = i32(i), bits
+	v.host_only = c.borrowed
 	v.name, v.initial = strings.clone(name), strings.clone(value)
 	assign(v,value)
 	c.slots[i] = v
@@ -231,7 +248,6 @@ get :: proc(c: ^Console, name, value: string, bits: u32) -> (^Var, engine.Kind) 
 	index:=bucket(name)
 	v.hash_next=c.buckets[index]
 	c.buckets[index]=v
-	if c.changed!=nil do c.changed(c.host,v)
 	c.modified |= bits
 	return v,.None
 }
@@ -266,7 +282,6 @@ change :: proc(c: ^Console, v: ^Var, value: string, force: bool, spelling := "")
 	}
 	assign(v,value)
 	clear_latch(v)
-	if c.changed!=nil do c.changed(c.host,v)
 }
 
 Source :: enum { Console, Engine, Restricted }

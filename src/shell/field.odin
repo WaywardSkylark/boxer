@@ -141,6 +141,7 @@ complete :: proc(con:^c.Console,f:^Field,autochat:bool) {
             }
         }
         for v:=con.first; v!=nil; v=v.next {
+            if con.remote && v.host_only do continue
             if len(v.name)>=len(prefix) && c.same(v.name[:len(prefix)],prefix) do append(&matches,v.name)
         }
     }

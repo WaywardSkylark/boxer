@@ -158,20 +158,20 @@ forward :: proc(host: rawptr,line: string,args: []string) {
 admin_names := [?]string{"status","kick","kickall","kickbots","kicknum","clientkick","dumpuser","serverinfo","systeminfo",
     "banaddr","exceptaddr","bandel","exceptdel","listbans","flushbans","rehashbans","banUser","banClient"}
 
-init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
+init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int,owner: ^c.Console=nil) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
     s.engine,s.fs = e,fs
     s.observer=&s.console
     s.started=time.tick_now()
     s.clients = make([]Client,capacity)
     con := &s.console
-    c.init(con,&e.errors)
+    c.init(con,&e.errors,owner)
     con.host,con.print,con.read,con.forward = s,output,read_script,forward
     for name in admin_names do c.register(con,name,admin)
     buf: [32]byte
     defaults := [?]struct{name,initial:string, bits:u32}{
         {"sv_maxclients",fmt.bprint(buf[:],capacity),c.SERVERINFO|c.LATCH},
-        {"sv_privateClients","0",c.SERVERINFO},{"sv_privatePassword","",0},
+        {"nextmap","",c.TEMP},{"sv_privateClients","0",c.SERVERINFO},{"sv_privatePassword","",0},
         {"sv_hostname","UnnamedPlayer",c.SERVERINFO},{"mapname","",c.SERVERINFO|c.ROM},
         {"com_protocol","71",c.INIT},{"com_legacyprotocol","68",c.INIT},
         {"protocol","71",c.SERVERINFO|c.ROM},{"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},
