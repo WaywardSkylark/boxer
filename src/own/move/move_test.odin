@@ -86,3 +86,32 @@ circle_and_strafe_jumps :: proc(t:^testing.T) {
             "%v ms, %d jumps, %.2f units/s, expected about %.0f",pattern,jumps,last,targets[i])
     }
 }
+
+// A raised attempt can scrape a nearly vertical side on the way down.
+// Keep the ordinary slide unless the higher landing can support the walk.
+@(test)
+step_beside_a_crate :: proc(t:^testing.T) {
+    for scrape in ([2]bool{true,false}) {
+        side:=scrape
+        f:=Frame{dt=0.016,top=32,space={data=&side,trace=proc(data:rawptr,a,b,lo,hi:Vec)->Hit {
+            if a.z==24 && b.x>1 {
+                return {fraction=1/b.x,end={1,0,24},normal={-1,0,0}}
+            }
+            if b.z<a.z && a.x>1 {
+                if (cast(^bool)data)^ do return {end=a,normal={-1,0,0.000094}}
+                return {fraction=0.5,end=(a+b)*0.5,normal={0,0,1}}
+            }
+            return floor(nil,a,b,lo,hi)
+        }}}
+        s:=State{pos={0,0,24},velocity={150,0,0}}
+        ordinary:=s
+        slide(&f,&ordinary,false)
+        step_slide(&f,&s,false)
+        if side {
+            testing.expect_value(t,s.pos,ordinary.pos)
+            testing.expect_value(t,s.velocity,ordinary.velocity)
+        } else {
+            testing.expect(t,s.pos.z==33 && s.pos.x>1)
+        }
+    }
+}

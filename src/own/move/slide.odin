@@ -81,9 +81,16 @@ step_slide :: proc(f:^Frame,s:^State,gravity:bool) {
     above:=sweep(f,start,start+rise)
     if above.solid do return
     rise.z=above.end.z-start.z
+    flat_pos,flat_velocity:=s.pos,s.velocity
     s.pos,s.velocity=above.end,v
     slide(f,s,gravity)
     down:=sweep(f,s.pos,s.pos-rise)
+    // Brushing a side on the way down cannot support a higher landing.
+    // Use the same walkable slope as ground() and keep the first slide.
+    if down.fraction<1 && down.end.z>start.z && down.normal.z<0.7 {
+        s.pos,s.velocity=flat_pos,flat_velocity
+        return
+    }
     if !down.solid do s.pos=down.end
     if down.fraction<1 do s.velocity=clip(s.velocity,down.normal)
 }

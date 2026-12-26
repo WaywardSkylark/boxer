@@ -403,4 +403,4 @@ same_bytes :: proc(t: ^testing.T) {
 	testing.expect_value(t, once(t, room = 700), first)       // memory changes nothing
 	testing.expect_value(t, first, SAME)
 }
-SAME :: u64(14377730744124789171)
+SAME :: u64(16952515436413666377)
