@@ -5,18 +5,18 @@ import "core:strconv"
 import "core:strings"
 import world "../../world"
 
-Instance :: struct {
+Inline_Instance :: struct {
 	first,last:int,
 	origin:Vec,
 	axes:[3]Vec,
 	bounds:world.Bounds,
 }
 
-rotate :: proc(m:^Instance,v:Vec) -> Vec {
+rotate :: proc(m:^Inline_Instance,v:Vec) -> Vec {
 	return m.axes[0]*v.x+m.axes[1]*v.y+m.axes[2]*v.z
 }
 
-instances :: proc(w:^world.World) -> (items:[dynamic]Instance) {
+instances :: proc(w:^world.World) -> (items:[dynamic]Inline_Instance) {
 	src:=w.entities
 	for token(&src).kind==.Open {
 		name,class,height:string
@@ -62,7 +62,7 @@ instances :: proc(w:^world.World) -> (items:[dynamic]Instance) {
 		}
 		a:=camera(View{pitch=angles.x,yaw=angles.y},1)
 		r:=camera(View{yaw=angles.z},1).forward
-		m:=Instance{origin=origin,axes={a.forward,-a.right*r.x+a.up*r.y,a.right*r.y+a.up*r.x}}
+		m:=Inline_Instance{origin=origin,axes={a.forward,-a.right*r.x+a.up*r.y,a.right*r.y+a.up*r.x}}
 		for i in 0..<8 {
 			corner:Vec
 			for &x,k in corner do x=model.bounds[(i>>uint(k))&1][k]

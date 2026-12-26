@@ -191,6 +191,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		// Software flare visibility reads depth-writing vertices on the CPU.
 		s.read_depth=g.flares || s.settings.tris || s.settings.normals
 		if !s.settings.no_world do draw_world(s,&c,marked)
+		if !sub && !s.settings.no_entities && len(s.copies.groups)>0 do collect_copies(g,&c)
 	}
 	if !s.settings.no_entities do for &e in g.entities {
 		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}

@@ -23,6 +23,7 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool }
 Scene :: struct {
+	copies:Copy_State,
 	owner:^Game,
 	reverse_depth:bool,
 	settings:Settings,
@@ -44,7 +45,7 @@ Scene :: struct {
 	w: ^world.World,
 	library:sh.Library,
 	fogs:[]Fog,
-	models:[dynamic]Instance,
+	models:[dynamic]Inline_Instance,
 	cloud:Group,
 	clouds:[dynamic]Vertex,
 	groups:[dynamic]Group,
@@ -79,6 +80,7 @@ Scene :: struct {
 }
 
 destroy :: proc(s: ^Scene) {
+	free_copies(&s.copies)
 	sh.destroy(&s.library)
 	delete(s.clouds)
 	delete(s.sky_materials)
@@ -210,7 +212,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	}
 	g := new(Grid)
 	defer free(g)
-	owners:=make([]^Instance,len(w.surfaces))
+	owners:=make([]^Inline_Instance,len(w.surfaces))
 	defer delete(owners)
 	for &m in s.models {
 		for j in m.first..<m.last do owners[j]=&m

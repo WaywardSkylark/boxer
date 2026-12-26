@@ -21,6 +21,7 @@ Span :: struct {
 clear_scene :: proc(data:rawptr) -> engine.Kind {
 	g:=game(data)
 	clear(&g.entities);clear(&g.polys);clear(&g.verts);clear(&g.lights)
+	g.scene.copies.places=nil;g.scene.copies.groups=nil
 	return .None
 }
 
@@ -29,6 +30,7 @@ begin_frame :: proc(g:^Game,time_ms:i32) {
 	g.view_number=0
 	s:=&g.scene
 	clear(&s.spans);clear(&s.output);clear(&s.indices);clear(&s.batches)
+	clear(&s.copies.poses);clear(&s.copies.draws)
 	s.light_left=LIGHT_VERTICES
 	g.frame_time=f32(time_ms)*0.001
 	s.time=g.frame_time

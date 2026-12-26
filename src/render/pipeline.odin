@@ -118,9 +118,16 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	if l.scene==nil {return graphics(r,vert,frag,{},&r.target.pipeline)}
 	if l.format!=r.target.format do free_pipelines(r)
 	l.format=r.target.format
+	instance_shader:vk.ShaderModule
+	defer if instance_shader!=0 do vk.DestroyShaderModule(r.device,instance_shader,nil)
 	for i in len(l.pipelines)..<len(l.scene.modes) {
 		p:vk.Pipeline
-		graphics(r,vert,frag,l.scene.modes[i],&p) or_return
+		vs_module:=vert
+		if l.scene.modes[i].state&ms.INSTANCED!=0 {
+			if instance_shader==0 do instance_shader=shader(r,#load("shaders/copies.vert.spv")) or_return
+			vs_module=instance_shader
+		}
+		graphics(r,vs_module,frag,l.scene.modes[i],&p) or_return
 		append(&l.pipelines,p)
 	}
 	return .None
@@ -160,17 +167,28 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		srcColorBlendFactor = .SRC_ALPHA, dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA,
 		srcAlphaBlendFactor = .ONE, dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA}
 	blend := vk.PipelineColorBlendStateCreateInfo{sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = &attachment}
-	binding := vk.VertexInputBindingDescription{stride = 24, inputRate = .VERTEX}
-	attrs := [3]vk.VertexInputAttributeDescription{
-		{0, 0, .R32G32B32_SFLOAT, 0}, {1, 0, .R32G32_SFLOAT, 12},
-		{2, 0, .R8G8B8A8_UNORM, 20},
+	bindings:=[2]vk.VertexInputBindingDescription{
+		{stride=size_of(ms.Draw_Vertex),inputRate=.VERTEX},
+		{binding=1,stride=size_of(ms.Pose),inputRate=.INSTANCE},
+	}
+	attrs := [11]vk.VertexInputAttributeDescription{
+		0 = {0, 0, .R32G32B32_SFLOAT, 0}, 1 = {1, 0, .R32G32_SFLOAT, 12},
+		2 = {2, 0, .R8G8B8A8_UNORM, 20},
 	}
 	if post {
 		depth.depthTestEnable,depth.depthWriteEnable=false,false
 		attachment.blendEnable=false
 	} else if r.level.scene != nil {
-		vertex.vertexBindingDescriptionCount, vertex.pVertexBindingDescriptions = 1, &binding
+		vertex.vertexBindingDescriptionCount, vertex.pVertexBindingDescriptions = 1, &bindings[0]
 		vertex.vertexAttributeDescriptionCount, vertex.pVertexAttributeDescriptions = 3, &attrs[0]
+		if m.state&ms.INSTANCED!=0 {
+			#assert(size_of(ms.Copy_Vertex)==40 && size_of(ms.Pose)==84)
+			bindings[0].stride=size_of(ms.Copy_Vertex)
+			attrs[3]={3,0,.R32G32B32A32_SFLOAT,24}
+			for i in 0..<7 do attrs[4+i]={u32(4+i),1,.R32G32B32_SFLOAT,u32(i*12)}
+			vertex.vertexBindingDescriptionCount=len(bindings)
+			vertex.vertexAttributeDescriptionCount=len(attrs)
+		}
 		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : (r.level.scene.reverse_depth ? .GREATER_OR_EQUAL : .LESS_OR_EQUAL)
 		depth.depthWriteEnable = m.state&sh.DEPTH_WRITE!=0
 		depth.depthTestEnable = m.state&sh.DEPTH_OFF==0

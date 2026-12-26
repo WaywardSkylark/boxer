@@ -12,6 +12,8 @@ import engine "../core"
 
 Map_State :: struct {
 	cells:Cell_Store,
+	model_vertices,model_indices:Buffer,
+	poses:[FRAME_COUNT]Buffer,
 	scene: ^ms.Scene,
 	loading:bool,
 	camera: ms.Camera,
@@ -29,6 +31,9 @@ Map_State :: struct {
 
 free_map :: proc(r: ^Renderer) {
 	free_cells(r)
+	free_buffer(r.device,&r.level.model_vertices)
+	free_buffer(r.device,&r.level.model_indices)
+	for &b in r.level.poses do free_buffer(r.device,&b)
 	free_buffer(r.device,&r.level.packed)
 	free_buffer(r.device,&r.level.fixed)
 	for &b in r.level.vertices do free_buffer(r.device,&b)
@@ -71,6 +76,11 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		indices:=ms.pack_indices(level)
 		defer delete(indices)
 		if len(indices)>0 do upload_vertices(r,&l.packed,mem.slice_to_bytes(indices),true) or_return
+	}
+	if len(level.copies.vertices)>0 {
+		upload_vertices(r,&l.model_vertices,mem.slice_to_bytes(level.copies.vertices[:])) or_return
+		upload_vertices(r,&l.model_indices,mem.slice_to_bytes(level.copies.indices[:]),true) or_return
+		for &b in l.poses do mapped_buffer(r,&b,ms.MAX_COPIES*size_of(ms.Pose),{.VERTEX_BUFFER}) or_return
 	}
 	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
@@ -168,6 +178,12 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		ms.overflow(s)
 		return
 	}
+	if len(s.copies.poses)>0 {
+		buf:=&l.poses[r.next]
+		data:=mem.slice_to_bytes(s.copies.poses[:])
+		if len(data)>int(buf.mapped_size) {ms.overflow(s);return}
+		copy((cast([^]byte)buf.mapped)[:len(data)],data)
+	}
 	offset:vk.DeviceSize
 	bound:vk.Buffer
 	index_buffer:=b.handle
@@ -198,8 +214,9 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 					vk.CmdClearAttachments(cmd,1,&color,1,&area)
 				}
 			}
-			if view.world_view && len(l.cells.slots)>0 {
+			if view.world_view && (len(l.cells.slots)>0 || len(s.copies.draws)>0) {
 				draw_cells(r,cmd,camera)
+				if len(s.copies.draws)>0 do draw_models(r,cmd,camera,span-1)
 				bound=0
 				last= -1
 				index_buffer=0
@@ -293,4 +310,32 @@ show_images :: proc(r:^Renderer,g:^ms.Game)->engine.Kind {
 		if len(s.batches)>start do s.batches[start].picture=i
 	}
 	return .None
+}
+
+// Draw each material once for all visible instances of a detail level.
+draw_models :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera,span:int) {
+	l:=&r.level
+	buffers:=[2]vk.Buffer{l.model_vertices.handle,l.poses[r.next].handle}
+	offsets:[2]vk.DeviceSize
+	vk.CmdBindVertexBuffers(cmd,0,2,&buffers[0],&offsets[0])
+	vk.CmdBindIndexBuffer(cmd,l.model_indices.handle,0,.UINT32)
+	vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&c.transform)
+	last,image:= -1,-1
+	for draw in l.scene.copies.draws {
+		if draw.span!=span {continue}
+		part:=draw.part
+		if part.mode!=last {
+			last=part.mode
+			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[last])
+			options:=l.scene.modes[last].state>>28
+			vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
+		}
+		id:=l.white
+		if part.picture>=0 do id=l.pictures[part.picture]
+		if id!=image {
+			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
+			image=id
+		}
+		vk.CmdDrawIndexed(cmd,part.count,draw.count,part.first,0,draw.first)
+	}
 }
