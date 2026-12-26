@@ -11,7 +11,7 @@ sh tools/own/smoke.sh
 sh tools/own/smoke.sh "$INSTALL"
 ```
 
-The first smoke run uses an empty directory, a broken BSP and a synthetic
+The first smoke run uses an empty directory, a broken BSP, maps over each limit and a synthetic
 collision course. The optional install root has base/boxer-base.pk3 and
 base/boxer-testmaps.pk3. The second run also checks each separately and
 then both together. It drives the real input callbacks and renderer calls,
