@@ -51,6 +51,8 @@ Gait :: struct {
 	heading: [2]f64,           // where the chassis should look
 	turning: f64,              // and how fast that turns left, radians a second, after `gaining`
 	started: bool,
+	grip_time: f64,           // how long to trust the last loaded contact, seconds
+	braking: bool,             // released at speed on a straight course
 }
 
 // What the control did in the last step, for looking at it.
@@ -102,11 +104,44 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
+	// At 2 m/s the ordinary 0.5 m/s² takes four metres before the last step.
+	// Only brake harder straight ahead, with enough grip under the stance foot.
+	// Ease back as the steps shorten so a long braking stride cannot tip us
+	// while the other foot is coming to rest.
+	straight := g.speed.y == 0 && abs(g.turning) < 0.1
+	fast := g.speed.x >= 1.5
+	g.grip_time = max(0, g.grip_time - dt)
+	if (g.braking || fast) && straight && holds(m, w, g.stance, metre) do g.grip_time = 0.55 // one stride
+	if want != 0 || wish.look.x != 0 || g.grip_time == 0 || g.speed.x <= 0.25 {
+		g.braking = false
+	} else if fast && straight {
+		g.braking = true
+	}
 	for &v, i in g.speed {
 		most := (d.gait.braking if v * (want[i] - v) < 0 else d.gait.gaining) * dt
+		if i == 0 && g.braking {
+			most = math.lerp(d.gait.braking, 1.25, clamp((v - 0.25) / 0.5, 0, 1)) * dt
+		}
 		v += clamp(want[i] - v, -most, most)
 	}
 	return walk(m, w, d, &f, g.speed == 0 && g.turning == 0, dt, metre)
+}
+
+// Count only a force the ground has actually supplied. A lightly grazing
+// toe or contact between two machine parts says nothing about the surface.
+// Ask for shear of 0.75 times the load. Gravel holds about 0.67, wet
+// earth 0.47. Neither reliably holds a braking step at 1.25 m/s².
+@(private = "file")
+holds :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> bool {
+	foot, _ := physics.find(w, body_number(m, leg, .Foot))
+	contacts: [16]physics.Pressing
+	n := physics.pressing(w, foot, contacts[:])
+	for p in contacts[:min(n, len(contacts))] {
+		if p.push < 300 * metre || linalg.length(p.rub) < 0.75 * p.push do continue
+		id, _ := physics.number_of(w, p.other)
+		if id < m.first || id >= m.first + BODIES do return true
+	}
+	return false
 }
 
 // From standing into the first step, on this foot.
