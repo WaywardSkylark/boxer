@@ -174,7 +174,9 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
     password := value(s,"rconPassword")
     r := net.parse_query(&s.limits,&s.scratch,from,s.now,data,password)
     if r.kind == .Invalid do return .None
-    if number(s,"g_gametype")==2 && (r.kind == .Status || r.kind == .Info || r.kind == .Challenge) do return .None
+    if r.kind == .Status || r.kind == .Info || r.kind == .Challenge {
+        if number(s,"g_gametype")==2 || number(s,"ui_singlePlayerActive")!=0 do return .None
+    }
     out: [p.MAX_MESSAGE]byte
     game := value(s,"com_gamename")
     #partial switch r.kind {
