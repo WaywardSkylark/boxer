@@ -23,7 +23,12 @@ Gait_Def :: struct {
 	lifts:          f64,       // how much of the rest it uses for each metre the leg is too short
 	sway:           f64,       // metres a second from side to side at the end of a step, in place
 	slim:           f64,       // the part of it that is gone at full speed: a wide step twists the chassis
-	braking:        f64,       // the same towards 0
+	braking:        f64,       // ordinary deceleration towards zero, m/s²
+	firm_braking:   f64,       // on straight release, m/s². Zero disables it.
+	brake_from:     f64,       // minimum speed at release, m/s
+	brake_ease:     f64,       // start reducing the extra braking here, m/s
+	brake_end:      f64,       // back to ordinary braking here, m/s
+	brake_grip:     f64,       // shear / normal load demonstrated on the ground
 	lift:           f64,       // how high a foot goes over the ground
 	rod:            f64,       // how far the rods should be out while walking in place
 	strides:        f64,       // and how much further at full speed: a long step loses more height
@@ -109,10 +114,12 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	// Ease back as the steps shorten so a long braking stride cannot tip us
 	// while the other foot is coming to rest.
 	straight := g.speed.y == 0 && abs(g.turning) < 0.1
-	fast := g.speed.x >= 1.5
+	fast := d.gait.firm_braking > d.gait.braking && g.speed.x >= d.gait.brake_from
 	g.grip_time = max(0, g.grip_time - dt)
-	if (g.braking || fast) && straight && holds(m, w, g.stance, metre) do g.grip_time = 0.55 // one stride
-	if want != 0 || wish.look.x != 0 || g.grip_time == 0 || g.speed.x <= 0.25 {
+	if (g.braking || fast) && straight && holds(m, w, g.stance, metre, d.gait.brake_grip) {
+		g.grip_time = 0.55 // one stride
+	}
+	if want != 0 || wish.look.x != 0 || g.grip_time == 0 || g.speed.x <= d.gait.brake_end {
 		g.braking = false
 	} else if fast && straight {
 		g.braking = true
@@ -120,7 +127,8 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	for &v, i in g.speed {
 		most := (d.gait.braking if v * (want[i] - v) < 0 else d.gait.gaining) * dt
 		if i == 0 && g.braking {
-			most = math.lerp(d.gait.braking, 1.25, clamp((v - 0.25) / 0.5, 0, 1)) * dt
+			part := (v - d.gait.brake_end) / max(d.gait.brake_ease - d.gait.brake_end, 0.001)
+			most = math.lerp(d.gait.braking, d.gait.firm_braking, clamp(part, 0, 1)) * dt
 		}
 		v += clamp(want[i] - v, -most, most)
 	}
@@ -129,15 +137,13 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 
 // Count only a force the ground has actually supplied. A lightly grazing
 // toe or contact between two machine parts says nothing about the surface.
-// Ask for shear of 0.75 times the load. Gravel holds about 0.67, wet
-// earth 0.47. Neither reliably holds a braking step at 1.25 m/s².
 @(private = "file")
-holds :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> bool {
+holds :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32, grip: f64) -> bool {
 	foot, _ := physics.find(w, body_number(m, leg, .Foot))
 	contacts: [16]physics.Pressing
 	n := physics.pressing(w, foot, contacts[:])
 	for p in contacts[:min(n, len(contacts))] {
-		if p.push < 300 * metre || linalg.length(p.rub) < 0.75 * p.push do continue
+		if p.push < 300 * metre || linalg.length(p.rub) < f32(grip) * p.push do continue
 		id, _ := physics.number_of(w, p.other)
 		if id < m.first || id >= m.first + BODIES do return true
 	}
