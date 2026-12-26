@@ -46,16 +46,28 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 	t := &r.target
 	final := r.window != nil ? vk.ImageLayout.PRESENT_SRC_KHR : vk.ImageLayout.TRANSFER_SRC_OPTIMAL
 	if t.gamma.pass!=0 do final=.SHADER_READ_ONLY_OPTIMAL
-	desc := [2]vk.AttachmentDescription{
+	desc := [3]vk.AttachmentDescription{
 		{format = t.format, samples = {._1}, loadOp = .CLEAR, storeOp = .STORE,
 		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = final},
 		{format = r.depth_format, samples = {._1}, loadOp = .CLEAR, storeOp = .DONT_CARE,
 		 stencilLoadOp = .CLEAR, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = .DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
+		{},
 	}
 	color := vk.AttachmentReference{0, .COLOR_ATTACHMENT_OPTIMAL}
 	depth := vk.AttachmentReference{1, .DEPTH_STENCIL_ATTACHMENT_OPTIMAL}
 	sub := vk.SubpassDescription{pipelineBindPoint = .GRAPHICS, colorAttachmentCount = 1,
 		pColorAttachments = &color, pDepthStencilAttachment = &depth}
+	resolve:=vk.AttachmentReference{2,.COLOR_ATTACHMENT_OPTIMAL}
+	count:=u32(2)
+	if t.samples!={._1} {
+		desc[2]=desc[0]
+		desc[2].loadOp=.DONT_CARE
+		desc[0].finalLayout=.COLOR_ATTACHMENT_OPTIMAL
+		desc[0].storeOp=.DONT_CARE
+		desc[0].samples,desc[1].samples=t.samples,t.samples
+		sub.pResolveAttachments=&resolve
+		count=3
+	}
 	stages := vk.PipelineStageFlags{.COLOR_ATTACHMENT_OUTPUT, .EARLY_FRAGMENT_TESTS, .LATE_FRAGMENT_TESTS}
 	deps := [2]vk.SubpassDependency{
 		{srcSubpass = vk.SUBPASS_EXTERNAL, dstSubpass = 0, srcStageMask = stages, dstStageMask = stages,
@@ -68,7 +80,7 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 		deps[1].dstStageMask={.FRAGMENT_SHADER}
 		deps[1].dstAccessMask={.SHADER_READ}
 	}
-	info := vk.RenderPassCreateInfo{sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 2, pAttachments = &desc[0],
+	info := vk.RenderPassCreateInfo{sType = .RENDER_PASS_CREATE_INFO, attachmentCount = count, pAttachments = &desc[0],
 		subpassCount = 1, pSubpasses = &sub, dependencyCount = r.window == nil || t.gamma.pass!=0 ? 2 : 1, pDependencies = &deps[0]}
 	return check(r, vk.CreateRenderPass(r.device, &info, nil, &t.pass), "CreateRenderPass")
 }
@@ -140,6 +152,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 	raster := vk.PipelineRasterizationStateCreateInfo{sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
 		polygonMode = .FILL, lineWidth = 1}
 	multisample := vk.PipelineMultisampleStateCreateInfo{sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = {._1}}
+	if !post do multisample.rasterizationSamples=r.target.samples
 	depth := vk.PipelineDepthStencilStateCreateInfo{sType = .PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
 		depthTestEnable = true, depthWriteEnable = true, depthCompareOp = .LESS}
 	attachment := vk.PipelineColorBlendAttachmentState{colorWriteMask = {.R,.G,.B,.A}, blendEnable = true,

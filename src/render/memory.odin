@@ -50,9 +50,9 @@ view :: proc(r: ^Renderer, image: ^Image, format: vk.Format, aspect: vk.ImageAsp
 }
 
 make_image :: proc(r: ^Renderer, arena: ^Arena, image: ^Image, size: vk.Extent2D, format: vk.Format,
-                   usage: vk.ImageUsageFlags, aspect: vk.ImageAspectFlags, levels: u32 = 1) -> engine.Kind {
+                   usage: vk.ImageUsageFlags, aspect: vk.ImageAspectFlags, levels: u32 = 1, samples:=vk.SampleCountFlags{._1}) -> engine.Kind {
 	info := vk.ImageCreateInfo{sType = .IMAGE_CREATE_INFO, imageType = .D2, format = format,
-		extent = {size.width, size.height, 1}, mipLevels = levels, arrayLayers = 1, samples = {._1},
+		extent = {size.width, size.height, 1}, mipLevels = levels, arrayLayers = 1, samples = samples,
 		tiling = .OPTIMAL, usage = usage, sharingMode = .EXCLUSIVE, initialLayout = .UNDEFINED}
 	check(r, vk.CreateImage(r.device, &info, nil, &image.handle), "CreateImage") or_return
 	bind(r, arena, image.handle) or_return

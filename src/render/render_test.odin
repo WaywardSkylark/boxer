@@ -304,3 +304,12 @@ texture_intensity :: proc(t:^testing.T) {
 	intensify(data[:],1.5)
 	testing.expect(t,data==[8]byte{0,90,255,49,6,190,192,128})
 }
+
+@(test)
+multisample_selection :: proc(t:^testing.T) {
+	mask:=vk.SampleCountFlags{._1,._4,._8}
+	testing.expect(t,sample_count(0,mask)=={._1})
+	testing.expect(t,sample_count(2,mask)=={._1})
+	testing.expect(t,sample_count(3,mask)=={._4})
+	testing.expect(t,sample_count(64,mask)=={._8})
+}

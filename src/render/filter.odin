@@ -6,7 +6,7 @@ import vk "vendor:vulkan"
 import engine "../core"
 
 Filter :: enum { Linear_Nearest, Linear_Linear, Nearest_Nearest, Nearest_Linear, Linear, Nearest }
-Texture_Settings :: struct { intensity:f32, picmip:int, filter:Filter, anisotropy:f32, weighted_mips:bool }
+Texture_Settings :: struct { samples:int, intensity:f32, picmip:int, filter:Filter, anisotropy:f32, weighted_mips:bool }
 
 filter_mode :: proc(name:string)->Filter {
 	if strings.equal_fold(name,"GL_LINEAR_MIPMAP_LINEAR") do return .Linear_Linear

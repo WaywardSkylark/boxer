@@ -8,14 +8,29 @@ import engine "../core"
 // Presentation may outlive the frame fence. The semaphore belongs to the
 // acquired image and cannot be signaled again until that image is returned.
 Attachment :: struct {
-	color, depth, intermediate: Image,
+	color, depth, intermediate, multisample: Image,
 	final:vk.Framebuffer,
 	source:vk.DescriptorSet,
 	framebuffer: vk.Framebuffer,
 	finished: vk.Semaphore,
 }
 
+// Round a request up to a power of two, then fall back to the highest
+// supported count at or below it. Some devices skip sample counts.
+sample_count :: proc(request:int,available:vk.SampleCountFlags) -> vk.SampleCountFlags {
+	if request<=0 do return {._1}
+	n:=2
+	for n<request && n<64 do n*=2
+	for n>1 {
+		bits:=transmute(vk.SampleCountFlags)u32(n)
+		if bits<=available do return bits
+		n/=2
+	}
+	return {._1}
+}
+
 Target :: struct {
+	samples:vk.SampleCountFlags,
 	swapchain: vk.SwapchainKHR,
 	size: vk.Extent2D,
 	format: vk.Format,
@@ -39,6 +54,7 @@ destroy_target :: proc(r: ^Renderer) {
 		vk.DestroyFramebuffer(d, a.framebuffer, nil)
 		vk.DestroySemaphore(d, a.finished, nil)
 		destroy_image(d, a.depth)
+		destroy_image(d,a.multisample)
 		vk.DestroyFramebuffer(d,a.final,nil)
 		destroy_image(d,a.intermediate)
 		vk.DestroyImageView(d, a.color.view, nil)
@@ -194,16 +210,26 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
 	}
 	if needs_gamma(r) do gamma_setup(r) or_return
+	limits:=&r.properties.limits
+	mask:=limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts
+	if has_stencil(r) do mask&=limits.framebufferStencilSampleCounts
+	t.samples=sample_count(r.textures.samples,mask)
 	create_pass(r) or_return
 	create_pipeline(r) or_return
 	for &a in t.attachments {
 		aspects:vk.ImageAspectFlags={.DEPTH}
 		if has_stencil(r) do aspects+={.STENCIL}
-		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, aspects) or_return
-		views := [2]vk.ImageView{a.color.view, a.depth.view}
+		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, aspects,1,t.samples) or_return
+		views := [3]vk.ImageView{a.color.view, a.depth.view,0}
 		if t.gamma.pass!=0 do views[0]=a.intermediate.view
+		count:=u32(2)
+		if t.samples!={._1} {
+			make_image(r,&t.arena,&a.multisample,t.size,t.format,{.COLOR_ATTACHMENT},{.COLOR},1,t.samples) or_return
+			views[2],views[0]=views[0],a.multisample.view
+			count=3
+		}
 		info := vk.FramebufferCreateInfo{sType = .FRAMEBUFFER_CREATE_INFO, renderPass = t.pass,
-			attachmentCount = 2, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
+			attachmentCount = count, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
 		check(r, vk.CreateFramebuffer(r.device, &info, nil, &a.framebuffer), "CreateFramebuffer") or_return
 	}
 	r.next = 0

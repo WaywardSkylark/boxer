@@ -14,6 +14,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         {"r_fullbright","0",c.LATCH},{"r_lightmap","0",0},
         {"r_mapOverBrightBits","2",c.LATCH},{"r_intensity","1",c.LATCH},
         {"r_mapGreyScale","0",c.ARCHIVE|c.LATCH},{"r_greyscale","0",c.ARCHIVE|c.LATCH},
+        {"r_ext_multisample","0",c.ARCHIVE|c.LATCH},
         {"r_detailTextures","1",c.ARCHIVE|c.LATCH},
         {"r_simpleMipMaps","1",c.ARCHIVE|c.LATCH},
         {"r_picmip","1",c.ARCHIVE|c.LATCH},{"r_subdivisions","4",c.ARCHIVE|c.LATCH},
@@ -28,6 +29,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         {"r_lodscale","5",c.CHEAT},{"r_drawworld","1",c.CHEAT},
     }) {
         setting:=c.get(con,v.name,v.val,v.bits) or_return
+        if v.name=="r_ext_multisample" do c.check_range(con,setting,0,64,true)
         if v.name=="r_picmip" do c.check_range(con,setting,0,16,true)
         if v.name=="r_intensity" do c.check_range(con,setting,1,255,false)
         if v.name=="r_mapOverBrightBits" do c.check_range(con,setting,0,8,true)
@@ -54,7 +56,7 @@ level_settings :: proc(p:^Program) {
     o.subdivisions=sh.value(s,"r_subdivisions")
     o.no_detail=!sh.enabled(s,"r_detailTextures")
     o.vertex_light=sh.enabled(s,"r_vertexLight")
-    d.textures={intensity=sh.value(s,"r_intensity"),weighted_mips=number(p,"r_simpleMipMaps")==0,
+    d.textures={samples=number(p,"r_ext_multisample"),intensity=sh.value(s,"r_intensity"),weighted_mips=number(p,"r_simpleMipMaps")==0,
                 picmip=number(p,"r_picmip"),filter=render.filter_mode(get(p,"r_textureMode"))}
     if sh.enabled(s,"r_ext_texture_filter_anisotropic") {
         d.textures.anisotropy=sh.value(s,"r_ext_max_anisotropy")
