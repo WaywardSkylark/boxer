@@ -200,7 +200,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     actual.host,actual.cinematic=p,movie_call
     sh.attach(h,s,&p.engine,&p.fs,actual)
-    p.own.key,p.own.mouse=s.module_key,s.module_mouse
+    p.own.key=s.module_key
     h.product_key,h.save_product_key,h.check_product_key=product_key,save_product_key,check_product_key
     h.game_command=game_command
     h.browser=sh.Browser{host=p,update=update_pings,status=status,cache=cache}

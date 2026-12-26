@@ -11,11 +11,13 @@ Without a UI module, select **Maps** and choose a preview. Use the
 mouse, arrow keys or a controller D-pad. Enter or A selects a row.
 Escape or B goes back. Settings adjust mouse speed, horizontal field
 of view, volume and full screen. The profile is saved under the active
-game directory in the home path.
+game directory in the home path. The standalone menu enables controller
+input by default. A saved `in_joystick 0` keeps it off.
 
 With neither game module installed, `map test_move` and
 `devmap test_move` start a local walk. Move with WASD or the left
-stick. Look with the mouse or right stick. Hold Shift to change
+stick. Walking uses your bindings and analog stick deflection.
+Look with the mouse or right stick. Hold Shift to change
 between running and walking. Space or A jumps or swims up. Ctrl or B
 crouches or swims down. Escape or Start pauses the walk. The console
 accepts `noclip`, `showmove 1` for position, speed and frame time,
@@ -33,7 +35,7 @@ A future server needs a validated spawn and authoritative clock for
 each player. It must order and bound command intervals, pass the same
 collision mask and transforms to the trace and point-contents callbacks,
 and publish a state with the last processed command number. Prediction
-can replay newer commands from that state. Include crouch, jump latch
-and water-jump time, alongside position and velocity. Moving solids
+can replay newer commands from that state. Include crouch, the jump latch,
+landing and water-jump timers, position and velocity. Moving solids
 would need consistent per-tick transforms on both sides. Permission for
 noclip belongs to the server.

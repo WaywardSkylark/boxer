@@ -75,26 +75,18 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
     return .None
 }
 
-held :: proc(shell:^sh.Shell,name:string)->bool {
-    k:=sh.key_number(name)
-    return k>=0 && k<len(shell.down) && shell.down[k]
-}
-
-tick :: proc(s:^Session,h:^sh.Shell,elapsed:int) {
-    if s.page!=.Walk || h.catcher&1!=0 do return
+tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
+    if s.page!=.Walk || h.catcher!=0 do return
     ms:=clamp(elapsed,0,200)
     s.time+=i32(ms)
-    axis :: proc(h:^sh.Shell,a,b:string)->f32 { return f32(int(held(h,a))-int(held(h,b))) }
-    s.yaw+=f32(ms)*0.15*(axis(h,"LEFTARROW","RIGHTARROW")+axis(h,"PAD0_RIGHTSTICK_LEFT","PAD0_RIGHTSTICK_RIGHT"))
-    s.pitch+=f32(ms)*0.12*(axis(h,"DOWNARROW","UPARROW")+axis(h,"PAD0_RIGHTSTICK_DOWN","PAD0_RIGHTSTICK_UP"))
-    s.pitch=clamp(s.pitch,-89,89)
-    x:=axis(h,"w","s")+axis(h,"PAD0_LEFTSTICK_UP","PAD0_LEFTSTICK_DOWN")
-    y:=axis(h,"d","a")+axis(h,"PAD0_LEFTSTICK_RIGHT","PAD0_LEFTSTICK_LEFT")
-    z:=axis(h,"SPACE","CTRL")+axis(h,"PAD0_A","PAD0_B")
-    rate:f32=held(h,"SHIFT")==sh.enabled(h,"cl_run") ? 64 : 127
-    cmd:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
-        axes={clamp(x,-1,1)*rate,clamp(y,-1,1)*rate,clamp(z,-1,1)*127}}
-    s.player=move.advance(s.player,cmd,collision(&s.space))
+    cmd:=sh.create_command(h,now,i32(ms),s.time)
+    pitch:=clamp(i16(cmd.angles.x),-16000,16000)
+    s.pitch=f32(pitch)*(360.0/65536)
+    s.yaw=f32(i16(cmd.angles.y))*(360.0/65536)
+    if pitch!=i16(cmd.angles.x) do h.angles.x=s.pitch
+    input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
+        axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
+    s.player=move.advance(s.player,input,collision(&s.space))
 }
 
 view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {

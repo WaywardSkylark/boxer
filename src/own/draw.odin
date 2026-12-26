@@ -65,8 +65,8 @@ text :: proc(d:Canvas,x,y,size:f32,str:string,color:=api.Color{1,1,1,1})->core.K
         ch:=str[i]
         if ch==32 do continue
         u,v:=f32(ch&15)/16,f32(ch>>4)/16
-        r.draw_stretch_pic(r.data,math.round(d.left+(x+f32(i)*size*0.75)*d.scale),math.round(d.top+y*d.scale),
-            size*0.75*d.scale,size*d.scale,u,v,u+1.0/16,v+1.0/16,d.s.font) or_return
+        r.draw_stretch_pic(r.data,math.round(d.left+(x+f32(i)*size*0.5)*d.scale),math.round(d.top+y*d.scale),
+            size*0.5*d.scale,size*d.scale,u,v,u+1.0/16,v+1.0/16,d.s.font) or_return
     }
     return .None
 }
@@ -115,8 +115,8 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
             color={0.04,0.06,0.09,1}
         }
         if len(label)>30 do label=fmt.tprintf("%.27s...",label)
-        text(d,112,y+12,min(32,670/f32(max(1,len(label)))),label,color) or_return
-        if setting!="" do text(d,424,y+14,28,setting,color) or_return
+        text(d,112,y+12,min(32,1000/f32(max(1,len(label)))),label,color) or_return
+        if setting!="" do text(d,456,y+14,28,setting,color) or_return
     }
     if s.page==.Maps && s.selected<len(s.maps) {
         m:=s.maps[s.selected]

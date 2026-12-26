@@ -154,7 +154,7 @@ pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
         }
     }
     pad.buttons=buttons
-    analog:=sh.enabled(s,"in_joystickUseAnalog")
+    analog:=sh.enabled(s,"in_joystickUseAnalog") && !(local_game(p) && s.catcher&2!=0)
     threshold:=clamp(sh.value(s,"joy_threshold"),0,1)
     directions:[10]bool
     translated:[16]i32

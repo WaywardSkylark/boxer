@@ -16,7 +16,6 @@ Local :: struct {
     menu,walking,missing_game,hidden:bool,
     session:own.Session,
     key:proc(^sh.Shell,int,bool),
-    mouse:proc(^sh.Shell,i32,i32),
 }
 
 base_game :: proc(p:^Program)->string {
@@ -56,7 +55,16 @@ own_settings :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
-    if p.own.menu do c.set(con,"in_joystick","1",.Engine) or_return
+    // Before default.cfg and the saved profile, with command-line overrides
+    // still to be reapplied. A saved zero must survive the next launch.
+    if p.own.menu {
+        for pair in ([][2]string{{"in_joystick","1"},{"in_joystickUseAnalog","1"},
+            {"j_forward","-0.003876"},{"j_side","0.003876"}}) {
+            v:=c.find(con,pair[0])
+            c.replace(&v.initial,pair[1])
+            if v.changes==1 do c.set(con,v.name,pair[1],.Engine) or_return
+        }
+    }
     if !p.own.missing_game do return .None
     c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
         p:=owner(con.host)
@@ -67,26 +75,43 @@ own_settings :: proc(p:^Program)->core.Kind {
     return .None
 }
 
+// Fill holes in the package defaults. A user's later unbind stays unbound.
+own_bindings :: proc(h:^sh.Shell) {
+    for pair in ([][2]string{
+        {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
+        {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
+        {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
+        {"PAD0_START","togglemenu"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
+        {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
+        {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
+        {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
+        {"PAD0_RIGHTSTICK_LEFT","+left"},{"PAD0_RIGHTSTICK_RIGHT","+right"},
+    }) {
+        k:=sh.key_number(pair[0])
+        if h.bindings[k]=="" do sh.bind_key(h,k,pair[1])
+    }
+}
+
 own_input :: proc(p:^Program) {
     h:=&p.shell
     h.disconnected=false
-    sh.set_catcher(h,2)
     h.module_key=proc(h:^sh.Shell,k:int,down:bool) {
         if !down do return
         if h.catcher&1!=0 {
             if k==27 do sh.toggle(h)
             return
         }
-        own.key(&owner(h).own.session,&h.console,k)
-    }
-    h.module_mouse=proc(h:^sh.Shell,dx,dy:i32) {
-        if h.catcher&1!=0 do return
+        // The shell also sends togglemenu through the command queue.
+        if k!=27 && c.same(h.bindings[k],"togglemenu") do return
         s:=&owner(h).own.session
-        if s.page!=.Walk do return
-        rate:=sh.value(h,"sensitivity")
-        s.yaw-=f32(dx)*rate*sh.value(h,"m_yaw")
-        s.pitch=clamp(s.pitch+f32(dy)*rate*sh.value(h,"m_pitch"),-89,89)
+        own.key(s,&h.console,k)
+        sh.set_catcher(h,s.page==.Walk ? 0 : 2)
     }
+    s:=&p.own.session
+    sh.set_catcher(h,s.page==.Walk ? 0 : 2)
+    h.angles={s.pitch,s.yaw,0}
+    h.mouse,h.previous,h.buttons={},{},{}
+    h.now=i32(p.wall)
 }
 
 own_assets :: proc(p:^Program)->core.Kind {
@@ -167,7 +192,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     animate_console(p,elapsed)
     begin_frame(p) or_return
     if p.own.walking {
-        own.tick(s,h,elapsed)
+        own.tick(s,h,i32(p.wall),elapsed)
         own.view(s,&m.render,&m.config,h) or_return
     }
     own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
@@ -202,7 +227,7 @@ own_mouse_mode :: proc(p:^Program)->bool {
 end_own :: proc(p:^Program) {
     if !p.own.menu && !p.own.walking do return
     if p.own.hidden { _=sdl.ShowCursor(); p.own.hidden=false }
-    p.shell.module_key,p.shell.module_mouse=p.own.key,p.own.mouse
+    p.shell.module_key=p.own.key
     own.clear(&p.own.session)
     p.own.walking=false
 }

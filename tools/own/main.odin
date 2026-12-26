@@ -47,6 +47,8 @@ run :: proc(p:^play.Program)->core.Kind {
     play.init(p,args,os.args[2],{}) or_return
     h,s:=&p.shell,&p.own.session
     assert(p.own.menu && play.base_game(p)=="base" && p.server.game==nil)
+    if os.args[3]=="empty" do assert(sh.enabled(h,"in_joystick"))
+    if os.args[3]=="course" do assert(!sh.enabled(h,"in_joystick"))
     fmt.println("menu",len(s.maps),s.message)
     shot(p,os.args[3]) or_return
     press(p,sh.key_number("PAD0_DPAD_DOWN"))
@@ -88,7 +90,8 @@ run :: proc(p:^play.Program)->core.Kind {
     shot(p,"pause") or_return
     assert(pos==s.player.pos)
     press(p,sh.key_number("PAD0_START"))
-    assert(s.page==.Walk)
+    play.frame(p,16) or_return
+    assert(s.page==.Walk && h.catcher==0)
     press(p,27)
     press(p,sh.key_number("DOWNARROW"))
     press(p,13)
