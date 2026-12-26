@@ -35,7 +35,6 @@ Session :: struct {
     valley:^Valley, // nil for a map in one piece
     time:i32,
     moment:Moment,
-    ear:[2]move.Vec, // where the last picture was seen from, and which way is left
 }
 
 clear :: proc(s:^Session) {

@@ -22,7 +22,7 @@ ride_sound :: proc(p:^Program) {
     if !p.own.walking || !a.enabled || walk.space.things==nil do return
     ride:=walk.space.things.ride
     if ride==nil do return
-    s.listen(&a.mixer,0,walk.ear[0],walk.ear[1])
+    s.listen(&a.mixer,0,ride.view.view_origin,ride.view.view_axis[1])
     still:=walk.page!=.Walk || !ride.here
     machine_sound(&a.mixer,&p.own.machine,ride.steps[:ride.count],&ride.design,a.cursor,output.wanted(&a.device,a.mixer.rate),still)
 }
