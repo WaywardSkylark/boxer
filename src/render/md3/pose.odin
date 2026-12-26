@@ -5,6 +5,7 @@ package md3
 
 import "core:math"
 import "../api"
+import models "../../lib/models/md3"
 import world "../../world"
 
 Sines :: [1024]f32
@@ -44,7 +45,7 @@ frames :: proc(m:^Model,e:^api.Entity) -> (int,int,f32) {
 	return a,b,a==b ? 0 : e.backlerp
 }
 
-find_tag :: proc(m:^Model,frame:int,name:string) -> ^api.Orientation {
+find_tag :: proc(m:^Model,frame:int,name:string) -> ^models.Orientation {
 	if frame<0 || len(m.frames)==0 {return nil}
 	first:=min(frame,len(m.frames)-1)*m.tag_count
 	for &t in m.tags[first:first+m.tag_count] {
