@@ -125,6 +125,7 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     if r.render_scene==nil || cfg.width<=0 || cfg.height<=0 do return .None
     r.clear_scene(r.data) or_return
     for &b in s.models do r.add_entity(r.data,&b.entity) or_return
+    draw_things(s.valley)
     fov:=clamp(sh.value(h,"cg_fov"),60,130)
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,
         view_origin=s.player.pos+move.Vec{0,0,move.eye(s.player)},view_axis=move.axes(s.yaw,s.pitch),

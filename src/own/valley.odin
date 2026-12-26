@@ -50,6 +50,7 @@ Valley :: struct {
     report:cells.Report, // changes are only valid until the next picture
     begun:bool,
     held,stuck:int, // pictures without time since the beginning; without hope
+    look:Things_Look,
     things:Things, // without a world when the list has no ground for them
     broken:bool, // no memory for things
 }
@@ -260,6 +261,7 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
             return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: things, %v.",s.path,err))
         }
         s.space.things=&v.things
+        if game!=nil do start_look(&v.look,game) or_return
     }
     if gpu!=nil {
         v.paint.game,v.paint.gpu=game,gpu
@@ -279,6 +281,8 @@ stop_cells :: proc(s:^Session) {
     if v==nil do return
     cells.destroy(&v.grid)
     stop_paint(v)
+    delete(v.look.places)
+    delete(v.look.groups)
     let_go(&v.things) // after the cells, which lent it their ground
     for e in v.entries do delete(e.loose)
     delete(v.entries)

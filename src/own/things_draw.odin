@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package own
+
+import "core:fmt"
+import "../core"
+import "../lib/ecs"
+import "../lib/physics"
+import "../render/api"
+import ms "../render/mapscene"
+import "../things"
+
+KINDS :: len(things.CATALOGUE)
+
+// What is drawn of the things: all places in one list, grouped by model. The renderer borrows it for one picture.
+Things_Look :: struct {
+    game:^ms.Game, // nil without a picture
+    models:[KINDS]api.Handle, // 0: this kind has none, and isn't drawn
+    places:[dynamic]ms.Instance,
+    groups:[dynamic]ms.Copies,
+}
+
+// Before the level is complete. A kind without a usable model stays invisible, and the console says so.
+@(private)
+start_look :: proc(l:^Things_Look,game:^ms.Game)->core.Kind {
+    l.game=game
+    for e,i in things.CATALOGUE {
+        // New ones get rising handles, which is the order draw_copies wants.
+        id:=ms.register_model(game,fmt.tprintf("models/things/%s.md3",e.name)) or_return
+        if id>0 && ms.prepare_copies(game,id) do l.models[i]=id
+    }
+    return .None
+}
+
+// Where everything is now. Between two steps a thing goes on as fast as it was in the last one, or it would stutter: the
+// pictures don't come in step. Not what the player stands on, because they are only carried in steps too.
+list_things :: proc(o:^Things,l:^Things_Look) {
+    resize(&l.places,0)
+    resize(&l.groups,0)
+    if o.world==nil do return
+    w:=o.world
+    all,of:=ecs.values(&w.objects,w.thing),ecs.owners(&w.objects,w.thing)
+    counts,next:[KINDS]int
+    for t in all do if l.models[t.number]!=0 do counts[t.number]+=1
+    total:=0
+    for id,i in l.models do if id!=0 {
+        next[i]=total
+        append(&l.groups,ms.Copies{id,total,counts[i]})
+        total+=counts[i]
+    }
+    resize(&l.places,total)
+    since:=f32(o.left)/(1000*things.STEPS_A_SECOND)
+    for t,k in all {
+        if l.models[t.number]==0 do continue
+        place,_:=ecs.get(&w.objects,of[k],w.place)
+        p:=place^
+        if body,ok:=ecs.get(&w.objects,of[k],w.body);ok && body.handle!=o.under {
+            speed,_,_:=physics.motion_of(&w.bodies,body.handle)
+            p.at+=speed*since
+        }
+        l.places[next[t.number]]=p
+        next[t.number]+=1
+    }
+}
+
+// Between clear_scene and render_scene.
+@(private)
+draw_things :: proc(v:^Valley) {
+    if v==nil || v.look.game==nil do return
+    list_things(&v.things,&v.look)
+    // A refusal is in the console, once for each reason.
+    _=ms.draw_copies(v.look.game,v.look.places[:],v.look.groups[:])
+}

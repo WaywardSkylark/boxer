@@ -187,3 +187,36 @@ hit_by_a_crate :: proc(t:^testing.T) {
     for _ in 0..<30 do tick(t,&y,{ms=16,noclip=true})
     testing.expect_value(t,place(&y,1),before)
 }
+
+// Grouped by model with nothing left out, and a moving thing between its steps.
+@(test)
+list_for_the_picture :: proc(t:^testing.T) {
+    y:Yard
+    open(t,&y,`{ "classname" "thing" "what" "crate" "number" "1" "origin" "300 200 500" "settle" "1" }
+        { "classname" "thing" "what" "lift" "number" "2" "origin" "2000 1000 4" "to" "2000 1000 300" "travel" "7" "loops" "1" }
+        { "classname" "thing" "what" "barrel" "number" "3" "origin" "600 200 16" }
+        { "classname" "thing" "what" "crate" "number" "4" "origin" "900 200 16" }`)
+    defer close(&y)
+    l:Things_Look
+    defer { delete(l.places); delete(l.groups) }
+    l.models={5,0,7,9} // the barrel has none
+    for ms in ([?]int{16,17,16,7}) do tick(t,&y,{ms=ms})
+    list_things(&y.o,&l)
+    testing.expect(t,len(l.groups)==3 && len(l.places)==3)
+    testing.expectf(t,l.groups[0]=={5,0,2} && l.groups[1]=={7,2,0} && l.groups[2]=={9,2,1},"%v",l.groups)
+    // 56 ms are three steps and 0.36 of one.
+    falling:=l.places[0].at.z<l.places[1].at.z ? l.places[1] : l.places[0]
+    crate:=place(&y,1)
+    h,_:=ecs.find(&y.w.objects,{0x80008000,1})
+    body,_:=ecs.get(&y.w.objects,h,y.w.body)
+    speed,_,_:=physics.motion_of(&y.w.bodies,body.handle)
+    testing.expect(t,speed.z< -10)
+    testing.expectf(t,abs(falling.at.z-(crate.z+speed.z*0.36/60))<0.001,"%v, %v",falling,crate)
+    // The lift under the player is drawn where it carries them.
+    lift,_:=ecs.find(&y.w.objects,{0x80008000,2})
+    under,_:=ecs.get(&y.w.objects,lift,y.w.body)
+    testing.expect(t,l.places[2].at.z>place(&y,2).z)
+    y.o.under=under.handle
+    list_things(&y.o,&l)
+    testing.expect_value(t,l.places[2].at,place(&y,2))
+}

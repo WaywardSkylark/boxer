@@ -320,6 +320,7 @@ start_text :: proc(name:string,at:Point)->string {
 }
 
 write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
+    write_models(folder)
     // The list outlives the memory of the single cells.
     list:=strings.builder_make()
     arena:virtual.Arena

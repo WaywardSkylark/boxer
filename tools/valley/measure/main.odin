@@ -258,6 +258,11 @@ run :: proc(p:^play.Program)->core.Kind {
         start_gpu(p,false) or_return
         return save(p,views[:],os.args[5])
     }
+    if mode=="things" {
+        start_gpu(p,false) or_return
+        for v in views do if v.name=="path" do return photos(p,v.eye,os.args[5])
+        return play.fail(p,"No road in the camera list")
+    }
     if strings.has_prefix(mode,"drive") {
         draw:=mode=="drive-draw" || mode=="drive-draw-cold"
         if draw do start_gpu(p,true) or_return
@@ -292,9 +297,9 @@ main :: proc() {
     if len(os.args)==5 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="check" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
         os.args[4]=="drive" || os.args[4]=="drive-all" || os.args[4]=="drive-cold" ||
         os.args[4]=="drive-draw" || os.args[4]=="drive-draw-cold"
-    if len(os.args)==6 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="pictures" || os.args[4]=="cells"
+    if len(os.args)==6 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="pictures" || os.args[4]=="cells" || os.args[4]=="things"
     if !ok {
-        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]")
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells|things FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]")
         os.exit(2)
     }
     original:=context.allocator

@@ -13,6 +13,7 @@ import "core:time"
 import "../../../src/core"
 import "../../../src/lib/cells"
 import "../../../src/lib/ecs"
+import "../../../src/lib/models/md3"
 import "../../../src/lib/physics"
 import "../../../src/own"
 import "../../../src/own/move"
@@ -45,11 +46,20 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
 contents :: proc(data:rawptr,p:move.Vec)->i32 { return own.contents_cells(&(cast(^Walk)data).cells,p) }
 
 main :: proc() {
-    if len(os.args)!=3 do stop("usage: valley-rest FOLDER small|medium|large, FOLDER holds maps")
+    if len(os.args)!=3 do stop("usage: valley-rest FOLDER small|medium|large, FOLDER holds maps and models")
     folder,size:=os.args[1],os.args[2]
     name:=fmt.aprintf("%s/maps/valley_%s_cells",folder,size)
     text,err:=os.read_entire_file(strings.concatenate({name,".list"}),context.allocator)
     if err!=nil do stop("cannot read the list",err)
+    // Every thing has a model as large as its body. A barrel's body has no size to ask for.
+    for e in things.CATALOGUE {
+        path:=fmt.tprintf("%s/models/things/%s.md3",folder,e.name)
+        bytes,unread:=os.read_entire_file(path,context.allocator)
+        if unread!=nil do stop("cannot read",path,unread)
+        model,bad:=md3.read(bytes)
+        if bad!="" do stop(path,bad)
+        if box,ok:=e.shapes[0].solid.(physics.Box);ok && model.frames[0].bounds!={-box.half,box.half} do stop(path,"has another size than its body")
+    }
     lines:=strings.split_lines(string(text))
     word:=strings.fields(lines[0])
     scratch:=make([]byte,8<<20)

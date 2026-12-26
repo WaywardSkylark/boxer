@@ -63,7 +63,8 @@ no animation. Colours come from the vertices, a lightmap in a cell is ignored.
 
 **Things:** every 32 m along the road two crates and a barrel lie beside it, or in every sixth place a lift goes up and down.
 They are in the entity text of their cell (src/things/text.odin says how) and settle on the ground when it loads. You can
-push them, stand on them and ride the lift. **They aren't drawn yet.** For physics only the ground is solid: things roll
+push them, stand on them and ride the lift. Their models are written to `models/things/NAME.md3`; a kind without one stays
+invisible (src/own/things_draw.odin). For physics only the ground is solid: things roll
 through houses, trees and posts. The counts `ground`, `rim` and `things` at the end of a line of the list say how much memory
 they need. A list without them has no things.
 
@@ -73,6 +74,7 @@ they need. A list without them has no things.
 build/valley-measure ROOT HOME valley_large_cells drive       # 40 seconds; drive-all is the whole road
 build/valley-measure ROOT HOME valley_large_cells drive-cold  # Linux: files read from the disk, not from memory
 build/valley-measure ROOT HOME valley_large_cells drive-draw  # also draws, without a window; or drive-draw-cold
+build/valley-measure ROOT HOME valley_large_cells things FOLDER # pictures of a crate, of it pushed, and of a lift
 ```
 
 `drive` moves along the road at 30 m/s in real time, without a window. It fails if the ground was missing
