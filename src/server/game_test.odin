@@ -28,8 +28,12 @@ guest_ranges :: proc(t: ^testing.T) {
     backing: [1024]i32
     memory := (cast([^]byte)&backing)[:size_of(backing)]
     m := vm.Module{runtime=&g.runtime,memory=memory,mask=len(memory)-1,user=s}
+    set_config(s,612,"old")
+    game_trap(&m,trap_args(18,612,0))
+    testing.expect(t,e.errors.pending==.None && s.level.config[612]=="")
     memory[4095] = 'x'
     invalid := [?][16]i32{
+        trap_args(18,612,4095),
         trap_args(0,4095), trap_args(9,0,4095,2), trap_args(15,4,1024,516,100,1000),
         trap_args(15,4,1,515,100,1000), trap_args(24,4092,4,0,0,8), trap_args(30,12),
         trap_args(32,4,8,12,0x7fffffff), trap_args(39,1,-1,4), trap_args(42,5),

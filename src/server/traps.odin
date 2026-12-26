@@ -105,6 +105,8 @@ service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: c
     case 18,19:
         if n < 0 || n >= len(s.level.config) do return 0,bad(s,"bad configstring index")
         if op == 19 do return 0,put_text(m,y,z,s.level.config[n],pad=true)
+        // SV_SetConfigstring treats a null value as a request to clear the slot.
+        if y == 0 do return 0,set_config(s,n,"")
         text := guest_string(m,y) or_return
         return 0,set_config(s,n,text)
     case 20,21,36:
