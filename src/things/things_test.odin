@@ -427,3 +427,48 @@ same_bytes :: proc(t: ^testing.T) {
 	testing.expect_value(t, first, SAME)
 }
 SAME :: u64(16952515436413666377)
+
+// A game's own things: another crate first, a stone in the ground, and mud. Nothing of Boxer's list is there.
+@(test)
+other_lists :: proc(t: ^testing.T) {
+	kinds := [?]Entry{
+		{"stone", .Fixed, 1, {0 = {solid = physics.Box{{8, 8, 8}}, place = {turn = 1}, friction = 0.7}}},
+		{"chest", .Free, 1, {0 = {solid = physics.Box{{8, 8, 8}}, place = {turn = 1}, density = WOOD, friction = 0.6}}},
+	}
+	rooted := [?]Rooted{{"stump", {solid = physics.Box{{10, 10, 20}}, place = {at = {0, 0, 20}, turn = 1}, friction = 0.6}}}
+	grounds := [?]Ground{{"textures/mud", 0.3}}
+	lists := Lists{things = kinds[:], rooted = rooted[:], grounds = grounds[:]}
+
+	testing.expect_value(t, friction_of("textures/mud", &lists), 0.3)
+	testing.expect_value(t, friction_of("textures/ground/gravel", &lists), PLAIN)
+	_, at, err := parse(CRATE, {}, flat.SIZE, context.temp_allocator, &lists)
+	testing.expect_value(t, at, 0)
+	testing.expect_value(t, err, Error.Unknown_Thing)
+
+	cell := cells.Cell{}
+	s: Scene
+	defer end(&s)
+	testing.expect_value(t, init(&s.w, {size = flat.SIZE, floor = -1000, room = 4, lists = &lists}), Error.None)
+	s.grounds[cell] = flat.ground(cell, SIDE)
+	TEXT :: `{ "classname" "thing" "what" "stump" "number" "1" "origin" "100 100 0" }
+		{ "classname" "thing" "what" "chest" "number" "2" "origin" "100 100 60" "settle" "1" }`
+	starts: []Start
+	starts, _, err = parse(TEXT, {}, flat.SIZE, context.temp_allocator, &lists)
+	testing.expect_value(t, err, Error.None)
+	testing.expect_value(t, enter(&s.w, {}, s.grounds[cell], starts), Error.None)
+	set_active(&s.w, {}, true)
+	run(t, &s, 120)
+	// It fell on the stump, 40 high.
+	testing.expect(t, resting(&s, {}, 2) && abs(place(&s, {}, 2).at.z - 48) < 0.5)
+
+	// A number that isn't in the list is refused when its cell comes, and nothing of it stays.
+	h, _ := object(&s, {}, 2)
+	thing, _ := ecs.get(&s.w.objects, h, s.w.thing)
+	thing.number = 2
+	go(t, &s, {})
+	testing.expect_value(t, enter(&s.w, {}, s.grounds[cell], starts), Error.Damaged)
+	testing.expect_value(t, len(physics.bodies(&s.w.bodies)), 0)
+
+	none: World
+	testing.expect_value(t, init(&none, {size = flat.SIZE, lists = &Lists{}}), Error.Bad_Value)
+}

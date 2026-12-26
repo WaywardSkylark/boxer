@@ -4,12 +4,22 @@ package things
 import "core:math"
 import "../lib/physics"
 
-// What there is. The place in this list is saved: never take one out or change the order, only add at the end.
+// What there is, and what it stands on. A game brings its own. Without one they are those below, for Boxer's test valley.
+Lists :: struct {
+	things:  []Entry,          // 1 to MOST. The place in it is saved: never take one out or change the order, only add at the end
+	rooted:  []Rooted,
+	grounds: []Ground,         // those that aren't PLAIN
+	solids:  proc(w: ^physics.World) -> physics.Error,      // adds the hulls that `things` and `rooted` name. Nil: they name none
+}
+MOST :: 256
+
+BOXER := Lists{CATALOGUE[:], ROOTED[:], GROUNDS[:], add_solids}
+
 // shortcut: a table in the code, a file when somebody other than a programmer adds things.
 Entry :: struct {
 	name:   string,
 	kind:   physics.Kind,      // .Free gets a Loose, .Driven a Mover
-	count:  int,
+	count:  int,               // of its shapes
 	shapes: [2]physics.Shape,
 }
 
@@ -38,13 +48,34 @@ ROOTED := [?]Rooted{
 	{"fruit_tree", {solid = physics.Box{{7, 7, 38}}, place = {at = {0, 0, 22}, turn = 1}, friction = 0.6}},
 }
 
-find_rooted :: proc(name: string) -> (number: u32, ok: bool) {
-	for e, i in ROOTED do if e.name == name do return u32(i), true
+// The material of a cell's ground, and how well it holds.
+Ground :: struct {
+	name:     string,
+	friction: f32,
+}
+PLAIN :: 0.8
+
+@(rodata)
+GROUNDS := [?]Ground{
+	{"textures/ground/gravel", 0.5},
+	{"textures/ground/wet_earth", 0.25},
+}
+
+friction_of :: proc(name: string, lists: ^Lists = nil) -> f32 {
+	for g in or_boxer(lists).grounds do if g.name == name do return g.friction
+	return PLAIN
+}
+
+@(private)
+or_boxer :: proc(lists: ^Lists) -> ^Lists {return lists if lists != nil else &BOXER}
+
+find_rooted :: proc(name: string, lists: ^Lists = nil) -> (number: u32, ok: bool) {
+	for e, i in or_boxer(lists).rooted do if e.name == name do return u32(i), true
 	return 0, false
 }
 
-find_entry :: proc(name: string) -> (number: u32, ok: bool) {
-	for e, i in CATALOGUE do if e.name == name do return u32(i), true
+find_entry :: proc(name: string, lists: ^Lists = nil) -> (number: u32, ok: bool) {
+	for e, i in or_boxer(lists).things do if e.name == name do return u32(i), true
 	return 0, false
 }
 

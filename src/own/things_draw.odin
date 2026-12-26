@@ -9,21 +9,19 @@ import "../render/api"
 import ms "../render/mapscene"
 import "../things"
 
-KINDS :: len(things.CATALOGUE)
-
 // What is drawn of the things: all places in one list, grouped by model. The renderer borrows it for one picture.
 Things_Look :: struct {
     game:^ms.Game, // nil without a picture
-    models:[KINDS]api.Handle, // 0: this kind has none, and isn't drawn
+    models:[things.MOST]api.Handle, // 0: this kind has none, and isn't drawn
     places:[dynamic]ms.Instance,
     groups:[dynamic]ms.Copies,
 }
 
 // Before the level is complete. A kind without a usable model stays invisible, and the console says so.
 @(private)
-start_look :: proc(l:^Things_Look,game:^ms.Game)->core.Kind {
+start_look :: proc(l:^Things_Look,game:^ms.Game,lists:^things.Lists)->core.Kind {
     l.game=game
-    for e,i in things.CATALOGUE {
+    for e,i in lists.things {
         // New ones get rising handles, which is the order draw_copies wants.
         id:=ms.register_model(game,fmt.tprintf("models/things/%s.md3",e.name)) or_return
         if id>0 && ms.prepare_copies(game,id) do l.models[i]=id
@@ -38,11 +36,12 @@ list_things :: proc(o:^Things,l:^Things_Look) {
     resize(&l.groups,0)
     if o.world==nil do return
     w:=o.world
+    kinds:=w.def.lists.things
     all,of:=ecs.values(&w.objects,w.thing),ecs.owners(&w.objects,w.thing)
-    counts,next:[KINDS]int
+    counts,next:[things.MOST]int
     for t in all do if l.models[t.number]!=0 do counts[t.number]+=1
     total:=0
-    for id,i in l.models do if id!=0 {
+    for id,i in l.models[:len(kinds)] do if id!=0 {
         next[i]=total
         append(&l.groups,ms.Copies{id,total,counts[i]})
         total+=counts[i]
@@ -62,7 +61,7 @@ list_things :: proc(o:^Things,l:^Things_Look) {
             place,_:=ecs.get(&w.objects,of[k],w.place)
             p=place^
         }
-        if since!=0 && things.CATALOGUE[t.number].kind!=.Fixed {
+        if since!=0 && kinds[t.number].kind!=.Fixed {
             body:^things.Body
             if k<len(bo) && bo[k]==of[k] {
                 body=&bodies[k]
@@ -74,7 +73,7 @@ list_things :: proc(o:^Things,l:^Things_Look) {
                 p.at+=speed*since
                 // Only sleeping loose bodies can stay cached. Lifts can start and
                 // stop without appearing in the moved list on their last step.
-                if things.CATALOGUE[t.number].kind==.Free && speed=={} {
+                if kinds[t.number].kind==.Free && speed=={} {
                     body.still=physics.asleep(&w.bodies,body.handle)
                 }
             }
