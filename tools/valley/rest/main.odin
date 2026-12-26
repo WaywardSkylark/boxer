@@ -129,7 +129,7 @@ walls :: proc(world:^things.World,k:^Walk,yard:=false) {
 }
 
 main :: proc() {
-    if len(os.args)!=3 do stop("usage: valley-rest FOLDER small|medium|large|yard, FOLDER holds maps and models")
+    if len(os.args)<3 do stop("usage: valley-rest FOLDER small|medium|large|yard [contacts], FOLDER holds maps and models")
     folder,size:=os.args[1],os.args[2]
     name:=fmt.aprintf("%s/maps/valley_%s_cells",folder,size)
     if size=="yard" do name=fmt.aprintf("%s/maps/yard",folder)
@@ -195,7 +195,7 @@ main :: proc() {
         free_all(context.temp_allocator)
     }
 
-    if size=="yard" { check_yard(&world,&k,name); return }
+    if size=="yard" { check_yard(&world,&k,name); check_machine(&world,name); return }
     // Down, and still.
     for _ in 0..<20*things.STEPS_A_SECOND do if things.step(&world)!=.None do stop("step")
     awake,deepest,highest:=0,f32(0),f32(0)
