@@ -198,3 +198,49 @@ Copies draw once per visible model, detail and material. The main view
 receives diffuse lighting where requested. Mirrors, portals, per-copy fog,
 projected light passes, shadows, skins, material remaps and animation are
 outside this path. Use ordinary entities for those features.
+
+## Proving ground
+
+Generate the 144 m square yard with Boxer assets only. The generator uses the
+same meshes, cell list, BSP writer and object models as the valley. Run
+`tools/make-paks.sh` first if the two Boxer packages are missing.
+
+```sh
+mkdir -p build/yard/base build/yard/home build/yard/pictures
+cp base/boxer-base.pk3 base/boxer-testmaps.pk3 build/yard/base/
+odin build tools/valley -o:speed -out:build/valley
+odin build tools/valley/rest -o:speed -out:build/valley-rest
+odin build tools/valley/measure -o:speed -out:build/valley-measure
+build/valley yard build/yard/base
+build/valley-rest build/yard/base yard
+build/valley-measure "$PWD/build/yard" "$PWD/build/yard/home" yard pictures "$PWD/build/yard/pictures"
+build/boxer +set fs_basepath "$PWD/build/yard" +devmap yard
+```
+
+The player starts on the strip. For repeatable trials, each row of
+`base/maps/yard.starts` gives `name x y z pitch yaw`. The position is on
+the ground in world units (32 per metre). Angles are degrees. Add the
+standing height of the body's origin before placing it. For photographs
+`yard.cameras` gives eye positions, including a view from below the bridge.
+
+| Start | Course |
+|---|---|
+| strip | 12 m wide with 48 m each of hard ground, gravel and wet earth |
+| terraces | 12 m ramps rising 2, 4 and 7 m, each with a 5 m landing and 14 steps down |
+| turn | 6 m lanes around a 3 m inside radius, then eight 25 cm steps up |
+| rocks | Staggered footholds and four separate 2 m deep gaps, 1 to 4 m wide |
+| cargo | 12 m pad, two rails 25 cm apart vertically, loading shelves at 0.5 and 1.5 m |
+| bridge | 4 m break, 8 m drop, 2.5 m maintenance ledge 2 m below the deck, beam 5 m above, 10 m ramp |
+
+Each 48 m cell has a single physics mesh. Its first solid surface
+(model 1) names the grip for that entire cell, including its verges.
+`textures/ground/gravel` gives 0.5 and `textures/ground/wet_earth` gives
+0.25. All other names give 0.8. The visible surface in model 0 shares its
+vertices and indices. Physics uses the square root of the product of
+the two contacting coefficients. Player movement is unchanged.
+
+The generator checks every directed edge for exactly one opposite edge
+and writes the neighbouring triangles into the rim. The small meshes
+double as far pieces. The rest check sweeps a standing 2.6 × 1.5 × 3 m
+box at each start, walks the approaches, compares stopping distances at
+6 m/s and checks thrown crates against the walk brushes at 60 Hz.

@@ -293,7 +293,7 @@ change_cell :: proc(w: ^World, object: ecs.Handle) -> Error {
 // ---- Cells
 
 // `ground` is lent until leave, the starts are only read. After an error nothing has changed. A visited cell comes from its records, whatever the starts say.
-enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Start) -> (err: Error) {
+enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Start, friction: f32 = 0.8) -> (err: Error) {
 	if w.bodies.impl == nil do return .Not_Ready
 	number := cells.number_of(cell)
 	if number == 0 || cell.x < w.def.low.x || cell.y < w.def.low.y || cell.x > w.def.high.x || cell.y > w.def.high.y do return .Bad_Value
@@ -306,7 +306,7 @@ enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Sta
 
 	if physics.lend_mesh(&w.bodies, number, ground) != .None do return .Bad_Value
 	defer if err != .None do physics.remove_mesh(&w.bodies, number)
-	shapes := [1]physics.Shape{{solid = physics.Mesh{number}, place = physics.HERE, friction = 0.8}}
+	shapes := [1]physics.Shape{{solid = physics.Mesh{number}, place = physics.HERE, friction = friction}}
 	oops: physics.Error
 	c.ground, oops = physics.create(&w.bodies, {number = number_of({room = number}), kind = .Fixed, place = physics.HERE, shapes = shapes[:]})
 	if oops != .None do return .Out_Of_Memory

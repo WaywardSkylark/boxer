@@ -47,7 +47,7 @@ contents :: proc(data:rawptr,p:move.Vec)->i32 { return own.contents_cells(&(cast
 
 // Every upright face of a cell's ground, and every wall and post the walk knows, stops a thing where it stops the walk,
 // and no thrown crate gets in.
-walls :: proc(world:^things.World,k:^Walk) {
+walls :: proc(world:^things.World,k:^Walk,yard:=false) {
     Face :: struct { at,out:[3]f32 }
     faces:[dynamic]Face
     for cell in k.cells.worlds {
@@ -94,7 +94,7 @@ walls :: proc(world:^things.World,k:^Walk) {
         } else { append(&good,f) }
     }
     fmt.printf("%v upright faces that stop the walk, %v of them don't stop things; %v walls and posts among them, %v trees left out\n",asked,open,blocks,trees)
-    if asked==0 || blocks==0 || open>0 do stop("things get through walls")
+    if asked==0 || (!yard && blocks==0) || open>0 do stop("things get through walls")
 
     thrown:[dynamic]struct { handle:physics.Handle, face:Face }
     for i:=0;i<len(good);i+=max(1,len(good)/300) {
@@ -106,7 +106,15 @@ walls :: proc(world:^things.World,k:^Walk) {
         if err!=.None do stop("a crate to throw",err)
         append(&thrown,type_of(thrown[0]){handle,f})
     }
-    for _ in 0..<2*things.STEPS_A_SECOND do if things.step(world)!=.None do stop("step")
+    for tick in 0..<2*things.STEPS_A_SECOND {
+        if things.step(world)!=.None do stop("step")
+        // The eight-unit core stays inside the crate at any orientation.
+        // Test it against the independent walk brushes throughout flight.
+        if yard do for t in thrown {
+            p,ok:=physics.place_of(&world.bodies,t.handle)
+            if !ok || own.trace_cells(&k.cells,p.at,p.at,-8,8,MASK).startsolid do stop("crate inside",tick,p.at)
+        }
+    }
     inside:=0
     for t in thrown {
         place,_:=physics.place_of(&world.bodies,t.handle)
@@ -121,9 +129,10 @@ walls :: proc(world:^things.World,k:^Walk) {
 }
 
 main :: proc() {
-    if len(os.args)!=3 do stop("usage: valley-rest FOLDER small|medium|large, FOLDER holds maps and models")
+    if len(os.args)!=3 do stop("usage: valley-rest FOLDER small|medium|large|yard, FOLDER holds maps and models")
     folder,size:=os.args[1],os.args[2]
     name:=fmt.aprintf("%s/maps/valley_%s_cells",folder,size)
+    if size=="yard" do name=fmt.aprintf("%s/maps/yard",folder)
     text,err:=os.read_entire_file(strings.concatenate({name,".list"}),context.allocator)
     if err!=nil do stop("cannot read the list",err)
     // Every thing has a model as large as its body. A barrel's body has no size to ask for.
@@ -179,13 +188,14 @@ main :: proc() {
         if ready==nil do stop("cell",x,y,reason)
         largest_room,most_used,largest_temp=max(largest_room,room),max(most_used,f64(block.offset)/f64(room)),max(largest_temp,temp.peak_used)
         starts:=ready.starts
-        if e:=things.enter(&world,{x,y},ready.ground,starts);e!=.None do stop("cell",x,y,e)
+        if e:=things.enter(&world,{x,y},ready.ground,starts,ready.friction);e!=.None do stop("cell",x,y,e)
         if e:=things.set_active(&world,{x,y},true);e!=.None do stop("cell",x,y,e)
         total+=len(starts)
         for i in 0..<cell.models[1].surfaces do triangles+=int(cell.surfaces[cell.models[1].first_surface+i].indices)/3
         free_all(context.temp_allocator)
     }
 
+    if size=="yard" { check_yard(&world,&k,name); return }
     // Down, and still.
     for _ in 0..<20*things.STEPS_A_SECOND do if things.step(&world)!=.None do stop("step")
     awake,deepest,highest:=0,f32(0),f32(0)
@@ -215,10 +225,10 @@ main :: proc() {
     sideways:=[4][3]f32{{-70,0,0},{70,0,0},{0,-70,0},{0,70,0}}
     times:[dynamic]f64
     for object in ecs.owners(&world.objects,world.loose) {
-        sides: for side in 0..<4 {
+        sides: for direction in 0..<4 {
             p,_:=ecs.get(&world.objects,object,world.place)
             begun:=p.at
-            beside:=begun+sideways[side]
+            beside:=begun+sideways[direction]
             down:=trace(&k,beside+{0,0,150},beside-{0,0,300},{-15,-15,-24},{15,15,32})
             if down.solid || down.fraction==1 do continue
             s:=move.State{pos=down.end}

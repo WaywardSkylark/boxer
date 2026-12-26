@@ -241,3 +241,11 @@ push_evenly :: proc(t:^testing.T) {
         testing.expectf(t,high<25 && moved>120,"%v degrees: height %v, moved %v",angle,high,moved)
     }
 }
+
+@(test)
+ground_kinds :: proc(t:^testing.T) {
+    testing.expect(t,ground_friction("textures/ground/gravel")==0.5)
+    testing.expect(t,ground_friction("textures/ground/wet_earth")==0.25)
+    testing.expect(t,ground_friction("textures/ground/hard")==0.8)
+    testing.expect(t,ground_friction("other")==0.8)
+}

@@ -344,14 +344,7 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
         text:=start_text("A cell of the test valley",middle)
         more,loose:=loose_text(v.land,x,y)
         text=fmt.tprintf("%s%s\x00",text[:len(text)-1],more)
-        bytes:=save(m,text,fmt.tprintf("%s/%d_%d.bsp",cells,x,y))
-        if bytes>LARGEST_FILE {
-            fmt.eprintf("cell %d %d takes %d bytes, more than %d\n",x,y,bytes,LARGEST_FILE)
-            os.exit(1)
-        }
-        fmt.sbprintf(&list,"%d %d file %d planes %d brushes %d vertices %d indices %d ground %d rim %d things %d\n",
-            x,y,bytes,len(m.planes),len(m.brushes),len(m.vertices),len(m.indices),
-            triangles_of(m,1),triangles_of(m,2),loose)
+        bytes:=save_cell(m,text,cells,x,y,loose,&list)
         total+=bytes
         largest=max(largest,bytes)
         virtual.arena_free_all(&arena)
@@ -366,4 +359,16 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
     }
     fmt.printf("%s: %d cells of 128 m, %d bytes, the largest %d; base %d bytes; far ground %d triangles, %d bytes\n",
         name,side*side,total,largest,base,len(far.indices)/3,bytes)
+}
+
+save_cell :: proc(m:^Map,text,cells:string,x,y,loose:int,list:^strings.Builder)->int {
+    bytes:=save(m,text,fmt.tprintf("%s/%d_%d.bsp",cells,x,y))
+    if bytes>LARGEST_FILE {
+        fmt.eprintf("cell %d %d takes %d bytes, more than %d\n",x,y,bytes,LARGEST_FILE)
+        os.exit(1)
+    }
+    fmt.sbprintf(list,"%d %d file %d planes %d brushes %d vertices %d indices %d ground %d rim %d things %d\n",
+        x,y,bytes,len(m.planes),len(m.brushes),len(m.vertices),len(m.indices),
+        triangles_of(m,1),triangles_of(m,2),loose)
+    return bytes
 }

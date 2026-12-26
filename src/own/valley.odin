@@ -157,7 +157,7 @@ finish :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     v:=cast(^Valley)data
     e,world:=entry_of(v,work.cell)
     if v.things.world!=nil {
-        err:=things.enter(v.things.world,work.cell,e.things.ground,e.things.starts)
+        err:=things.enter(v.things.world,work.cell,e.things.ground,e.things.starts,e.things.friction)
         if err!=.None {
             e.why=err==.Out_Of_Memory ? "no memory for its things" : "its things can't be used"
             return .Failed
