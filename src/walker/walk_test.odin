@@ -345,7 +345,6 @@ walks_on_grades :: proc(t: ^testing.T) {
 		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
 		defer physics.destroy(&y.w)
 		slope := f32(0.176326980708465)
-		if direction < 0 do slope = 0.14054084 // eight degrees down, ten up and across
 		points: [6][3]f32
 		for &p, i in points {
 			xs := [3]f32{-5, 6, 18}
