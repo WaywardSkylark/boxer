@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package shell
 
+import "core:time"
 import "../core"
+
+when #config(FRAME_RECORD,0)>0 && #config(BENCH,false) {
+    // One client, one thread. The frame recorder takes the delta around cg_draw.
+    picture_time: time.Duration
+}
 import "../vm"
 import "../render/api"
 
@@ -104,7 +110,14 @@ media_call :: proc(h:^Modules,m:^vm.Module,ui:bool,a:[16]i32) -> (answer:i32,err
     }
     if h.media.observe!=nil do h.media.observe(h.media.host,&call)
     if fn!=nil do return fn(h.media.host,&call),.None
-    return draw(&h.media.render,op,&call)
+    when #config(FRAME_RECORD,0)>0 && #config(BENCH,false) {
+        start:=time.tick_now()
+        result:=draw(&h.media.render,op,&call) or_return
+        picture_time+=time.tick_since(start)
+        return result,.None
+    } else {
+        return draw(&h.media.render,op,&call)
+    }
 }
 
 typed :: proc(bytes:[]byte,$T:typeid) -> ^T {
