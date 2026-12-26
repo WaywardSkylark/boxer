@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package own
+
+import "core:fmt"
+import "core:math"
+import "move"
+import "../core"
+import "../render/api"
+import sh "../shell"
+import w "../walker"
+
+GAUGE_INK :: api.Color{0.055,0.086,0.184,0.96}
+GAUGE_LIGHT :: api.Color{0.58,0.91,0.74,1}
+GAUGE_ALERT :: api.Color{1,0.64,0.25,1}
+GAUGE_TRACK :: api.Color{0.19,0.39,0.39,1}
+
+// Only the bars lag behind the report. Numbers, targets and stops are live.
+draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State)->core.Kind {
+    gauge_update(state,gauge_mode(&h.console),now)
+    if state.step==0 || d.r==nil || d.r.draw_stretch_pic==nil || d.scale<=0 do return .None
+    n,avg:=&state.current,&state.smoothed
+    if state.mode==.Full {
+        for foot in state.feet {
+            if !foot.aims do continue
+            if x,y,ok:=gauge_project(d,&state.view,foot.aim); ok {
+                picture(d,d.s.white,x-15,y-4,30,8,GAUGE_INK) or_return
+                picture(d,d.s.white,x-4,y-15,8,30,GAUGE_INK) or_return
+                picture(d,d.s.white,x-13,y-2,26,4,GAUGE_LIGHT) or_return
+                picture(d,d.s.white,x-2,y-13,4,26,GAUGE_LIGHT) or_return
+            }
+        }
+    }
+    picture(d,d.s.white,288,588,704,108,GAUGE_INK) or_return
+    names:=[4]string{"AIR","BATTERY","LEFT","RIGHT"}
+    for label,i in names {
+        x:=308+176*f32(i)
+        ratio:f64
+        reading:string
+        if i<2 {
+            ratio=avg.tank if i==0 else avg.battery
+            value:=n.tank if i==0 else n.battery
+            reading=fmt.tprintf("%.0f%%",100*value)
+        } else {
+            side:=i-2
+            ratio=avg.load[side]/10000 // 10 kN scale, numbers still show a higher load
+            reading=fmt.tprintf("%.1f kN",n.load[side]/1000)
+            signal:=state.feet[side].warning
+            if signal!=.Clear {
+                active:=signal==.Slipping
+                picture(d,d.s.white,x-6,552,148,36,GAUGE_ALERT if active else GAUGE_INK) or_return
+                text(d,x+5,558,23,"<< SLIP >>" if active else "SLIPPED",
+                     GAUGE_INK if active else GAUGE_ALERT) or_return
+            }
+        }
+        text(d,x,598,23,label,GAUGE_LIGHT) or_return
+        text(d,x,627,min(34,272/f32(len(reading))),reading) or_return
+        picture(d,d.s.white,x,672,136,9,GAUGE_TRACK) or_return
+        if ratio>0 do picture(d,d.s.white,x,672,136*f32(min(ratio,1)),9,GAUGE_LIGHT) or_return
+    }
+    if state.mode==.Full do gauge_details(d,state) or_return
+    return .None
+}
+
+gauge_details :: proc(d:Canvas,state:^Gauge_State)->core.Kind {
+    n:=&state.current
+    picture(d,d.s.white,800,24,456,396,GAUGE_INK) or_return
+    text(d,818,38,23,"POWER    + draw / - return",GAUGE_LIGHT) or_return
+    names:=[4]string{"Battery","Motors","Compressor","Tank abs."}
+    values:=[4]f64{n.from_battery/1000,n.motors/1000,n.compressor/1000,n.pressure/1e5}
+    for label,i in names {
+        y:=71+27*f32(i)
+        value:=fmt.tprintf("%.2f %s",values[i],"bar" if i==3 else "kW")
+        text(d,818,y,22,label) or_return
+        text(d,1238-11*f32(len(value)),y,22,value) or_return
+    }
+    for foot,i in state.feet {
+        y:=189+111*f32(i)
+        text(d,818,y,22,"LEFT" if i==0 else "RIGHT",GAUGE_LIGHT) or_return
+        text(d,986,y,22,fmt.tprintf("Slip %.2f m/s",n.slip[i])) or_return
+        target:="Target   -"
+        if foot.aims {
+            p:=foot.aim
+            target=fmt.tprintf("Target %.2f %.2f %.2f m",p.x,p.y,p.z)
+        }
+        text(d,818,y+31,min(21,840/f32(len(target))),target) or_return
+        text(d,818,y+61,20,"Limits") or_return
+        joints:=[w.Joint]string{.Sideways="Side",.Turn="Turn",.Forward="Fwd",.Slide="Slide",.Ankle="Ankle"}
+        x:f32=900
+        for name,j in joints {
+            if foot.stops[j] {
+                text(d,x,y+61,20,name,GAUGE_ALERT) or_return
+                x+=10*f32(len(name)+1)
+            }
+        }
+        if x==900 do text(d,x,y+61,20,"-") or_return
+    }
+    return .None
+}
+
+// Camera axes are forward, left and up. The solver works in metres.
+gauge_project :: proc(d:Canvas,v:^api.Refdef,aim:[3]f64)->(x,y:f32,visible:bool) {
+    if v.width<=0 || v.height<=0 || v.fov_x<=0 || v.fov_y<=0 || d.scale<=0 do return
+    delta:=api.Vec{f32(aim.x),f32(aim.y),f32(aim.z)}*32-v.view_origin
+    z:=move.dot(delta,v.view_axis[0])
+    if z<=0 do return
+    side:=move.dot(delta,v.view_axis[1])/(z*math.tan(v.fov_x*(math.PI/360)))
+    up:=move.dot(delta,v.view_axis[2])/(z*math.tan(v.fov_y*(math.PI/360)))
+    x=(f32(v.x)+0.5*f32(v.width)*(1-side)-d.left)/d.scale
+    y=(f32(v.y)+0.5*f32(v.height)*(1-up)-d.top)/d.scale
+    visible=x>=16 && x<=1264 && y>=16 && y<=704
+    return
+}
