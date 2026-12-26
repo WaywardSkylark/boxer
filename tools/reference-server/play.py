@@ -125,7 +125,7 @@ class Match:
                         net_ip="127.0.0.1", net_port=port, net_enabled=1, ttycon=0,
                         bot_enable=0, sv_pure=1, sv_maxclients=self.count,
                         g_log="games.log", g_logsync=1, g_gametype=self.mode, **self.settings)
-        cmd = [self.args.ref or "build/iodinquake3"]
+        cmd = [self.args.ref or "build/boxer"]
         for key, val in settings.items():
             cmd.extend(["+set", key, str(val)])
         with self.logfile.open("w") as log:

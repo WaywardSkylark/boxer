@@ -37,7 +37,7 @@ echo 'Two identical PNGs'
 cat > "$XDG_RUNTIME_DIR/config" <<'CFG'
 xwayland disable
 output * mode 1280x720
-for_window [title="^iOdinquake3$"] floating enable
+for_window [title="^Boxer$"] floating enable
 CFG
 WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
     sway -d -c "$XDG_RUNTIME_DIR/config" >build/sway.log 2>&1 &

@@ -29,13 +29,13 @@ Pass a third argument `scene` to check.sh to send the same module calls through 
 ## Window and dedicated modes
 
 ```sh
-odin build src -thread-count:2 -o:speed -out:build/iodinquake3
-build/iodinquake3 +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set r_validation 1
-build/iodinquake3 +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set r_validation 1 +map q3dm1
-build/iodinquake3 +set dedicated 1 +set fs_basepath "$GAME" +set net_port 0 +set g_log "" +map q3dm1
+odin build src -thread-count:2 -o:speed -out:build/boxer
+build/boxer +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set r_validation 1
+build/boxer +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set r_validation 1 +map q3dm1
+build/boxer +set dedicated 1 +set fs_basepath "$GAME" +set net_port 0 +set g_log "" +map q3dm1
 ```
 
-Use a fresh writable directory for TEST_HOME. Without an override, the client uses its own iodinquake3 directory under the per-user local data directory on Linux or APPDATA on Windows. It writes q3config.cfg on changes to archived variables or key bindings. The browser uses the native servercache.dat layout for IPv4 global and favourite entries. The browser requests the master list on globalservers. The default IPv4 socket also carries LAN broadcasts, ping and status requests.
+Use a fresh writable directory for TEST_HOME. Without an override, the client uses its own boxer directory under the per-user local data directory on Linux or APPDATA on Windows. It writes q3config.cfg on changes to archived variables or key bindings. The browser uses the native servercache.dat layout for IPv4 global and favourite entries. The browser requests the master list on globalservers. The default IPv4 socket also carries LAN broadcasts, ping and status requests.
 
 The client restarts the renderer on level registration, including transitions to the menu. The window survives, with resize events coalesced before restarting so the modules receive updated dimensions. Loading is synchronous. The console slides at scr_conspeed after the cinematic update and uses the fixed-width character atlas. The mixer uses installed WAV assets and PCM from RoQ files. Cinematic frames are uploaded by slot, with wall video names supplied by the scene.
 
@@ -53,7 +53,7 @@ Set GAME to the directory containing baseq3. Keep the same TEST_HOME for each la
 
 ```sh
 TEST_HOME=$(mktemp -d)
-client=(build/iodinquake3 +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set net_port 0)
+client=(build/boxer +set fs_basepath "$GAME" +set fs_homepath "$TEST_HOME" +set net_port 0)
 "${client[@]}" +set r_fullscreen 0 +map q3dm1
 "${client[@]}" +set r_fullscreen 1 +map q3dm1
 "${client[@]}" +cinematic intro.RoQ
@@ -88,7 +88,7 @@ Use `in_availableJoysticks` to list gamepads. Set `in_joystickNo` to the zero-ba
 For a browser join, start a loopback server in a separate terminal, then launch the client with a favourite:
 
 ```sh
-build/iodinquake3 +set dedicated 1 +set fs_basepath "$GAME" +set net_ip 127.0.0.1 +set net_port 27961 +set g_log "" +map q3dm1
+build/boxer +set dedicated 1 +set fs_basepath "$GAME" +set net_ip 127.0.0.1 +set net_port 27961 +set g_log "" +map q3dm1
 "${client[@]}" +set server1 127.0.0.1:27961 +set ui_browserShowEmpty 1 +set ui_browserMaster 7
 ```
 

@@ -243,7 +243,7 @@ run :: proc(a: ^App) -> engine.Kind {
 	if a.o.inspect { return inspect(a) }
 	if a.o.png == "" {
 		if !sdl.Init({.VIDEO}) { return engine.raise_error(&a.e.errors,.Fatal,string(sdl.GetError())) }
-		a.window = sdl.CreateWindow("iOdinquake3 map viewer",960,600,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
+		a.window = sdl.CreateWindow("Boxer map viewer",960,600,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
 		if a.window == nil { return engine.raise_error(&a.e.errors,.Fatal,string(sdl.GetError())) }
 	}
 	initialize(a) or_return

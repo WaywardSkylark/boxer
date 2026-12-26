@@ -83,8 +83,9 @@ current game's home folder. Use `rehashbans` after editing the file.
 Each line holds 0 for a ban or 1 for an exception, the IPv4 address and
 the prefix length, separated by spaces. An empty filename disables saving.
 
-The client stores settings in `~/.local/share/iodinquake3` on Linux and
-`%APPDATA%\iodinquake3` on Windows. Use `+set fs_homepath` with a separate
+The Boxer client stores settings in `~/.local/share/boxer` on Linux and
+`%APPDATA%\boxer` on Windows. It starts with a fresh profile and does
+not import settings from iOdinquake3. Use `+set fs_homepath` with a separate
 writable directory to isolate a profile or give a dedicated server a home.
 Connections negotiate protocol 71 or the original 1.32 protocol 68.
 Use `+set com_legacyprotocol 0` to disable fallback or `+set com_protocol 68`

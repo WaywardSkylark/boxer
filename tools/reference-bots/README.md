@@ -166,7 +166,7 @@ mkdir -p build/bots
 odin build tools/reference-bots/match -thread-count:2 -o:speed -out:build/bots/match
 python3 tools/reference-bots/match.py "$Q3_ROOT" q3dm1
 python3 tools/reference-bots/match.py "$Q3_ROOT" q3dm17
-python3 tools/reference-bots/program.py "$Q3_ROOT" build/iodinquake3
+python3 tools/reference-bots/program.py "$Q3_ROOT" build/boxer
 ```
 
 The match driver uses the dedicated server's normal command buffer, game

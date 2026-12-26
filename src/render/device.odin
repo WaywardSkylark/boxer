@@ -68,7 +68,7 @@ check :: proc(r: ^Renderer, result: vk.Result, operation: string) -> engine.Kind
 // video driver nor a window-system extension.
 start :: proc(r: ^Renderer, errors: ^engine.Errors, window: ^sdl.Window, vsync := true, validation := false, textures:=Texture_Settings{picmip=1}) -> engine.Kind {
 	r^ = {gamma=1,textures=textures, errors = errors, window = window, vsync = vsync, dirty = true}
-	app := vk.ApplicationInfo{sType = .APPLICATION_INFO, pApplicationName = "iOdinquake3", apiVersion = vk.API_VERSION_1_2}
+	app := vk.ApplicationInfo{sType = .APPLICATION_INFO, pApplicationName = "Boxer", apiVersion = vk.API_VERSION_1_2}
 	info := vk.InstanceCreateInfo{sType = .INSTANCE_CREATE_INFO, pApplicationInfo = &app}
 	layer: cstring = "VK_LAYER_KHRONOS_validation"
 	if validation {
