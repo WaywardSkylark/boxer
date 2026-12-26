@@ -31,10 +31,12 @@ Session :: struct {
     noclip:bool,
     models:[dynamic]Brush,
     space:Space,
+    valley:^Valley, // nil for a map in one piece
     time:i32,
 }
 
 clear :: proc(s:^Session) {
+    stop_cells(s)
     for m in s.maps { delete(m.name); delete(m.title) }
     delete(s.maps)
     delete(s.message)
@@ -74,6 +76,8 @@ catalog :: proc(s:^Session,fs:^files.System,r:^api.Calls)->core.Kind {
         if len(filename)<=4 || !files.suffix(filename,".bsp") do continue
         name:=filename[:len(filename)-4]
         if !files.safe_path(name) || strings.contains_any(name,";\"\n\r") do continue
+        // One cell of a map in cells is no map to choose.
+        if i:=strings.last_index_byte(name,'/');i>0 && has(fs,fmt.tprintf("maps/%s.list",name[:i])) do continue
         label:=title(fs,name) or_return
         append(&s.maps,Map{name=strings.clone(name),title=label})
         if r.register_shader_no_mip!=nil {

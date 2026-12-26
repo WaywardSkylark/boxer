@@ -219,6 +219,7 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     if p.display!=nil { w=&p.display.scene.bsp }
     else { sh.load_world(&p.modules,path) or_return }
     own.start(s,w,r,&p.engine.errors) or_return
+    own.start_cells(s,&p.fs,&p.engine.errors) or_return
     own_assets(p) or_return
     c.set(&p.shell.console,"mapname",name,.Engine) or_return
     return end_level(p)
@@ -239,6 +240,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     animate_console(p,elapsed)
     begin_frame(p) or_return
     if p.own.walking {
+        own.move_cells(s,&p.engine.errors) or_return
         own.tick(s,h,i32(p.wall),elapsed)
         own.view(s,&m.render,&m.config,h) or_return
     }

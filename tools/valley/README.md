@@ -53,9 +53,21 @@ Each line is a name, a position, pitch and yaw.
 - **From afar** the ground is a grid of 16 m, houses are boxes with a roof, trees three or six triangles. Posts are left out.
 - All trees and posts are built in. A cell's file is at most 1.5 MB, the largest one of the large valley 1 MB.
 
-The program can't load these cells yet. One of them alone opens like any map.
+`devmap valley_small_cells` starts a walk. Cells up to 512 m around the player are loaded on a thread of their own and go again
+beyond 640 m, within 128 MB (src/own/valley.odin). When the ground nearer than 32 m isn't there yet, the player's
+time stands still. **The cells aren't drawn yet**, only the sky and the water. One cell alone opens like any map.
+A cell with curves, areas or over 128 surfaces is refused.
 
 ## Checking and measuring
+
+```sh
+build/valley-measure ROOT HOME valley_large_cells drive       # 40 seconds; drive-all is the whole road
+build/valley-measure ROOT HOME valley_large_cells drive-cold  # Linux: files read from the disk, not from memory
+```
+
+`drive` moves along the road at 30 m/s in real time, without a window and without drawing. It fails if the ground was missing
+once, if cells took over 2 ms of the main thread (99th percentile), or if memory grew after five times there and back.
+It also prints how long reading one file took.
 
 `build/valley-same base small` (from tools/valley/same) compares the valley in one map, written with 0 objects, with its
 cells: every triangle, and every step of a walk along the road and of 1,500 jumps over borders and corners of cells.
