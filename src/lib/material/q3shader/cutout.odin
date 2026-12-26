@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package q3shader
+
+import "core:strings"
+
+@(private)
+stem :: proc(name:string) -> string {
+	for suffix in ([4]string{".jpg",".jpeg",".png",".tga"}) {
+		if len(name)>=len(suffix) && strings.equal_fold(name[len(name)-len(suffix):],suffix) {
+			return name[:len(name)-len(suffix)]
+		}
+	}
+	return name
+}
+
+@(private)
+same_path :: proc(a,b:string) -> bool {
+	if len(a)!=len(b) do return false
+	for i in 0..<len(a) {
+		x,y:=a[i],b[i]
+		if x=='\\' do x='/'
+		if y=='\\' do y='/'
+		if x>='A' && x<='Z' do x+=32
+		if y>='A' && y<='Z' do y+=32
+		if x!=y do return false
+	}
+	return true
+}
+
+// Mesh import only. Find the first matching section with an alpha test,
+// using the last recognized test within that section. Accept compact braces
+// and unknown directives. Compare ASCII paths without image extensions.
+// Returns GT0, LT128, GE128 or zero. Neither argument is retained.
+cutout :: proc(text,image:string) -> u32 {
+	c:=Cursor{rest=text,split_braces=true}
+	want:=stem(image)
+	for {
+		name:=word(&c,true)
+		if name=="" do return 0
+		if name=="{" || name=="}" do continue
+		for {
+			v:=word(&c,true)
+			if v=="" do return 0
+			if v=="{" do break
+		}
+		depth:=1
+		result:u32
+		for depth>0 {
+			switch key(&c,true) {
+			case "":return 0
+			case "{":depth+=1
+			case "}":depth-=1
+			case "alphafunc":
+				switch key(&c,true) {
+				case "gt0":result=GT0
+				case "lt128":result=LT128
+				case "ge128":result=GE128
+				}
+			}
+		}
+		if result!=0 && same_path(stem(name),want) do return result
+	}
+}

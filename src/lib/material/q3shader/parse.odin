@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Adapted from Quake III Arena tr_shader.c.
 // Copyright (C) 1999-2005 Id Software, Inc.
-package script
+package q3shader
 
 import "core:strings"
 
+@(private)
 surface :: proc(s:^Shader,k:string) {
 	switch k {
 	case "lava":s.contents|=8
@@ -42,6 +43,7 @@ surface :: proc(s:^Shader,k:string) {
 	}
 }
 
+@(private)
 deform :: proc(c:^Cursor,s:^Shader) {
 	k:=key(c)
 	if k=="" || s.deform_count==len(s.deforms) {return}
@@ -76,7 +78,7 @@ deform :: proc(c:^Cursor,s:^Shader) {
 }
 
 // Parse before FinishShader so reference checks can distinguish explicit
-// commands from defaults. All strings live as long as the script library.
+// commands from defaults. Strings borrow body for as long as the shader is used.
 parse :: proc(body:string,s:^Shader) -> bool {
 	s^={}
 	c:=Cursor{rest=body}
