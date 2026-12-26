@@ -360,7 +360,17 @@ download_install :: proc(t:^testing.T) {
     crc:[4]byte
     endian.unchecked_put_u32le(crc[:],hash.crc32([]byte{1}))
     sum:=i32(block_checksum(crc[:]))
+    install_download :: proc(fs:^System,path:string,data:[]byte,check:i32)->bool {
+        d:=begin_download(fs,path,check)
+        if d==nil do return false
+        if !write_download(d,data) { end_download(d); return false }
+        return end_download(d,len(data))
+    }
     path:="mod/map.pk3"
+    partial:=begin_download(&s,path,sum)
+    testing.expect(t,write_download(partial,data[:4]) && !end_download(partial))
+    partial=begin_download(&s,path,sum)
+    testing.expect(t,write_download(partial,data) && !end_download(partial,len(data)+1))
     testing.expect(t,!install_download(&s,path,data,sum~1))
     testing.expect(t,!install_download(&s,path,data[:len(data)-1],sum))
     testing.expect(t,install_download(&s,path,data,sum))

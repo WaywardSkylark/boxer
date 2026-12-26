@@ -32,7 +32,7 @@ release :: proc(h: w.HANDLE) {
 }
 
 // Every ancestor stays held until the replacement completes.
-replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) -> bool {
+replace_home :: proc(home, path: string, data: []byte) -> bool {
 	h, held := hold(home)
 	if !held { return false }
 	defer release(h)
@@ -40,7 +40,7 @@ replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) ->
 		child := strings.join([]string{home, path[:slash]},"\\")
 		defer delete(child)
 		_ = os.make_directory(child)
-		return replace_home(child, path[slash+1:], data,download_sum)
+		return replace_home(child, path[slash+1:], data)
 	}
 	name := strings.join([]string{home, path},"\\")
 	defer delete(name)
@@ -57,14 +57,7 @@ replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) ->
 	if err != nil { return false }
 	n, write_err := os.write(f, data)
 	closed := os.close(f)
-	if download_sum!=nil {
-        defer os.remove(tmp)
-        if write_err!=nil || n!=len(data) || closed!=nil || !verify_download(tmp,download_sum^) do return false
-        src:=w.utf8_to_utf16(tmp,context.allocator)
-        defer delete(src)
-        return len(src)>0 && bool(w.MoveFileExW(w.wstring(raw_data(src)),w.wstring(raw_data(dest)),0))
-    }
-    if write_err != nil || n != len(data) || closed != nil || os.rename(tmp, name) != nil {
+	if write_err != nil || n != len(data) || closed != nil || os.rename(tmp, name) != nil {
 		_ = os.remove(tmp)
 		return false
 	}
@@ -105,3 +98,50 @@ write_block :: proc(f:Append_File,data:[]byte,flush:bool)->bool {
            (!flush || bool(w.FlushFileBuffers(f)))
 }
 close_writer :: proc(f:Append_File)->bool { return bool(w.CloseHandle(f)) }
+
+Download_Target :: struct {
+    root,dir:w.HANDLE,
+    dest:[]u16,
+}
+begin_target :: proc(d:^Download,home,path:string)->(ok:bool) {
+    root,held:=hold(home)
+    if !held do return false
+    defer if !ok do release(root)
+    slash:=strings.index_byte(path,'/')
+    child:=strings.concatenate({home,"\\",path[:slash]})
+    defer delete(child)
+    _=os.make_directory(child)
+    dir,locked:=hold(child)
+    if !locked do return false
+    defer if !ok do release(dir)
+    name:=strings.concatenate({child,"\\",path[slash+1:]})
+    defer delete(name)
+    dest:=w.utf8_to_utf16(name,context.allocator)
+    defer if !ok do delete(dest)
+    if len(dest)==0 || w.GetFileAttributesW(w.wstring(raw_data(dest)))!=w.INVALID_FILE_ATTRIBUTES do return false
+    leaf:=save_sibling()
+    defer delete(leaf)
+    temp:=strings.concatenate({child,"\\",leaf})
+    defer if !ok do delete(temp)
+    wide:=w.utf8_to_utf16(temp,context.allocator)
+    defer delete(wide)
+    if len(wide)==0 do return false
+    f:=w.CreateFileW(w.wstring(raw_data(wide)),w.GENERIC_WRITE,0,nil,w.CREATE_NEW,w.FILE_ATTRIBUTE_NORMAL,nil)
+    if f==w.INVALID_HANDLE_VALUE do return false
+    d.target,d.file,d.temp=Download_Target{root,dir,dest},f,temp
+    return true
+}
+
+end_target :: proc(d:^Download,publish:bool)->bool {
+    t:=d.target
+    defer release(t.root)
+    defer release(t.dir)
+    defer delete(t.dest)
+    if publish {
+        src:=w.utf8_to_utf16(d.temp,context.allocator)
+        defer delete(src)
+        if len(src)>0 && w.MoveFileExW(w.wstring(raw_data(src)),w.wstring(raw_data(t.dest)),0) do return true
+    }
+    os.remove(d.temp)
+    return false
+}

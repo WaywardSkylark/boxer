@@ -30,6 +30,7 @@ Client :: struct {
     bot: bool,
     address: net.Address,
     channel: p.Channel,
+    download: Transfer,
     assembly: [p.MAX_MESSAGE]byte,
     fragments: []byte,
     fragment_due: int,
@@ -169,6 +170,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_hostname","UnnamedPlayer",c.SERVERINFO},{"mapname","",c.SERVERINFO|c.ROM},
         {"protocol","71",c.SERVERINFO|c.ROM},{"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},
         {"sv_serverid","0",c.SYSTEMINFO|c.ROM},{"sv_pure","1",c.SYSTEMINFO|c.LATCH},
+        {"sv_allowDownload","0",c.SERVERINFO},{"sv_dlURL","",c.SERVERINFO|c.ARCHIVE},
         {"sv_banFile","serverbans.dat",c.ARCHIVE|c.PROTECTED},
         {"g_gametype","0",c.SERVERINFO|c.LATCH},{"sv_fps","20",0},{"sv_timeout","200",0},
         {"sv_zombietime","2",0},{"sv_reconnectlimit","3",0},{"sv_floodProtect","1",c.SERVERINFO},
@@ -277,6 +279,7 @@ begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
     s.console.modified |= c.SERVERINFO|c.SYSTEMINFO
     for &cl in s.clients {
         if cl.state < .Connected do continue
+        cl.download={}
         cancel_fragments(&cl)
         cl.state,cl.delta,cl.gamestate,cl.pure = .Connected,-1,-1,false
         cl.last,cl.pending,cl.old_time = {},{},old_time

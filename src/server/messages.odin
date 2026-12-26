@@ -186,6 +186,7 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string,expire := false) -> core.Kind
     if cl.bot { free_bot(s,cl.number); return .None }
     queue(cl,final)
     cancel_fragments(cl)
+    cl.download={}
     cl.state = .Zombie
     population_changed(s,false)
     delete(cl.userinfo)
@@ -244,6 +245,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
             if s.now>=cl.fragment_due do send_payload(s,&cl,cl.fragments)
             continue
         }
+        if cl.download.pak!=nil { send_download(s,&cl); continue }
         if cl.state != .Connected && s.now >= cl.next_snapshot do send_snapshot(s,&cl) or_return
     }
     return .None

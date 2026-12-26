@@ -5,7 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:strconv"
 
-DOWNLOAD_LIMIT :: 64<<20
+DOWNLOAD_LIMIT :: 512<<20
 
 // One game directory and a literal archive name. The name must also fit
 // in a reliable command and an HTTP request without quoting.
@@ -70,8 +70,34 @@ verify_download :: proc(path:string,sum:i32)->bool {
     return p.sum==sum
 }
 
-install_download :: proc(fs:^System,path:string,data:[]byte,sum:i32)->bool {
-    if fs.home=="" || !download_name(path) || len(data)==0 || len(data)>DOWNLOAD_LIMIT do return false
-    expected:=sum
-    return replace_home(fs.home,path,data,&expected)
+Download :: struct {
+    target:Download_Target,
+    file:Append_File,
+    temp:string,
+    sum:i32,
+    written:int,
+}
+
+begin_download :: proc(fs:^System,path:string,sum:i32)->^Download {
+    if fs.home=="" || !download_name(path) do return nil
+    d:=new(Download)
+    d.sum=sum
+    if !begin_target(d,fs.home,path) { free(d); return nil }
+    return d
+}
+
+write_download :: proc(d:^Download,data:[]byte)->bool {
+    if d==nil || len(data)>DOWNLOAD_LIMIT-d.written || !write_block(d.file,data,false) do return false
+    d.written+=len(data)
+    return true
+}
+
+// Passing zero cancels. No final name exists until the exact byte count
+// and the package checksum have both been checked.
+end_download :: proc(d:^Download,expected:=0)->bool {
+    if d==nil do return false
+    defer free(d)
+    defer delete(d.temp)
+    valid:=close_writer(d.file) && expected>0 && d.written==expected && verify_download(d.temp,d.sum)
+    return end_target(d,valid)
 }

@@ -6,7 +6,7 @@ import l "core:sys/linux"
 
 // Resolve one component at a time relative to an already-open directory.
 // Never truncate a user-supplied inode, even if the final name is a hard link.
-replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) -> bool {
+replace_home :: proc(home, path: string, data: []byte) -> bool {
 	dir,rest,ok_dir := parent(home,path)
 	if !ok_dir { return false }
 	defer l.close(dir)
@@ -15,7 +15,6 @@ replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) ->
 	info: l.Stat
 	stat := l.fstatat(dir, name, &info, {.SYMLINK_NOFOLLOW})
 	if stat == .NONE {
-		if download_sum!=nil do return false
 		if info.mode & l.S_IFMT != l.S_IFREG { return false }
 	} else if stat != .ENOENT { return false }
 	tmp := save_sibling()
@@ -33,14 +32,7 @@ replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) ->
 		n += written
 	}
 	if l.close(f) != .NONE || n != len(data) { return false }
-	if download_sum!=nil {
-        sibling:=strings.concatenate({home,"/",path[:len(path)-len(rest)],tmp})
-        defer delete(sibling)
-        if !verify_download(sibling,download_sum^) do return false
-        ok=l.renameat2(dir,temp,dir,name,{.NOREPLACE})==.NONE
-    } else {
-        ok = l.renameat(dir, temp, dir, name) == .NONE
-    }
+	ok = l.renameat(dir, temp, dir, name) == .NONE
 	return ok
 }
 
@@ -96,3 +88,34 @@ write_block :: proc(f:Append_File,data:[]byte,flush:bool)->bool {
     return !flush || l.fsync(f)==.NONE
 }
 close_writer :: proc(f:Append_File)->bool { return l.close(f)==.NONE }
+
+Download_Target :: struct {
+    dir:l.Fd,
+    tmp,dest:cstring,
+}
+begin_target :: proc(d:^Download,home,path:string)->(ok:bool) {
+    dir,name,valid:=parent(home,path)
+    if !valid do return false
+    defer if !ok do l.close(dir)
+    tmp:=save_sibling()
+    defer delete(tmp)
+    target:=Download_Target{dir,strings.clone_to_cstring(tmp),strings.clone_to_cstring(name)}
+    defer if !ok { delete(target.tmp); delete(target.dest) }
+    info:l.Stat
+    if l.fstatat(dir,target.dest,&info,{.SYMLINK_NOFOLLOW})!=.ENOENT do return false
+    f,e:=l.openat(dir,target.tmp,{.WRONLY,.CREAT,.EXCL,.NOFOLLOW,.CLOEXEC},{.IRUSR,.IWUSR})
+    if e!=.NONE do return false
+    d.target,d.file=target,f
+    d.temp=strings.concatenate({home,"/",path[:len(path)-len(name)],tmp})
+    return true
+}
+
+end_target :: proc(d:^Download,publish:bool)->bool {
+    t:=d.target
+    defer l.close(t.dir)
+    defer delete(t.tmp)
+    defer delete(t.dest)
+    if publish && l.renameat2(t.dir,t.tmp,t.dir,t.dest,{.NOREPLACE})==.NONE do return true
+    l.unlinkat(t.dir,t.tmp,{})
+    return false
+}

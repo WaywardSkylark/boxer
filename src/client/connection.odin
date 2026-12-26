@@ -20,6 +20,7 @@ set :: proc(l:^Line,s:string) { l.n=copy(l.bytes[:],s) }
 // to the connection. The sender must consume each datagram before returning.
 Client :: struct {
     state:State,
+    download:Download,
     generation:int,
     host:rawptr,
     send:Send,
@@ -62,6 +63,7 @@ begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:in
     set(&game,gamename)
     set(&saved,info)
     send,host,fs,address:=cl.send,cl.host,cl.fs,peer
+    cancel_download(cl)
     mem.zero(cl,size_of(Client))
     cl.send,cl.host,cl.fs=send,host,fs
     cl.protocol,cl.gamename=protocol,game
@@ -177,6 +179,7 @@ disconnect :: proc(cl:^Client,reason:string) {
     if cl.state>=.Connected && !cl.playback && queue(cl,"disconnect") {
         for _ in 0..<3 do write_packet(cl)
     }
+    cancel_download(cl)
     cl.state=.Offline
     set(&cl.reason,reason)
     if cl.fs!=nil do files.set_pure(cl.fs,nil)

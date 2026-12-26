@@ -80,7 +80,9 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
                                      c.integer(args[3]),sums[:len(args)-6],c.integer(args[len(args)-1]))
         if result == .Reject do return drop(s,cl,"Cannot validate pure client!")
         if result == .Accept do cl.pure = true
-    case "donedl": return prime(s,cl)
+    case "download","stopdl","nextdl": return download_command(s,cl,args)
+    case "donedl":
+        if cl.state==.Primed { cl.download={}; return prime(s,cl) }
     case:
         if cl.state != .Active || (cl.address.address != nil && s.now < cl.next_command && number(s,"sv_floodProtect") != 0) do return .None
         cl.next_command = s.now+1000
@@ -107,6 +109,7 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
         client_command(s,cl,line) or_return
         if cl.state == .Zombie do return .None
     }
+    if cl.download.pak!=nil do return .None
     if input.moves == 0 do return .None
     cl.delta = input.delta ? cl.message : -1
     f := &cl.history[cl.message&31]
