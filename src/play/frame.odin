@@ -172,6 +172,7 @@ udp_events :: proc(p:^Program)->core.Kind {
 
 events :: proc(p:^Program)->core.Kind {
     if p.events!=nil do p.events(p) or_return
+    if local_game(p) do return c.execute(&p.shell.console)
     udp_events(p) or_return
     buf:[protocol.MAX_MESSAGE+1]byte
     for {
@@ -222,6 +223,7 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     if m.timed do m.events+=time.tick_since(m.stamp)
     when FRAME_RECORD>0 do mark(.Events)
     if p.quit do return .None
+    if local_game(p) do return own_frame(p,elapsed)
     ms:=sv.simulation_msec(&s.console,elapsed,p.server.game!=nil ? 200 : 5000)
     when FRAME_RECORD>0 do mark(.Other)
     // The Team Arena UI requests shutdown when it opens the result page.

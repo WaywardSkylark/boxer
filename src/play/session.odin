@@ -210,6 +210,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     case c.same(cmd,"map"),c.same(cmd,"devmap"),c.same(cmd,"spmap"),c.same(cmd,"spdevmap"):
         if arg=="" do return .None
         leave(p) or_return
+        if p.own.missing_game do return own_map(p,arg)
         single:=c.same(cmd,"spmap") || c.same(cmd,"spdevmap")
         if single {
             c.set(con,"g_gametype","2",.Engine) or_return
@@ -225,6 +226,12 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         c.set(con,"sv_running","1",.Engine) or_return
         return connect(p,"localhost",{})
     case c.same(cmd,"map_restart"):
+        if p.own.walking {
+            name:=strings.clone(p.own.session.path)
+            defer delete(name)
+            leave(p) or_return
+            return own_map(p,name)
+        }
         return sv.restart_map(srv,arg=="" ? 5 : c.integer(arg))
     case c.same(cmd,"connect"),c.same(cmd,"reconnect"):
         if c.same(cmd,"reconnect") do arg=p.address
@@ -245,6 +252,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         }
         if c.same(cmd,"snd_restart") do open_audio(&p.audio,number(p,"s_initsound")!=0)
         c.set(con,"cl_paused","0",.Engine) or_return
+        if p.own.walking do return command(con,[]string{"map_restart","0"})
         if x.state>=.Primed {
             if !x.playback do cl.queue(x,"vdr")
             return load_game(p,true)

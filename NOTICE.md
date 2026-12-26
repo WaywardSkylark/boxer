@@ -18,6 +18,7 @@ tables and corresponding reference fixtures.
 | src/files | qcommon/files.c and file formats in qfiles.h |
 | src/net, src/protocol | qcommon/net_ip.c, net_chan.c, msg.c, huffman.c, shared state and packet layouts |
 | src/world | qcommon/cm_*.c and BSP file layouts |
+| src/own/move | id Software, Quake III Arena game/bg_pmove.c and game/bg_slidemove.c |
 | src/vm | qcommon/vm.c and vm_interpreted.c |
 | src/server | server/sv_*.c and game module imports |
 | src/client, src/shell, src/play | client/cl_*.c, client input and console code, SDL event handling and game module imports |
