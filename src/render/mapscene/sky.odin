@@ -74,6 +74,10 @@ sky_indices :: proc(s:^Scene,r:Sky_Cells,start:u32) {
 }
 
 draw_outer :: proc(s:^Scene) {
+	// With haze, let opaque terrain cover the sky before shading it.
+	// Keep the sky together with any cloud layers and ahead of water.
+	order:=f32(2)
+	if s.air.enabled && len(s.clouds)==0 do order=3.5
 	for pic,i in s.sky {
 		r:=sky_cells(s.sky_bounds[i])
 		if r.left>=r.right || r.top>=r.bottom {continue}
@@ -86,7 +90,7 @@ draw_outer :: proc(s:^Scene) {
 				append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
 			}
 		}
-		append(&s.batches,Batch{pic,u32(first),u32(len(s.indices)-first),true,0,base,2,false,0,false,false})
+		append(&s.batches,Batch{pic,u32(first),u32(len(s.indices)-first),true,0,base,order,false,0,false,false})
 	}
 }
 

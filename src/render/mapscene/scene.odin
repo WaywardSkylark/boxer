@@ -23,6 +23,7 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool }
 Scene :: struct {
+	air: Atmosphere,
 	copies:Copy_State,
 	owner:^Game,
 	reverse_depth:bool,
@@ -178,6 +179,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	s.w, s.cluster, s.tile_count = w,-2,1
 	s.map_first=len(s.sources)
 	s.grid=grid_for_world(w)
+	s.air=atmosphere(w.entities)
 	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
 	if !game_owned do s.settings=defaults

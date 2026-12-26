@@ -75,7 +75,10 @@ skipped_frame_and_device_loss :: proc(t: ^testing.T) {
 
 @(test)
 complete_shader_modules :: proc(t: ^testing.T) {
-	modules := [2][]byte{#load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv")}
+	modules := [?][]byte{
+		#load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv"),
+		#load("shaders/map.frag.spv"), #load("shaders/haze_map.frag.spv"),
+	}
 	for bytes in modules {
 		words := shader_words(bytes)
 		defer delete(words)
