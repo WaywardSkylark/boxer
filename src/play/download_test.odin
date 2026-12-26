@@ -2,6 +2,7 @@
 package play
 
 import "core:testing"
+import ip "core:net"
 
 @(test)
 download_headers :: proc(t:^testing.T) {
@@ -29,4 +30,11 @@ download_timeout :: proc(t:^testing.T) {
     testing.expect(t,download_progress(p)==.None)
     p.wall+=1
     testing.expect(t,download_progress(p)==.Drop)
+}
+
+@(test)
+shared_address_space :: proc(t:^testing.T) {
+    for b in ([]u8{63,64,127,128}) {
+        testing.expect(t,private_destination({address=ip.IP4_Address{100,b,0,1}})==(b==64 || b==127))
+    }
 }

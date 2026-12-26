@@ -85,13 +85,18 @@ http_target :: proc(url:string)->(authority,path,err:string) {
     return rest[:slash],rest[slash:],""
 }
 
+private_destination :: proc(peer:net.Address)->bool {
+    addr,v4:=peer.address.(ip.IP4_Address)
+    return net.local_address(peer) || (v4 && addr[0]==100 && addr[1]>=64 && addr[1]<128)
+}
+
 http_get :: proc(h:^HTTP)->(redirect,err:string) {
     host,path,problem:=http_target(h.url)
     if problem!="" do return "",problem
     peer,ok:=net.resolve(host,80)
     addr,v4:=peer.address.(ip.IP4_Address)
     if !ok || !v4 || addr[0]==0 || addr[0]>=224 ||
-       (net.local_address(peer) && !net.local_address(h.peer)) { return "","Invalid HTTP destination" }
+       (private_destination(peer) && !net.local_address(h.peer)) { return "","Invalid HTTP destination" }
     if sync.atomic_load(&h.cancelled) do return "","Cancelled"
     socket,connect_err:=ip.dial_tcp(peer)
     if connect_err!=nil do return "","HTTP connection failed"

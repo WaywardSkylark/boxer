@@ -152,5 +152,7 @@ directories and loopback sockets. Build the dedicated executable from
 `src` and the headless client from `tools/reference-play`. Use `udp` to
 transfer, compare the installed bytes and join a pure match. Use `cancel`
 to press Escape during the transfer or `http` to follow a local redirect.
+Use `version` for two versions of the same package and `https` or `invalid`
+for UDP fallback when a mirror cannot be used.
 The UDP test can use ioq3ded as SERVER. Use `reference` with ioquake3 as
 CLIENT to test reception by that engine with offscreen software rendering.

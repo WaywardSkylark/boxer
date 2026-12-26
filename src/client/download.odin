@@ -26,7 +26,9 @@ download_block :: proc(cl:^Client,m:^p.Message)->bool {
         if !cl.playback do queue(cl,"stopdl")
         return false
     }
-    if block==0 && d.block==0 {
+    // A resent first block still carries the size. After the receive window,
+    // zero is a wrapped block number and has no size prefix.
+    if block==0 && d.block<=48 {
         size:=int(read(m,32))
         if m.failed do return false
         if size<0 {
@@ -36,8 +38,8 @@ download_block :: proc(cl:^Client,m:^p.Message)->bool {
             if d.error.n==0 do set(&d.error,"Download refused.")
             return true
         }
-        if size==0 || size>files.DOWNLOAD_LIMIT || d.total!=0 do return false
-        d.total=size
+        if size==0 || size>files.DOWNLOAD_LIMIT do return false
+        if d.block==0 do d.total=size
     }
     size:=int(read(m,16))
     if m.failed || size>1024 || size<0 do return false

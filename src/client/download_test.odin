@@ -22,7 +22,7 @@ download_blocks :: proc(t:^testing.T) {
         m:=p.Message{data=buf[:]}
         p.write_bits(&m,x.seq,32)
         p.write_bits(&m,6,8)
-        p.write_bits(&m,i,16)
+        p.write_bits(&m,i&0xffff,16)
         if i==0 do p.write_bits(&m,size,32)
         p.write_bits(&m,i32(len(data)),16)
         p.write_data(&m,transmute([]byte)data)
@@ -43,6 +43,12 @@ download_blocks :: proc(t:^testing.T) {
     x.download.active=true
     x.download.sink=files.begin_download(&fs,"mod/test.pk3",0)
     testing.expect(t,block(x,0,5,"ab"))
+    for index in ([]int{1,48}) {
+        x.download.block=index
+        testing.expect(t,block(x,0,5,"ab") && x.download.received==2 && x.download.block==index)
+    }
+    x.download.block=65536
+    testing.expect(t,block(x,65536,0,"cde") && x.download.received==5 && x.download.block==65537)
     disconnect(x,"cancel")
     testing.expect(t,x.download.sink==nil && !x.download.active)
 }

@@ -11,7 +11,7 @@ import "../files"
 import sh "../shell"
 
 Downloads :: struct {
-    busy,waiting:bool,
+    busy,waiting,udp:bool,
     path:string,
     count,stamp:int,
     http:^HTTP,
@@ -51,7 +51,16 @@ next_download :: proc(p:^Program,again:bool)->core.Kind {
         }
         if p.fs.home=="" { delete(path); return fail(p,"Downloads need a writable home folder") }
         d^={busy=true,path=path,stamp=p.wall}
-        x.download.sink=files.begin_download(&p.fs,path,sum)
+        // Keep the advertised name on the wire even if a different version
+        // already occupies the local name.
+        target:=path
+        for m in p.fs.mounts {
+            if m.pak!=nil && files.same(m.game,game) && files.same(m.name,name[len(game)+1:]) {
+                target=fmt.tprintf("%s.%08x.pk3",name,u32(sum))
+                break
+            }
+        }
+        x.download.sink=files.begin_download(&p.fs,target,sum)
         if x.download.sink==nil do return fail(p,"Cannot create package or file already exists")
         x.state=.Connected
         c.set(con,"cl_downloadName",path,.Engine) or_return
@@ -62,22 +71,28 @@ next_download :: proc(p:^Program,again:bool)->core.Kind {
         remote:=int(c.integer(cl.field(x.config[0],"sv_allowDownload")))
         url:=cl.field(x.config[0],"sv_dlURL")
         if remote&1==0 do return fail(p,"Required package missing. Server downloads disabled.")
+        d.udp=(local|remote)&4==0
         if (local|remote)&2==0 && url!="" {
-            if strings.has_prefix(url,"https://") do return fail(p,"HTTPS downloads are not supported")
             d.http=start_http(url,path,x.peer)
-            if d.http==nil do return fail(p,"Invalid or unavailable HTTP download")
-            return .None
+            if d.http!=nil do return .None
+            if !d.udp do return fail(p,"Invalid or unavailable HTTP download")
         }
-        if (local|remote)&4!=0 do return fail(p,"Required package missing. UDP downloads disabled.")
-        buf:[320]byte
-        x.download.active=true
-        if !cl.queue(x,fmt.bprintf(buf[:],"download %s",path)) do return fail(p,"Download request overflow")
-        return transmit(p)
+        return request_udp(p)
     }
     if !again do return load_game(p)
     d^={busy=true,waiting=true,stamp=p.wall}
     x.state=.Connected
     if !cl.queue(x,"donedl") do return fail(p,"Download acknowledgement overflow")
+    return transmit(p)
+}
+
+request_udp :: proc(p:^Program)->core.Kind {
+    d:=&p.downloads
+    if !d.udp do return fail(p,"Required package missing. UDP downloads disabled.")
+    d.stamp=p.wall
+    buf:[320]byte
+    p.client.download.active=true
+    if !cl.queue(&p.client,fmt.bprintf(buf[:],"download %s",d.path)) do return fail(p,"Download request overflow")
     return transmit(p)
 }
 
@@ -97,7 +112,12 @@ download_progress :: proc(p:^Program)->core.Kind {
         }
         total,count=sync.atomic_load(&d.http.total),dl.sink.written
         if done {
-            if d.http.failure!="" do return fail(p,d.http.failure)
+            if d.http.failure!="" {
+                if !d.udp || count!=0 do return fail(p,d.http.failure)
+                cancel_http(d.http)
+                d.http=nil
+                return request_udp(p)
+            }
             dl.complete=true
         }
     }

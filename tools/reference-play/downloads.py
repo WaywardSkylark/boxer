@@ -39,6 +39,13 @@ with tempfile.TemporaryDirectory() as tmp:
         threading.Thread(target=http.serve_forever,daemon=True).start()
         cmd += ["+set","sv_dlURL",f"http://127.0.0.1:{http.server_port}/redirect"]
     target = home / "fixture" / source.name
+    if mode in ("https","invalid"):
+        cmd += ["+set","sv_dlURL","https://127.0.0.1/" if mode=="https" else "invalid"]
+    if mode == "version":
+        target.parent.mkdir()
+        with zipfile.ZipFile(target,"w") as z:
+            z.writestr("sample.txt",b"previous")
+        old = target.read_bytes()
     with open(root/"server.log","w") as log, subprocess.Popen(cmd+["+map","q3dm1"],env=env,
             stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT) as srv:
         try:
@@ -69,6 +76,10 @@ with tempfile.TemporaryDirectory() as tmp:
                                env=env,check=True,timeout=48)
             if mode == "cancel":
                 assert not target.exists()
+            elif mode == "version":
+                assert target.read_bytes()==old
+                saved, = target.parent.glob("sample.????????.pk3")
+                assert saved.read_bytes()==source.read_bytes()
             else:
                 assert target.read_bytes()==source.read_bytes()
             assert not list(home.rglob("*.writing"))

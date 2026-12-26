@@ -41,10 +41,14 @@ Only packages on the server's reference list can be requested. Install the
 original game and expansion packages yourself. Each new archive must fit
 within 512 MiB. It is written to a temporary file in the game’s home
 directory, checked against the server’s package checksum and installed
-without overwriting an existing file. The checksum checks compatibility.
+without overwriting an existing file. If another version is installed, the
+new file gets a checksum suffix such as `map.1234abcd.pk3`. The checksum
+checks compatibility.
 It cannot establish that a server or the content it offers is trustworthy.
 
-HTTP requires a content length. HTTPS is unsupported. Up to three redirects
+HTTP requires a content length. If a mirror is unavailable or requires HTTPS,
+the client tries UDP when both sides allow it and no package bytes have
+arrived. Up to three redirects
 are allowed. Public servers cannot direct downloads to LAN addresses.
 A transfer with no progress for 30 seconds stops and removes the partial file.
 
