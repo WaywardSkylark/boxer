@@ -43,6 +43,20 @@ scene_calls :: proc(t:^testing.T) {
 	testing.expect(t,g.color[1]==255)
 	begin_frame(&g,101)
 	testing.expect(t,len(g.scene.batches)==0 && len(g.scene.indices)==0)
+	for reverse in ([2]bool{false,true}) {
+		g.scene.reverse_depth=reverse
+		begin_frame(&g,102)
+		testing.expect(t,api_table.render_scene(&g,&r)==.None)
+		for _ in 0..<2 {
+			testing.expect(t,api_table.draw_stretch_pic(&g,4,8,10,20,0,0,1,1,id)==.None)
+		}
+		testing.expect(t,len(g.scene.spans)==2 && len(g.scene.output)==8)
+		view:=g.scene.spans[1]
+		for v in g.scene.output {
+			clip:=view.camera.transform*[4]f32{v.pos.x,v.pos.y,v.pos.z,1}
+			testing.expect(t,clip.z==f32(reverse ? 1 : 0) && clip.w==1)
+		}
+	}
 }
 
 @(test)
