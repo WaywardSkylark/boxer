@@ -24,6 +24,7 @@ execute_configs :: proc(p:^Program,safe:bool)->core.Kind {
         c.exec(con,file,false)
         c.execute(con) or_return
         if file=="default.cfg" && p.own.missing_game do own_bindings(&p.shell)
+        if file==files.PROFILE_NAME && p.own.missing_game do new_bindings(p) or_return
         if safe do break
     }
     return .None

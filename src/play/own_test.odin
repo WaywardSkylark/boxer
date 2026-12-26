@@ -49,6 +49,14 @@ walk_controls :: proc(t:^testing.T) {
     own_bindings(h)
     testing.expect(t,h.bindings['w']=="+back")
     testing.expect(t,h.bindings[sh.key_number("PAD0_BACK")]=="toggle cg_thirdPerson")
+    // An older profile gets the new keys once, where they are free, and nothing else back.
+    e,x,f5:=int('e'),sh.key_number("PAD0_X"),sh.key_number("F5")
+    for k in ([]int{e,x,f5,int('d')}) do sh.bind_key(h,k,"")
+    sh.bind_key(h,f5,"mine")
+    testing.expect(t,new_bindings(p)==.None)
+    testing.expect(t,h.bindings[e]=="ride" && h.bindings[x]=="ride" && h.bindings[f5]=="mine" && h.bindings['d']=="")
+    sh.bind_key(h,e,"")
+    testing.expect(t,new_bindings(p)==.None && h.bindings[e]=="")
     s:=&p.own.session
     s.page,s.noclip=.Walk,true
     own_input(p)
