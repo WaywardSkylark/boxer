@@ -21,6 +21,7 @@ Walk :: struct {
 	w: physics.World,
 	m: walker.Machine,
 	d: walker.Design,
+	r: walker.Report,
 }
 
 // Hard ground, gravel and wet earth, one after the other along x.
@@ -32,7 +33,7 @@ begin :: proc(k: ^Walk) {
 		if ground == .Hard do low -= 30
 		if ground == .Wet do high += 30
 		slab := [1]physics.Shape{{solid = physics.Box{{(high - low) / 2 * METRE, 640, 32}}, place = {at = {(low + high) / 2 * METRE, 0, -32}, turn = 1}, friction = grip}}
-		if _, err := physics.create(&k.w, {number = 1 + u64(ground), kind = .Fixed, place = physics.HERE, shapes = slab[:]}); err != .None do stop("the ground", err)
+		if _, err := physics.create(&k.w, {number = (u64(ground) + 1) << 32, kind = .Fixed, place = physics.HERE, shapes = slab[:]}); err != .None do stop("the ground", err)
 	}
 	at := [3]f32{4, 0, f32(walker.height_over_ground(&k.d, 0.5))} * METRE
 	if walker.build(&k.m, &k.w, &k.d, 100, {at, 1}, METRE, 0.5) != .None do stop("the machine")
@@ -40,15 +41,16 @@ begin :: proc(k: ^Walk) {
 
 step :: proc(k: ^Walk, wish: walker.Wish) -> ms.Heard {
 	DT :: 1.0 / STEPS
-	b := ms.before(&k.m, &k.w, METRE)
 	poses := walker.steer(&k.m, &k.w, &k.d, wish, DT, METRE)
 	if walker.before(&k.m, &k.w, &k.d, &poses, DT, METRE) != .None || physics.step(&k.w, DT) != .None do stop("step")
 	walker.after(&k.m, &k.w, &k.d, DT, METRE)
-	f := walker.feel(&k.m, &k.w, &k.d, METRE)
-	if f.axes[2].z < 0.7 do stop("it fell at", f.at)
-	grounds: [walker.LEGS]ms.Ground
-	for &g, leg in grounds do g = ms.Ground(clamp(int(f.ankles[leg].x / LONG), 0, 2))
-	return ms.hear(&k.m, &k.w, &k.d, &b, grounds, DT, METRE)
+	grip :: proc(data: rawptr, on: u64) -> f64 {
+		grips := GRIPS
+		return f64(grips[ms.Ground(on >> 32 - 1)])
+	}
+	walker.look(&k.r, &k.m, &k.w, &k.d, grip, nil, DT, METRE)
+	if k.r.fallen do stop("it fell at", k.r.at)
+	return ms.hear(&k.r, &k.d)
 }
 
 // Stands, walks over the three grounds with a stop on the gravel, and stands again.
