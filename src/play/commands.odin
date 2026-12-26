@@ -30,7 +30,7 @@ client_commands :: proc(con:^c.Console)->core.Kind {
         // Use console permissions, including the server's own latch rules.
         c.set(&p.server.console,v.name,v.value,.Console)
     }
-    for name in ([]string{"path","which","dir","touchFile","gfxinfo","minimize","screenshot","screenshotJPEG","clientinfo","configstrings","model","showip","fs_openedList","fs_referencedList","sayto"}) {
+    for name in ([]string{"net_restart","path","which","dir","touchFile","gfxinfo","minimize","screenshot","screenshotJPEG","clientinfo","configstrings","model","showip","fs_openedList","fs_referencedList","sayto"}) {
         c.register(con,name,client_command)
     }
     c.get(con,"rconPassword","",c.TEMP) or_return
@@ -89,6 +89,7 @@ client_command :: proc(con:^c.Console,args:[]string)->core.Kind {
     p:=owner(con.host)
     x,cmd:=&p.client,args[0]
     switch {
+    case c.same(cmd,"net_restart"): return net.restart(&p.socket,con)
     case c.same(cmd,"path"):
         c.say(con,"Current search path:\n")
         for m in p.fs.order {

@@ -113,6 +113,33 @@ if len(sys.argv) == 2:
                 p.kill()
     print("program\tudp\tok")
 
+    with start() as p, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        try:
+            old = server_endpoint(p)
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.bind(("127.0.0.1", 0))
+                dest = probe.getsockname()
+            assert old != dest
+            p.stdin.write(f"set net_port {dest[1]}\nnet_restart\n".encode())
+            p.stdin.flush()
+            client.settimeout(0.25)
+            for _ in range(60):
+                client.sendto(b"\xff"*4+b"getinfo rebound", dest)
+                try:
+                    data, source = client.recvfrom(16384)
+                    break
+                except (TimeoutError, ConnectionResetError, socket.timeout):
+                    time.sleep(0.05)
+            else:
+                raise AssertionError("No reply on the new port")
+            assert source == dest and b"q3dm17" in data and b"rebound" in data
+            p.communicate(b"quit\n", timeout=10)
+            assert p.returncode == 0
+        finally:
+            if p.poll() is None:
+                p.kill()
+    print("program\tnet_restart\tok")
+
     if os.name == "posix":
         with start() as p, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
             try:

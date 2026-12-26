@@ -79,11 +79,31 @@ status :: proc(s: ^Server) {
     c.say(con,"\n")
 }
 
+kick_group :: proc(s:^Server,bots_only:bool)->core.Kind {
+    for &cl in s.clients {
+        if cl.bot || (!bots_only && cl.address.address!=nil) do drop(s,&cl,"was kicked") or_return
+    }
+    return .None
+}
+
 admin :: proc(con: ^c.Console,args: []string) -> core.Kind {
     s := cast(^Server)con.host
     if number(s,"sv_running") == 0 { c.say(con,"Server is not running.\n"); return .None }
     cmd := args[0]
-    if c.same(cmd,"status") {
+    by_slot:=c.same(cmd,"clientkick") || c.same(cmd,"kicknum")
+    if c.same(cmd,"kickall") || c.same(cmd,"kickbots") {
+        return kick_group(s,c.same(cmd,"kickbots"))
+    } else if c.same(cmd,"tell") {
+        if len(args)<3 { c.say(con,"Usage: tell <client number> <text>\n"); return .None }
+        cl:=lookup(s,args[1],true)
+        if cl==nil do return .None
+        text:=strings.join(args[2:]," ")
+        defer delete(text)
+        c.say(con,"console_tell: %s\n",text)
+        line:=strings.concatenate({"chat \"console_tell: ",text,"\""})
+        defer delete(line)
+        return command(s,cl.number,line)
+    } else if c.same(cmd,"status") {
         status(s)
     } else if c.same(cmd,"serverinfo") || c.same(cmd,"systeminfo") {
         system := c.same(cmd,"systeminfo")
@@ -91,19 +111,17 @@ admin :: proc(con: ^c.Console,args: []string) -> core.Kind {
         defer delete(info)
         c.say(con,system ? "System info settings:\n" : "Server info settings:\n")
         print_info(con,info)
-    } else if !c.same(cmd,"kick") && !c.same(cmd,"clientkick") && !c.same(cmd,"dumpuser") {
+    } else if !c.same(cmd,"kick") && !by_slot && !c.same(cmd,"dumpuser") {
         ban_command(s,args)
     } else if len(args) != 2 {
         if c.same(cmd,"dumpuser") { c.say(con,"Usage: dumpuser <userid>\n") }
         else if c.same(cmd,"kick") { c.say(con,"Usage: kick <player name>\nkick all = kick everyone\nkick allbots = kick all bots\n") }
         else { c.say(con,"Usage: %s <client number>\n",cmd) }
     } else {
-        cl := lookup(s,args[1],c.same(cmd,"clientkick"))
+        cl := lookup(s,args[1],by_slot)
         if cl == nil {
             if c.same(cmd,"kick") && (c.same(args[1],"all") || c.same(args[1],"allbots")) {
-                for &other in s.clients {
-                    if other.bot || (other.address.address != nil && c.same(args[1],"all")) do drop(s,&other,"was kicked") or_return
-                }
+                return kick_group(s,c.same(args[1],"allbots"))
             }
         } else if c.same(cmd,"dumpuser") {
             c.say(con,"userinfo\n--------\n")

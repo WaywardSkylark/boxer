@@ -13,10 +13,10 @@ import cm "../world"
 dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
         {"vm_game","2",c.ARCHIVE},{"bot_enable","1",c.LATCH},{"dedicated","1",c.INIT|c.PROTECTED},{"version",core.BUILD,c.ROM},{"fs_basepath",files.default_base(),c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
-        {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.INIT},
+        {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.LATCH|c.PROTECTED},
         {"sv_master1","master.quake3arena.com",0},{"sv_master2","directory.ioquake3.org",0},
         {"sv_master3","",c.ARCHIVE},{"sv_master4","",c.ARCHIVE},{"sv_master5","",c.ARCHIVE},
-        {"net_port","27960",c.INIT},{"sv_mapChecksum","",c.ROM},
+        {"net_port","27960",c.LATCH|c.PROTECTED},{"sv_mapChecksum","",c.ROM},
     }) {
         _,err := c.get(&s.console,v.name,v.initial,v.flags)
         if err != .None do return err
@@ -25,6 +25,7 @@ dedicated :: proc(s: ^Server) -> core.Kind {
     if err != .None do return err
     c.register(&s.console,"quit",control)
     c.register(&s.console,"heartbeat",control)
+    c.register(&s.console,"tell",admin)
     for name in ([]string{"map","devmap","map_restart","killserver"}) do c.register(&s.console,name,control)
     return .None
 }

@@ -121,7 +121,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     c.register(con,"padsetup",pad_setup)
     for v in ([]struct{name,val:string,bits:u32}{
         {"version",core.BUILD,c.ROM},{"dedicated","0",c.ROM},{"fs_basepath",files.default_base(),c.INIT|c.PROTECTED},{"fs_homepath",home,c.INIT|c.PROTECTED},
-        {"net_ip","0.0.0.0",c.INIT},{"net_port","27960",c.INIT},
+        {"net_ip","0.0.0.0",c.LATCH|c.PROTECTED},{"net_port","27960",c.LATCH|c.PROTECTED},
         {"com_introplayed","0",c.ARCHIVE},{"bot_enable","1",c.LATCH},
         {"com_maxfps","85",c.ARCHIVE},{"fixedtime","0",c.CHEAT},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
