@@ -34,7 +34,31 @@ Cameras: `village` (a street), `road` (looking across at the village), `ridge` (
 `drive15` and `drive30` (600 pictures at 60 a second, at 15 and 30 m/s), `path` (the road itself).
 Each line is a name, a position, pitch and yaw.
 
+## In cells
+
+`build/valley small 7 base cells` writes the same valley cut into cells of 128 m, for loading while you move:
+
+| File in maps/ | Holds |
+|---|---|
+| `valley_small_cells.bsp` | the sky, the water you see, the walls around everything, the start |
+| `valley_small_cells.list` | the size of a cell, then for each cell its place, file size and counts |
+| `valley_small_cells/X_Y.bsp` | one cell, in the valley's own positions |
+| `valley_small_cells/far.bsp` | the whole valley from afar, one leaf for each cell, in the order of the list |
+
+- **A cell's first model** has one surface for each material and all collision, water too. A block that touches
+  several cells is in each of them whole.
+- **Skirts** hang down at a cell's four sides, deep enough to close the gap to the far ground.
+- **The second model** is the ground alone, **the third** the neighbours' ground triangles that share an edge with it, for
+  physics. Nothing refers to them.
+- **From afar** the ground is a grid of 16 m, houses are boxes with a roof, trees three or six triangles. Posts are left out.
+- All trees and posts are built in. A cell's file is at most 1.5 MB, the largest one of the large valley 1 MB.
+
+The program can't load these cells yet. One of them alone opens like any map.
+
 ## Checking and measuring
+
+`build/valley-same base small` (from tools/valley/same) compares the valley in one map, written with 0 objects, with its
+cells: every triangle, and every step of a walk along the road and of 1,500 jumps over borders and corners of cells.
 
 `sh tools/valley/check.sh` writes everything twice and compares it, then loads each size, compares
 every ground triangle with the collision under it and walks the whole road.
