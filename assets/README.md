@@ -20,13 +20,14 @@ picture and shader the maps and scripts name is there.
 
 ## test_move
 
-A green sign can be walked, a red one can't.
+A green sign can be walked, a red one can't. For the gaps that means a jump at running speed, 320, straight ahead:
+it reaches about 265, with the player's width and the step up at landing. Jumps that gain speed sideways go further.
 
 | Place | Signs |
 |---|---|
 | Steps of 8, 16, 18 and 19 | green, green, green, red |
 | Slopes of 30, 44, 46 and 60 degrees | green, green, red, red |
-| Gaps of 64, 128, 192 and 256 | green, green, green, red |
+| Gaps of 64, 128, 192 and 320 | green, green, green, red |
 | Passage 48 high | yellow |
 | Drop of 256 | orange |
 | Pool 184 deep, with a way out | blue |
