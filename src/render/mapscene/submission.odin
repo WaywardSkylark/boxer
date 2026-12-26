@@ -133,6 +133,9 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order,false})
 	}
+	if g.view!=nil && (s.settings.tris || s.settings.normals) {
+		mesh_lines(s,first,count,transform ? input.entity : nil)
+	}
 	if inline_lights do project_lights(s,&m.group,first,count,input.entity)
 	if extra {
 		f:=&s.fogs[fog]

@@ -313,3 +313,8 @@ multisample_selection :: proc(t:^testing.T) {
 	testing.expect(t,sample_count(3,mask)=={._4})
 	testing.expect(t,sample_count(64,mask)=={._8})
 }
+
+@(test)
+overdraw_counts :: proc(t:^testing.T) {
+	testing.expect(t,stencil_average([]byte{0,1,2,4})==1.75)
+}

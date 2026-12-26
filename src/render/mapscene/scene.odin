@@ -4,6 +4,7 @@ package mapscene
 import "core:math"
 import "core:fmt"
 import "../md3"
+import con "../../console"
 import sh "../script"
 import "core:strings"
 import world "../../world"
@@ -23,6 +24,9 @@ Face :: struct {
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool }
 Scene :: struct {
 	settings:Settings,
+	collision:^world.World,
+	log:^con.Console,
+	lines:[dynamic]Draw_Vertex,
 	stitches:int,
 	dropped:u64,
 	grid: Light_Grid,
@@ -87,6 +91,7 @@ destroy :: proc(s: ^Scene) {
 	for src in s.sources do delete(src.name)
 	for f in s.faces do if f.grid != nil { free(f.grid) }
 	delete(s.sources)
+	delete(s.lines)
 	delete(s.light_bounds)
 	delete(s.faces)
 	delete(s.vertices)

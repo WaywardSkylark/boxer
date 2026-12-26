@@ -57,6 +57,7 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 	depth := vk.AttachmentReference{1, .DEPTH_STENCIL_ATTACHMENT_OPTIMAL}
 	sub := vk.SubpassDescription{pipelineBindPoint = .GRAPHICS, colorAttachmentCount = 1,
 		pColorAttachments = &color, pDepthStencilAttachment = &depth}
+	if t.measure do desc[1].stencilStoreOp=.STORE
 	resolve:=vk.AttachmentReference{2,.COLOR_ATTACHMENT_OPTIMAL}
 	count:=u32(2)
 	if t.samples!={._1} {
@@ -173,6 +174,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : .LESS_OR_EQUAL
 		depth.depthWriteEnable = m.state&sh.DEPTH_WRITE!=0
 		depth.depthTestEnable = m.state&sh.DEPTH_OFF==0
+		if m.state&ms.LINES!=0 do assembly.topology=.LINE_LIST
 		raster.frontFace=.CLOCKWISE
 		if m.cull==.Front do raster.cullMode={.BACK}
 		if m.cull==.Back do raster.cullMode={.FRONT}
@@ -186,7 +188,11 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		attachment.dstColorBlendFactor=blend_factor((m.state>>4)&15,false)
 		attachment.srcAlphaBlendFactor=attachment.srcColorBlendFactor
 		attachment.dstAlphaBlendFactor=attachment.dstColorBlendFactor
-		if m.state&(ms.STENCIL_ADD|ms.STENCIL_SUB|ms.STENCIL_SHADE)!=0 {
+		if r.target.measure {
+			depth.stencilTestEnable=true
+			st:=vk.StencilOpState{compareOp=.ALWAYS,compareMask=255,writeMask=255,passOp=.INCREMENT_AND_CLAMP,depthFailOp=.INCREMENT_AND_CLAMP}
+			depth.front,depth.back=st,st
+		} else if m.state&(ms.STENCIL_ADD|ms.STENCIL_SUB|ms.STENCIL_SHADE)!=0 {
 			if !has_stencil(r) {attachment.colorWriteMask={}}
 			else {
 				depth.stencilTestEnable=true

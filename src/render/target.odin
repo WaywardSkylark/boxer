@@ -39,7 +39,9 @@ Target :: struct {
 	pipeline: vk.Pipeline,
 	attachments: []Attachment,
 	arena: Arena,
-	readback: Buffer,
+	readback,stencil: Buffer,
+	measure:bool,
+	overdraw:f32,
 	mode: vk.PresentModeKHR,
 	ready: [FRAME_COUNT]vk.Semaphore,
 	pending: enum {Idle, Ready, Skip},
@@ -67,6 +69,7 @@ destroy_target :: proc(r: ^Renderer) {
 	delete(t.attachments)
 	free_arena(d, &t.arena)
 	free_buffer(d, &t.readback)
+	free_buffer(d, &t.stencil)
 	vk.DestroyPipeline(d, t.pipeline, nil)
 	vk.DestroyRenderPass(d, t.pass, nil)
 	if t.swapchain != 0 do vk.DestroySwapchainKHR(d, t.swapchain, nil)
@@ -196,7 +199,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	t := &r.target
 	if len(t.attachments) != 0 || t.swapchain != 0 {
 		check(r, vk.DeviceWaitIdle(r.device), "Resize wait") or_return
-		if (t.gamma.pass!=0)!=needs_gamma(r) do free_pipelines(r)
+		if t.measure!=measure(r) || (t.gamma.pass!=0)!=needs_gamma(r) do free_pipelines(r)
 		destroy_target(r)
 	}
 	if r.window != nil {
@@ -214,12 +217,18 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	mask:=limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts
 	if has_stencil(r) do mask&=limits.framebufferStencilSampleCounts
 	t.samples=sample_count(r.textures.samples,mask)
+	t.measure=measure(r)
+	usage:=vk.ImageUsageFlags{.DEPTH_STENCIL_ATTACHMENT}
+	if t.measure {
+		usage+={.TRANSFER_SRC}
+		mapped_buffer(r,&t.stencil,vk.DeviceSize(t.size.width)*vk.DeviceSize(t.size.height),{.TRANSFER_DST}) or_return
+	}
 	create_pass(r) or_return
 	create_pipeline(r) or_return
 	for &a in t.attachments {
 		aspects:vk.ImageAspectFlags={.DEPTH}
 		if has_stencil(r) do aspects+={.STENCIL}
-		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, {.DEPTH_STENCIL_ATTACHMENT}, aspects,1,t.samples) or_return
+		make_image(r, &t.arena, &a.depth, t.size, r.depth_format, usage, aspects,1,t.samples) or_return
 		views := [3]vk.ImageView{a.color.view, a.depth.view,0}
 		if t.gamma.pass!=0 do views[0]=a.intermediate.view
 		count:=u32(2)

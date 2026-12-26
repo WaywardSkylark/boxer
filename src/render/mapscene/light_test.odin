@@ -194,3 +194,11 @@ map_colour_controls :: proc(t:^testing.T) {
 	testing.expect(t,lighting({20,10,5},1,3)==[4]byte{80,40,20,255})
 	testing.expect(t,lighting({255,0,0},1,1,1)==[4]byte{54,54,54,255})
 }
+
+@(test)
+light_and_texture_grey :: proc(t:^testing.T) {
+	rgba:=[8]byte{255,0,0,9,0,255,0,99}
+	desaturate(rgba[:],1)
+	testing.expect(t,rgba==[8]byte{54,54,54,9,182,182,182,99})
+	testing.expect(t,lighting({255,0,0},0,0,-1)==[4]byte{54,54,54,255})
+}

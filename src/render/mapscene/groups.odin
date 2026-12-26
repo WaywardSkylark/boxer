@@ -74,6 +74,7 @@ group :: proc(s:^Scene,shader,lightmap,fog:int) -> int {
 	if s.settings.single_shader {
 		g.program=sh.implicit("*default",-2)
 	} else if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
+		log_shader(s,name)
 		sh.finish(&g.program,s.settings.no_detail)
 	} else {
 		g.program=sh.implicit(name,lm)
@@ -213,6 +214,7 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 		write_stage(s,src,g,&p,image,dst,s.scratch[:],c,t)
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order,false})
 	}
+	if s.settings.tris || s.settings.normals do mesh_lines(s,first,count,nil)
 	if lit do project_lights(s,g,first,count,nil,head,!compact)
 	if src.fog>=0 && g.fog_mode>=0 {
 		fog:=&s.fogs[src.fog]

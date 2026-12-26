@@ -177,7 +177,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			vk.CmdSetScissor(cmd,0,1,&rect)
 			if view.clear_depth && rect.extent.width!=0 && rect.extent.height!=0 {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
-				if has_stencil(r) do clear.aspectMask+={.STENCIL}
+				if has_stencil(r) && !r.target.measure do clear.aspectMask+={.STENCIL}
 				clear.clearValue.depthStencil={1,0}
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
@@ -244,6 +244,28 @@ game_frame :: proc(r:^Renderer,g:^ms.Game) -> (drawn:bool,kind:engine.Kind) {
 	if !g.ready || r.level.scene!=&g.scene {return false,fail(r,"Unattached game scene")}
 	sync_images(r,g.files) or_return
 	sync_video(r,g) or_return
+	if g.scene.settings.images!=0 do show_images(r,g) or_return
 	if r.target.pass!=0 && len(r.level.pipelines)!=len(g.scene.modes) do create_pipeline(r) or_return
 	return frame(r,{u32(g.config.width),u32(g.config.height)},nil)
+}
+
+// Show the registered level images in rows of twenty, optionally scaled
+// relative to a 512 pixel image. The white shader supplies the 2D quad.
+show_images :: proc(r:^Renderer,g:^ms.Game)->engine.Kind {
+	s:=&g.scene
+	clear(&s.batches);clear(&s.spans);clear(&s.output);clear(&s.indices)
+	g.color=255
+	w,h:=f32(g.config.width)/20,f32(g.config.height)/15
+	for id,i in r.level.pictures {
+		if i>=300 {break}
+		x,y:=w,h
+		if s.settings.images==2 {
+			x*=f32(r.pictures[id].width)/512
+			y*=f32(r.pictures[id].height)/512
+		}
+		start:=len(s.batches)
+		ms.draw_stretch_pic(g,w*f32(i%20),h*f32(i/20),x,y,0,0,1,1,g.beam) or_return
+		if len(s.batches)>start do s.batches[start].picture=i
+	}
+	return .None
 }

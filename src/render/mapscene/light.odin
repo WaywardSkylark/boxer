@@ -112,6 +112,7 @@ entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> In
 		l.directed+=light.color*power
 		dir+=unit(v)*power
 	}
+	if s.settings.debug_light && e.renderfx&api.RF_FIRST_PERSON!=0 do log_light(s,l)
 	dir=unit(dir)
 	for axis,i in e.axis do l.direction[i]=world.dot(dir,axis)
 	return {e,l}

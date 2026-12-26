@@ -78,6 +78,7 @@ patch_trace :: proc(w:^World,t:^Work,p:^Patch) {
 		}
 	}
 	if t.r.fraction<before {
+		if w.debug.watch do w.debug.hit=p
 		t.r.surface_flags,t.r.contents=p.flags,p.contents
 	}
 }

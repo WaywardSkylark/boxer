@@ -178,6 +178,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	s:=&g.scene
 	c:=camera_value
 	g.view=&c
+	clear(&s.lines)
 	defer g.view=nil
 	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,0})
 	s.time=f32(r.time)*0.001
@@ -188,7 +189,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		s.area_mask=r.area_mask
 		s.lights=g.lights[:]
 		// Software flare visibility reads depth-writing vertices on the CPU.
-		s.read_depth=g.flares
+		s.read_depth=g.flares || s.settings.tris || s.settings.normals
 		if !s.settings.no_world do draw_world(s,&c,marked)
 	}
 	if !s.settings.no_entities do for &e in g.entities {
@@ -209,7 +210,10 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		if a.sort!=b.sort {return a.sort<b.sort}
 		return a.shader_order<b.shader_order
 	})
+	if !no_world && !s.settings.no_world && s.settings.draw_sun && s.sky_visible do draw_sun(g,&c)
+	if !no_world && s.collision!=nil do patch_lines(s,s.collision.debug.hit)
 	if g.flares && !no_world && !s.settings.no_world do draw_flares(g,&c,r,first,sub)
+	if len(s.lines)>0 do draw_lines(s)
 }
 
 // Expand an entity or world text deformation against the 16 by 16 font.

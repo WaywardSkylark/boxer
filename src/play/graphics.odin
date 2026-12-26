@@ -17,6 +17,11 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         {"r_ambientScale","0.6",c.CHEAT},{"r_directedScale","1",c.CHEAT},
         {"r_offsetfactor","-1",c.CHEAT},{"r_offsetunits","-2",c.CHEAT},{"r_znear","4",c.CHEAT},
         {"r_flareSize","40",c.CHEAT},{"r_flareFade","7",c.CHEAT},
+        {"r_measureOverdraw","0",c.CHEAT},
+        {"r_showtris","0",c.CHEAT},{"r_shownormals","0",c.CHEAT},{"r_debugSurface","0",c.CHEAT},
+        {"r_debugSurfaceUpdate","1",0},{"r_showcluster","0",c.CHEAT},{"r_speeds","0",c.CHEAT},
+        {"r_debugLight","0",c.TEMP},{"r_showImages","0",c.TEMP},{"r_printShaders","0",0},
+        {"r_drawSun","0",c.ARCHIVE},
         {"r_fullbright","0",c.LATCH},{"r_lightmap","0",0},
         {"r_mapOverBrightBits","2",c.LATCH},{"r_intensity","1",c.LATCH},
         {"r_mapGreyScale","0",c.ARCHIVE|c.LATCH},{"r_greyscale","0",c.ARCHIVE|c.LATCH},
@@ -95,6 +100,18 @@ live_settings :: proc(p:^Program)->core.Kind {
     o.near=sh.value(s,"r_znear")
     o.flare_size=sh.value(s,"r_flareSize")
     o.flare_fade=sh.value(s,"r_flareFade")
+    o.measure=sh.enabled(s,"r_measureOverdraw")
+    if o.measure && (number(p,"cg_shadows")==2 || d.textures.samples!=0 || (d.gpu.device!=nil && !render.has_stencil(&d.gpu))) {
+        c.say(&s.console,"Overdraw requires stencil, cg_shadows other than 2 and r_ext_multisample 0.\n")
+        c.set(&s.console,"r_measureOverdraw","0") or_return
+        o.measure=false
+    }
+    o.tris=sh.enabled(s,"r_showtris")
+    o.normals=sh.enabled(s,"r_shownormals")
+    o.draw_sun=sh.enabled(s,"r_drawSun")
+    o.images=number(p,"r_showImages")
+    o.debug_light=sh.enabled(s,"r_debugLight")
+    o.print_shaders=sh.enabled(s,"r_printShaders")
     o.lightmap=sh.enabled(s,"r_lightmap")
     o.fast_sky=sh.enabled(s,"r_fastsky")
     o.no_lights=!sh.enabled(s,"r_dynamiclight") || o.vertex_light
@@ -105,9 +122,52 @@ live_settings :: proc(p:^Program)->core.Kind {
     // Mode 2 explicitly selects ioquake3's surface flares.
     ms.effects(&d.scene,number(p,"cg_shadows"),number(p,"r_flares")==2) or_return
     d.textures.filter=render.filter_mode(get(p,"r_textureMode"))
+    d.scene.scene.collision=nil
+    w:=&p.modules.collision
+    w.debug.watch=number(p,"r_debugSurface")==1 && sh.enabled(s,"r_debugSurfaceUpdate")
+    if number(p,"r_debugSurface")==1 do d.scene.scene.collision=w
+    d.scene.scene.log=&p.shell.console
     render.set_gamma(&d.gpu,sh.value(s,"r_gamma"))
     if d.gpu.device!=nil {
         render.set_filter(&d.gpu,d.textures.filter) or_return
     }
     return .None
+}
+
+graphics_stats :: proc(p:^Program) {
+    d,con:=p.display,&p.shell.console
+    s:=&d.scene.scene
+    speed:=number(p,"r_speeds")
+    cluster:=number(p,"r_showcluster")!=0
+    if cluster && (!d.cluster_shown || s.cluster!=d.last_cluster) && s.w!=nil && s.leaf<len(s.w.leaves) && s.leaf>=0 {
+        c.say(con,"cluster %d area %d\n",s.cluster,s.w.leaves[s.leaf].area)
+        d.last_cluster=s.cluster
+    }
+    d.cluster_shown=cluster
+    switch speed {
+    case 0:
+    case 2:
+        patches,marked:=0,0
+        for &face in s.faces {
+            if face.grid==nil {continue}
+            patches+=1
+            if face.stamp==s.stamp do marked+=1
+        }
+        c.say(con,"patches %d/%d marked, %d registered models\n",marked,patches,len(d.scene.models))
+    case 3: c.say(con,"viewcluster: %d\n",s.cluster)
+    case 4:
+        draws,tris:=0,0
+        for b in s.batches do if b.picture==ms.DLIGHT {draws+=1;tris+=int(b.count)/3}
+        c.say(con,"dlight draws:%d tris:%d\n",draws,tris)
+    case 5: c.say(con,"zFar: 262144\n")
+    case 6:
+        active,visible:=0,0
+        for f in d.scene.fade do if f.frame==d.scene.frame {active+=1;visible+=int(f.visible)}
+        c.say(con,"flare tests:%d visible:%d\n",active,visible)
+    case:
+        tris:=0
+        for b in s.batches do if s.modes[b.mode].state&ms.LINES==0 do tris+=int(b.count)/3
+        c.say(con,"%d draws %d PVS leaves %d streamed verts %d tris %.2f overdraw\n",
+              len(s.batches),len(s.visible),len(s.output),tris,d.gpu.target.overdraw)
+    }
 }

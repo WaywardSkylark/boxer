@@ -9,6 +9,8 @@ Settings :: struct {
 	single_shader,no_curves,no_entities,no_portals,no_vis,lock_pvs,clear_color,no_bind:bool,
 	light_scales:bool,
 	ambient,directed,near,flare_size,flare_fade,factor,units,debug_sort:f32,
+	measure,tris,normals,draw_sun,debug_light,print_shaders:bool,
+	images:int,
 	fullbright, lightmap, no_light_backs:bool,
 	curve_error, rail_width, core_width, segment:f32,
 	map_shift:int, // relative to the stock two baked bits
@@ -35,6 +37,12 @@ effects :: proc(g:^Game,shadows:int,flares:bool) -> engine.Kind {
 	if g.flares!=flares {
 		g.flares=flares
 		if g.ready && flares && g.fade==nil do prepare_flares(g) or_return
+	}
+	if g.scene.settings.draw_sun && g.sun_shader==0 && g.files!=nil {
+		g.sun_shader=register_material(g,"sun",-1,true) or_return
+	}
+	if g.scene.settings.tris || g.scene.settings.normals || g.scene.collision!=nil {
+		_=mode(&g.scene,{LINES|sh.DEPTH_OFF,.Both,false})
 	}
 	if g.portals do update_mirrors(g)
 	if len(g.scene.modes)>len(g.reverse) {return bad(g,"Level mode limit")}
