@@ -310,7 +310,7 @@ enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Sta
 	if physics.lend_mesh(&w.bodies, number, ground) != .None do return .Bad_Value
 	defer if err != .None do physics.remove_mesh(&w.bodies, number)
 	clear(&w.shapes)
-	append(&w.shapes, physics.Shape{solid = physics.Mesh{number}, place = physics.HERE, friction = friction})
+	if _, e := append(&w.shapes, physics.Shape{solid = physics.Mesh{number}, place = physics.HERE, friction = friction}); e != nil do return .Out_Of_Memory
 	for s in starts do if s.rooted {
 		if s.what >= len(ROOTED) do return .Unknown_Thing
 		shape := ROOTED[s.what].shape

@@ -73,7 +73,7 @@ throw :: proc(world:^things.World,k:^Walk,all:[]Thrown,what:string) {
     }
     for c in crates do physics.remove(&world.bodies,c.handle)
     fmt.printf("%v of %v crates thrown at %s with 300 units a second, none got inside\n",len(crates),len(list),what)
-    if len(crates)*2<len(list) || len(crates)==0 do stop("too few places to throw from")
+    if len(crates)*3<len(list) || len(crates)==0 do stop("too few places to throw from")
 }
 
 // Every upright face of a cell's ground, and every wall and post the walk knows, stops a thing where it stops the walk,

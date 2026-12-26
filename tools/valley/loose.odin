@@ -8,9 +8,8 @@ import "core:strings"
 TRUNKS := [3]string{"cedar","broad_tree","fruit_tree"} // as model numbers them, and src/things names them
 HEAP_APART :: 1024.0 // along the road
 
-// The things of a cell, trees and those that can move, as src/things reads them: beside the road, halfway between two posts, by turns a heap of
-// two crates and a barrel, or a lift. The trunks of
-// its trees come last.
+// The things of a cell, as src/things reads them: beside the road, halfway between two posts, by turns a heap of two crates
+// and a barrel, or a lift. Then the trunks of its trees.
 loose_text :: proc(l:^Land,trees:[]Thing,x,y:int)->(text:string,number:int) {
     out:strings.Builder
     put :: proc(out:^strings.Builder,number:^int,what:string,at:Point,more:string) {
