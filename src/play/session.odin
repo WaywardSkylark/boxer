@@ -112,6 +112,31 @@ demo_path :: proc(name:string,legacy:=false)->string {
     ext:=legacy ? ".dm_68" : ".dm_71"
     return strings.concatenate({"demos/",name,files.suffix(name,ext) ? "" : ext})
 }
+// CL_WalkDemoExt tries both configured protocols first. Older formats
+// are playback-only. An explicit extension selects just that file.
+demo_extensions :: proc(name:string,legacy,current:int)->(extensions:[4]string,explicit:bool) {
+    dot:=strings.last_index_byte(name,'.')
+    explicit=dot>=0 && len(name)-dot>=4 && files.same(name[dot:dot+4],".dm_")
+    n:=0
+    for protocol in ([4]int{legacy,current,67,66}) {
+        ext:string
+        switch protocol {
+        case 71: ext=".dm_71"
+        case 68: ext=".dm_68"
+        case 67: ext=".dm_67"
+        case 66: ext=".dm_66"
+        case: continue
+        }
+        if explicit && !files.suffix(name,ext) do continue
+        duplicate:=false
+        for previous in extensions[:n] { if previous==ext do duplicate=true }
+        if duplicate do continue
+        extensions[n]=ext
+        n+=1
+    }
+    return
+}
+
 record :: proc(p:^Program,name:string)->core.Kind {
     if p.demo_stream!=nil || p.client.playback || p.client.state!=.Active do return .None
     path:=demo_path(name,p.client.channel.legacy)
@@ -262,12 +287,12 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     case c.same(cmd,"demo"):
         if arg=="" do return .None
         leave(p) or_return
-        explicit:=strings.last_index(strings.to_lower(arg,context.temp_allocator),".dm_")>=0
-        if explicit && !files.suffix(arg,".dm_68") && !files.suffix(arg,".dm_71") do return fail(p,"Unsupported demo protocol")
+        extensions,explicit:=demo_extensions(arg,number(p,"com_legacyprotocol"),number(p,"com_protocol"))
+        if extensions[0]=="" do return fail(p,"Unsupported demo protocol")
         found:=false
-        for legacy in ([2]bool{true,false}) {
-            if explicit && legacy!=files.suffix(arg,".dm_68") do continue
-            path:=demo_path(arg,legacy)
+        for ext in extensions {
+            if ext=="" do break
+            path:=strings.concatenate({"demos/",arg,explicit ? "" : ext})
             defer delete(path)
             data,ok:=read(p,path) or_return
             if !ok do continue

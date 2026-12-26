@@ -75,7 +75,7 @@ play :: proc(cl:^Client) {
     cl.state=.Connected
 }
 
-// Advance one length-prefixed protocol 68 or 71 message. Terminal states are sticky.
+// Advance one length-prefixed demo message. Terminal states are sticky.
 // No allocations depend on lengths supplied by the recording.
 read_demo :: proc(cl:^Client,remaining:^[]byte)->Demo_Status {
     if !cl.playback do return cl.demo_status

@@ -83,8 +83,10 @@ Use `+set com_legacyprotocol 0` to disable fallback or `+set com_protocol 68`
 to use only protocol 68.
 
 In the console, `record walk` and `stoprecord` create `walk.dm_68` or
-`walk.dm_71` according to the session. Use `demo walk` to try 68 then 71,
-or specify the full name, for example `demo walk.dm_71`.
+`walk.dm_71` according to the session. To play an older demo, enter its full name,
+for example `demo walk.dm_67` or `demo walk.dm_66`. With a bare name,
+`demo walk` tries the configured legacy and current protocols first,
+then 67 and 66. The default order is 68, 71, 67, 66.
 Use `status` and `kick allbots` on the server.
 
 Enter `padsetup` in the game console to enable a controller and analog sticks.
