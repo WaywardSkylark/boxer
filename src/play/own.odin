@@ -4,6 +4,7 @@ package play
 import "core:fmt"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl3"
 import c "../console"
@@ -101,7 +102,9 @@ own_settings :: proc(p:^Program)->core.Kind {
 }
 
 // Fill holes in the package defaults. A user's later unbind stays unbound.
-own_bindings :: proc(h:^sh.Shell) {
+// `added`: only the keys that came with this one of KEYS or later.
+own_bindings :: proc(h:^sh.Shell,added:=0) {
+    NEW :: [?]string{"savemoment","gotomoment","ride"} // since 1
     for pair in ([][2]string{
         {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
@@ -114,9 +117,22 @@ own_bindings :: proc(h:^sh.Shell) {
         {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
         {"PAD0_RIGHTSTICK_LEFT","+left"},{"PAD0_RIGHTSTICK_RIGHT","+right"},
     }) {
+        new:=NEW
+        if added>0 && !slice.contains(new[:],pair[1]) do continue
         k:=sh.key_number(pair[0])
         if h.bindings[k]=="" do sh.bind_key(h,k,pair[1])
     }
+}
+
+// A saved profile unbinds all keys first, so what is new since it was written would have none.
+KEYS :: "1"
+new_bindings :: proc(p:^Program)->core.Kind {
+    con:=&p.shell.console
+    c.get(con,"in_knownKeys","0",c.ARCHIVE) or_return
+    if get(p,"in_knownKeys")==KEYS do return .None
+    own_bindings(&p.shell,1)
+    _,kind:=c.set(con,"in_knownKeys",KEYS,.Engine)
+    return kind
 }
 
 own_input :: proc(p:^Program) {
