@@ -5,6 +5,7 @@ to the command.
 
 | Action | Arguments |
 | --- | --- |
+| Open Team Arena | `+set fs_game missionpack` |
 | Start a single-player arena | `+spmap q3dm1` |
 | Host a local match with a bot | `+map q3dm1 +addbot sarge 4` |
 | Join a protocol 68 or 71 server | `+connect 127.0.0.1:27960` |
@@ -104,3 +105,20 @@ enable vsync or `r_swapInterval 0` to disable it. The change takes effect
 without a restart. `com_maxfps` limits the frame rate separately. With
 vsync on, a higher cap can still leave presentation limited by the display
 refresh rate. See [recording frame times](../tools/render-check/README.md#recording-client-frame-times).
+
+## Team Arena
+
+Install the expansion's `missionpack` folder alongside `baseq3`. Use the
+original data and the 1.32 updates (`missionpack/pak0.pk3` through
+`pak3.pk3`). Choose Team Arena on the Quake III main menu or start with
+`+set fs_game missionpack`. Use the expansion’s Quake3 button to return.
+Each game saves its own `q3config.cfg` under its folder in the profile.
+
+Choose Skirmish to play against bots. To start a local One Flag CTF match
+directly, use `+set fs_game missionpack +set g_gametype 5 +map mpteam1`.
+Overload uses 6 and Harvester uses 7. Add a teammate with `addbot sarge 3 red`
+and an opponent with `addbot major 3 blue` in the console.
+
+During team play, press Esc and choose Orders. These use recorded voice
+lines and text from the game files. The HUD choices in Options are Normal
+(`ui/hud.txt`) and Small (`ui/hud2.txt`).

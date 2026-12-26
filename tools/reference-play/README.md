@@ -162,3 +162,21 @@ with the same game path and Odin executables as the download test. REF_BIN
 contains ioq3ded and ioquake3. Each client joins the other engine's
 protocol 68 server, records a demo and checks playback through the Odin
 client. The reference client uses offscreen software rendering.
+
+## Team Arena skirmish
+
+Use an installation containing both `baseq3` and `missionpack`. After
+building the game and the runner, run the following in a fresh profile.
+
+```sh
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+build/play-test "$GAME" "$home" "$home/trace" mission
+```
+
+The stock menu plays its preview movie and starts the first CTF skirmish.
+The test checks that the local player joins red before warmup ends. It sets
+a one-capture limit and a one-minute time limit, then lets the bots play,
+including overtime. It checks the intermission camera, server shutdown,
+the UI key catcher and the elapsed time on the result page. It runs without
+a graphics device and does not compare pixels.

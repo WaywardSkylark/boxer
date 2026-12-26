@@ -1,15 +1,15 @@
 # What is supported
 
-This page describes version 0.9. The target is unmodified Quake III Arena
-(`baseq3`) with its original game modules. The client, dedicated server
+The supported games are Quake III Arena (`baseq3`) and Team Arena
+(`missionpack`) with their original game modules. The client, dedicated server
 and listen server share one executable. The following features are outside this target.
 
 | Area | Available | Left out |
 | --- | --- | --- |
 | Systems | Linux x86-64 and Windows x64 | Other targets, including macOS, web browsers and 32-bit systems |
-| Games | Quake III Arena data, QVM modules translated to x86-64 code or interpreted (`vm_game`, `vm_cgame`, `vm_ui`), prebuilt BSP and AAS maps | Support for Team Arena and mods. Several start and run, without a guarantee. Also native game libraries, and map or navigation compilation |
+| Games | Quake III Arena and Team Arena data, QVM modules translated to x86-64 code or interpreted (`vm_game`, `vm_cgame`, `vm_ui`), prebuilt BSP and AAS maps | Third-party mods may run but are not covered. Native game libraries and map or navigation compilation are unsupported |
 | Graphics | Vulkan 1.2, MD3 models and Quake III shader scripts | OpenGL, runtime renderer plug-ins, MDR and IQM models. Stencil shadows require a stencil attachment. |
-| Sound | SDL3 output, PCM WAV and Ogg Vorbis music and effects, RoQ audio. When a name has no extension, or its file is missing or damaged, a .wav is tried before an .ogg | OpenAL, voice capture and voice chat, Mumble and Opus files. Ogg files with more than one stream, or the old floor 0 format, do not play. An Ogg effect is limited to 16 million frames, over six minutes at 44 kHz |
+| Sound | SDL3 output, PCM WAV and Ogg Vorbis music and effects, RoQ audio, Team Arena prerecorded voice orders. When a name has no extension, or its file is missing or damaged, a .wav is tried before an .ogg | OpenAL, voice capture and voice chat, Mumble and Opus files. Ogg files with more than one stream, or the old floor 0 format, do not play. An Ogg effect is limited to 16 million frames, over six minutes at 44 kHz |
 | Video and demos | RoQ playback, manual recording of protocol 68 and 71 demos, playback of protocols 66, 67, 68 and 71 | Protocol 48 demos, AVI or other video capture, automatic demo recording, demo name completion and timedemo log files. RoQ JPEG and hang chunks are skipped. |
 | Multiplayer | Protocols 68 and 71, pure package checks, direct connections, IPv4 LAN and master-list queries, public dedicated server listing, IPv4 bans and exceptions, opt-in package transfers over UDP and HTTP | IPv6 browser lists and HTTPS transfers. Install original game archives locally. |
 | Packages | Stored and Deflate ZIP members, loose files under game roots | ZIP64 and encrypted archives. See [file limits](../tools/reference-world/README.md#deliberate-restrictions) for sizes and path rules. |
