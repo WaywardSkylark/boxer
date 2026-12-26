@@ -12,14 +12,41 @@ import sh "../shell"
 import w "../world"
 import "move"
 
-Brush :: struct { index:int, entity:api.Entity }
+Brush :: struct { index:int, entity:api.Entity, bounds:w.Bounds }
 Space :: struct { world:^w.World, brushes:[]Brush }
+
+// Where an object can stop anything. The engine checks a curve's bounds only for a moving box, so
+// an object with curves is always asked.
+reach :: proc(world:^w.World,index:int,origin:move.Vec)->(b:w.Bounds) {
+    m:=world.models[index]
+    for patch in world.patches[m.first_surface:m.first_surface+m.surfaces] {
+        if patch!=nil do return {min(f32),max(f32)}
+    }
+    b={max(f32),min(f32)}
+    for br in world.brushes[m.first_brush:m.first_brush+m.brushes] {
+        for i in 0..<3 {
+            b[0][i]=min(b[0][i],br.bounds[0][i]+origin[i])
+            b[1][i]=max(b[1][i],br.bounds[1][i]+origin[i])
+        }
+    }
+    return
+}
+
+// One unit to spare covers the trace's own margin of 1/8 and rounding far from the middle.
+// shortcut: still looks at every object's bounds, a grid when a map has many thousands.
+near :: proc(b:^Brush,lo,hi:move.Vec)->bool {
+    for i in 0..<3 do if hi[i]<b.bounds[0][i]-1 || lo[i]>b.bounds[1][i]+1 do return false
+    return true
+}
 
 trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
     space:=cast(^Space)data
     mask :: 0x2010001 // solid, player clip, body
     t:=w.trace(space.world,start,end,{mins,maxs},0,mask)
-    for b in space.brushes {
+    lo,hi:move.Vec
+    for i in 0..<3 do lo[i],hi[i]=min(start[i],end[i])+mins[i],max(start[i],end[i])+maxs[i]
+    for &b in space.brushes {
+        if !near(&b,lo,hi) do continue
         test:=w.transformed_trace(space.world,start,end,{mins,maxs},b.index,mask,b.entity.origin,{})
         if test.allsolid || test.fraction<t.fraction do t=test
     }
@@ -29,7 +56,7 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
 contents :: proc(data:rawptr,point:move.Vec)->i32 {
     space:=cast(^Space)data
     bits:=w.point_contents(space.world,point)
-    for b in space.brushes do bits|=w.point_contents(space.world,point-b.entity.origin,b.index)
+    for &b in space.brushes do if near(&b,point,point) do bits|=w.point_contents(space.world,point-b.entity.origin,b.index)
     return bits
 }
 
@@ -67,7 +94,7 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
             if !valid || index<1 || index>=len(world.models) do continue
             e:=api.Entity{origin=origin,old_origin=origin,axis=move.axes(0,0),shader_rgba={255,255,255,255}}
             if r.register_model!=nil do e.model=r.register_model(r.data,model) or_return
-            append(&s.models,Brush{index,e})
+            append(&s.models,Brush{index,e,reach(world,index,origin)})
         }
     }
     if !found do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: the map has no player start.",s.path))
