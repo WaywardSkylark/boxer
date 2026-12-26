@@ -70,16 +70,20 @@ free_arena :: proc(d: vk.Device, arena: ^Arena) {
 	arena^ = nil
 }
 
-mapped_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.BufferUsageFlags) -> engine.Kind {
+allocate_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.BufferUsageFlags, flags:vk.MemoryPropertyFlags) -> engine.Kind {
 	info := vk.BufferCreateInfo{sType = .BUFFER_CREATE_INFO, size = size, usage = usage, sharingMode = .EXCLUSIVE}
 	check(r, vk.CreateBuffer(r.device, &info, nil, &b.handle), "CreateBuffer") or_return
 	req: vk.MemoryRequirements
 	vk.GetBufferMemoryRequirements(r.device, b.handle, &req)
-	kind, ok := memory_type(r, req, {.HOST_VISIBLE, .HOST_COHERENT})
-	if !ok { return fail(r, "No coherent transfer memory") }
+	kind, ok := memory_type(r, req, flags)
+	if !ok { return fail(r, "No compatible buffer memory") }
 	alloc := vk.MemoryAllocateInfo{sType = .MEMORY_ALLOCATE_INFO, allocationSize = req.size, memoryTypeIndex = kind}
-	check(r, vk.AllocateMemory(r.device, &alloc, nil, &b.memory), "Allocate transfer buffer") or_return
-	check(r, vk.BindBufferMemory(r.device, b.handle, b.memory, 0), "BindBufferMemory") or_return
+	check(r, vk.AllocateMemory(r.device, &alloc, nil, &b.memory), "Allocate buffer memory") or_return
+	return check(r, vk.BindBufferMemory(r.device, b.handle, b.memory, 0), "BindBufferMemory")
+}
+
+mapped_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.BufferUsageFlags) -> engine.Kind {
+	allocate_buffer(r,b,size,usage,{.HOST_VISIBLE,.HOST_COHERENT}) or_return
 	check(r, vk.MapMemory(r.device, b.memory, 0, size, {}, &b.mapped), "MapMemory") or_return
 	b.mapped_size=size
 	return .None

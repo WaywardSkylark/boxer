@@ -15,6 +15,7 @@ Map_State :: struct {
 	loading:bool,
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
+	fixed:Buffer,
 	pipelines:[dynamic]vk.Pipeline,
 	format:vk.Format,
 	white,fog,dlight:int,
@@ -26,6 +27,7 @@ Map_State :: struct {
 }
 
 free_map :: proc(r: ^Renderer) {
+	free_buffer(r.device,&r.level.fixed)
 	for &b in r.level.vertices do free_buffer(r.device,&b)
 	free_pipelines(r)
 	for &b in r.level.indices do free_buffer(r.device, &b)
@@ -55,6 +57,11 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	} else {
 		l.scene=level
 		l.white=add_picture(r,Pixels{1,1,[]byte{255,255,255,255}},false) or_return
+	}
+	{
+		vertices:=ms.pack_world(level)
+		defer delete(vertices)
+		if len(vertices)>0 do upload_vertices(r,&l.fixed,mem.slice_to_bytes(vertices)) or_return
 	}
 	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
@@ -141,7 +148,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		return
 	}
 	offset:vk.DeviceSize
-	vk.CmdBindVertexBuffers(cmd,0,1,&vb.handle,&offset)
+	bound:vk.Buffer
 	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)
 	last:=-1
 	camera:=&l.camera
@@ -190,6 +197,11 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
+		buffer:=batch.fixed ? l.fixed.handle : vb.handle
+		if buffer!=bound {
+			vk.CmdBindVertexBuffers(cmd,0,1,&buffer,&offset)
+			bound=buffer
+		}
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
 }

@@ -6,10 +6,11 @@ import world "../../world"
 import sh "../script"
 
 Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
-Pass :: struct { mode:int, pictures:[8]int }
+Pass :: struct { mode:int, pictures:[8]int, fixed:int }
 Group :: struct {
 	remap:^Group,
 	time_offset:f32,
+	fixed_count:int,
 	shader_order:u16,
 	light_modes:[2]int,
 	shader,fog,fog_mode:int,
@@ -127,6 +128,21 @@ brush_shader :: proc(src:^Group)->^Group {
 	return src.remap!=nil ? src.remap : src
 }
 
+write_stage :: proc(s:^Scene,src,g:^Group,p:^sh.Stage,image:int,dst:[]Draw_Vertex,vertices:[]Vertex,c:^Camera,t:f32) {
+	program:=&g.program
+	if !plain_stage(dst,vertices,p,image,s.tile_count) {
+		for &v,j in vertices {
+			uv:=coordinates(p,&v,c,t)
+			if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
+			color:=shade(program,p,&v,c,t,nil,s.settings.overbright)
+			if src.fog>=0 && p.adjust!=.None {
+				adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[src.fog],c,v.pos)))
+			}
+			dst[j]={v.pos,uv,color}
+		}
+	}
+}
+
 emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	g:=brush_shader(src)
 	program:=&g.program
@@ -135,12 +151,17 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	first:=len(s.indices)
 	clear(&s.scratch)
 	lit:=len(s.lights)>0
-	track:=lit && len(s.light_bounds)>0 && program.deform_count==0
+	fixed:=g==src && g.fixed_count>0 && !s.read_depth
+	compact:=!fixed || g.fixed_count<program.count || g.fog_mode>=0
+	track:=(lit || (fixed && compact)) && len(s.light_bounds)>0 && program.deform_count==0
 	for i:=head;i>=0;i=s.faces[i].next {
 		f:=&s.faces[i]
-		start:=u32(len(s.scratch))
-		non_zero_resize(&s.scratch,int(start+f.count))
-		copy(s.scratch[start:],s.vertices[f.start:f.start+f.count])
+		start:=f.slot
+		if compact {
+			start=u32(len(s.scratch))
+			non_zero_resize(&s.scratch,int(start+f.count))
+			copy(s.scratch[start:],s.vertices[f.start:f.start+f.count])
+		}
 		if f.grid!=nil {
 			patch_indices(f.grid,start,c.eye,c.forward,&s.indices)
 		} else {
@@ -160,35 +181,33 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	// The buffers were sized for the shaders in the map. A remap can bring
 	// in one with more stages.
 	passes:=program.count+int(src.fog>=0 && g.fog_mode>=0)
-	if passes>cap(s.batches)-len(s.batches) || passes*len(s.scratch)>cap(s.output)-len(s.output) {
+	dynamic_passes:=passes
+	if fixed do dynamic_passes-=g.fixed_count
+	if passes>cap(s.batches)-len(s.batches) || dynamic_passes*len(s.scratch)>cap(s.output)-len(s.output) {
 		overflow(s)
 		resize(&s.indices,first)
 		return
 	}
+	packed_first:=first
+	if fixed && compact do packed_first=fixed_indices(s,head,first,count)
 	for &p,i in program.stages[:program.count] {
 		pass:=&g.passes[i]
 		image:=pass.pictures[animation(&p,t)]
+		if fixed && pass.fixed!=0 {
+			append(&s.batches,Batch{image,u32(packed_first),u32(count),false,pass.mode,i32(pass.fixed-1),program.sort,false,g.shader_order,true})
+			continue
+		}
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
 		dst:=s.output[base:]
-		if !plain_stage(dst,s.scratch[:],&p,image,s.tile_count) {
-			for &v,j in s.scratch {
-				uv:=coordinates(&p,&v,c,t)
-				if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
-				color:=shade(program,&p,&v,c,t,nil,s.settings.overbright)
-				if src.fog>=0 && p.adjust!=.None {
-					adjust_fog(&color,p.adjust,fog_factor(fog_uv(&s.fogs[src.fog],c,v.pos)))
-				}
-				dst[j]={v.pos,uv,color}
-			}
-		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order})
+		write_stage(s,src,g,&p,image,dst,s.scratch[:],c,t)
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order,false})
 	}
-	if lit do project_lights(s,g,first,count,nil,head)
+	if lit do project_lights(s,g,first,count,nil,head,!compact)
 	if src.fog>=0 && g.fog_mode>=0 {
 		fog:=&s.fogs[src.fog]
 		base:=len(s.output)
 		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order,false})
 	}
 }
