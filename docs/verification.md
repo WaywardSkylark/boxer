@@ -5,7 +5,7 @@ Start at the root of a new checkout with the prerequisites in the
 source, reference binaries, shader compiler or generated files from a previous
 build are required for the steps in this section.
 
-| Platform | Build | Run the 20 unit-test packages |
+| Platform | Build | Run the 21 unit-test packages |
 | --- | --- | --- |
 | Linux x86-64 | `./build.sh` | `./build.sh test` |
 | Windows x64, PowerShell | `.\build.ps1` | `.\build.ps1 test` |
@@ -37,19 +37,21 @@ regenerate them after editing, run `sh src/render/shaders/build.sh` with
 The direct shared libraries on Linux are `libSDL3.so.0`, `libm.so.6`,
 `libc.so.6` and `ld-linux-x86-64.so.2`.
 
-## Results for 0.9
+## Results for 1.0
 
-- **Unit tests:** 229 tests in 20 packages pass on Linux and Windows.
+- **Unit tests:** 291 tests in 21 packages pass on Linux and Windows.
 - **Single player:** all 26 arenas, the eight films and the saved progress
   gave the same results as ioquake3. The test shortened the matches.
 - **Network:** a full match between a Linux server and a Windows client.
+- **Voice chat:** a Linux and a Windows player on two computers each heard the
+  other's recorded sentence in full.
 - **Pictures:** 511 fixed views on the 36 stock maps were compared with
   Quake3e's Vulkan renderer at 1920x1080. Of the 475 views which are not
   empty, 439 match it in at least 98.5% of their pixels, counting a pixel
   as equal when no colour channel differs by more than 8 of 255.
 - **Speed:** with eight bots at 1600x900 on a Radeon R6 laptop, the median
-  frame took 5.2 ms on q3dm17 and 6.5 ms on q3tourney6. Quake3e took 3.2
-  and 4.4 ms.
+  frame took 5.1 ms on q3dm17, 5.1 ms on q3dm8 and 7.0 ms on q3tourney6.
+  Quake3e took 3.4, 2.0 and 4.7 ms.
 - **Damaged input:** `tools/damage` feeds altered maps, packages, demos and
   packets to the engine. This finds faults but can't prove there are none.
 
