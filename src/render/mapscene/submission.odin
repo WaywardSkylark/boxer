@@ -131,7 +131,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 			if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
 			s.output[base+j]={pos,uv,color}
 		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order,false})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order,false,false})
 	}
 	if g.view!=nil && (s.settings.tris || s.settings.normals) {
 		mesh_lines(s,first,count,transform ? input.entity : nil)
@@ -145,7 +145,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
 			s.output[base+j]={pos,fog_uv(f,g.view,pos),f.color}
 		}
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon,m.group.shader_order,false})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon,m.group.shader_order,false,false})
 	}
 }
 
@@ -183,8 +183,17 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 	            right=local(e.axis,c.right),up=local(e.axis,c.up)}
 	if mesh.inline_id!=0 {
 		if hidden {return}
-		inputs=entity_inputs(s,e,g.lights[:],no_world)
 		model:=g.bsp.models[mesh.inline_id]
+		if s.index_ranges!=nil && outside_model(c,e,model.bounds) {
+			// Deformed vertices may extend beyond the original brush.
+			moving:=false
+			for i in model.first_surface..<model.first_surface+model.surfaces {
+				group:=s.faces[i].picture
+				if group>=0 && brush_shader(&s.groups[group]).program.deform_count!=0 {moving=true;break}
+			}
+			if !moving {return}
+		}
+		inputs=entity_inputs(s,e,g.lights[:],no_world)
 		for i in model.first_surface..<model.first_surface+model.surfaces {
 			f:=&s.faces[i]
 			if f.picture<0 || (f.grid!=nil && s.settings.no_curves) {continue}
@@ -262,4 +271,18 @@ begin_loading :: proc(g:^Game,time_ms:i32) {
 	reserve(&s.scratch,128)
 	reserve(&s.batches,4096)
 	begin_frame(g,time_ms)
+}
+
+// Test the support point of the transformed box against each side plane.
+// The near clip is configurable, so only reject behind the eye.
+outside_model :: proc(c:^Camera,e:^api.Entity,b:world.Bounds)->bool {
+	for n in c.planes {
+		d:=world.dot(e.origin-c.eye,n)
+		for axis,i in e.axis {
+			p:=world.dot(n,axis)
+			d+=p*b[p>0 ? 1 : 0][i]
+		}
+		if d< -1 {return true}
+	}
+	return false
 }

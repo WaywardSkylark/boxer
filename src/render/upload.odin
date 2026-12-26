@@ -101,8 +101,11 @@ upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data:
 
 // Share the texture staging ring and its fences. One transfer barrier
 // after the last chunk covers earlier submissions on the same queue.
-upload_vertices :: proc(r:^Renderer,b:^Buffer,data:[]byte) -> engine.Kind {
-	allocate_buffer(r,b,vk.DeviceSize(len(data)),{.VERTEX_BUFFER,.TRANSFER_DST},{.DEVICE_LOCAL}) or_return
+upload_vertices :: proc(r:^Renderer,b:^Buffer,data:[]byte,indices:=false) -> engine.Kind {
+	usage:vk.BufferUsageFlags={.VERTEX_BUFFER,.TRANSFER_DST}
+	access:vk.AccessFlags={.VERTEX_ATTRIBUTE_READ}
+	if indices {usage={.INDEX_BUFFER,.TRANSFER_DST};access={.INDEX_READ}}
+	allocate_buffer(r,b,vk.DeviceSize(len(data)),usage,{.DEVICE_LOCAL}) or_return
 	ring:=&r.upload
 	for at:=0;at<len(data); {
 		if ring.used==SLOT_BYTES do flush_uploads(r) or_return
@@ -121,7 +124,7 @@ upload_vertices :: proc(r:^Renderer,b:^Buffer,data:[]byte) -> engine.Kind {
 		at+=n
 		if at==len(data) {
 			barrier:=vk.BufferMemoryBarrier{sType=.BUFFER_MEMORY_BARRIER,srcAccessMask={.TRANSFER_WRITE},
-				dstAccessMask={.VERTEX_ATTRIBUTE_READ},buffer=b.handle,size=vk.DeviceSize(len(data)),
+				dstAccessMask=access,buffer=b.handle,size=vk.DeviceSize(len(data)),
 				srcQueueFamilyIndex=vk.QUEUE_FAMILY_IGNORED,dstQueueFamilyIndex=vk.QUEUE_FAMILY_IGNORED}
 			vk.CmdPipelineBarrier(f.cmd,{.TRANSFER},{.VERTEX_INPUT},{},0,nil,1,&barrier,0,nil)
 		}

@@ -15,7 +15,7 @@ Map_State :: struct {
 	loading:bool,
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
-	fixed:Buffer,
+	fixed,packed:Buffer,
 	pipelines:[dynamic]vk.Pipeline,
 	format:vk.Format,
 	white,fog,dlight:int,
@@ -27,6 +27,7 @@ Map_State :: struct {
 }
 
 free_map :: proc(r: ^Renderer) {
+	free_buffer(r.device,&r.level.packed)
 	free_buffer(r.device,&r.level.fixed)
 	for &b in r.level.vertices do free_buffer(r.device,&b)
 	free_pipelines(r)
@@ -62,6 +63,11 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		vertices:=ms.pack_world(level)
 		defer delete(vertices)
 		if len(vertices)>0 do upload_vertices(r,&l.fixed,mem.slice_to_bytes(vertices)) or_return
+	}
+	{
+		indices:=ms.pack_indices(level)
+		defer delete(indices)
+		if len(indices)>0 do upload_vertices(r,&l.packed,mem.slice_to_bytes(indices),true) or_return
 	}
 	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
@@ -161,7 +167,8 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	}
 	offset:vk.DeviceSize
 	bound:vk.Buffer
-	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)
+	index_buffer:=b.handle
+	vk.CmdBindIndexBuffer(cmd,index_buffer,0,.UINT32)
 	last:=-1
 	camera:=&l.camera
 	span:=0
@@ -216,6 +223,11 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		if buffer!=bound {
 			vk.CmdBindVertexBuffers(cmd,0,1,&buffer,&offset)
 			bound=buffer
+		}
+		ib:=batch.resident ? l.packed.handle : b.handle
+		if index_buffer!=ib {
+			vk.CmdBindIndexBuffer(cmd,ib,0,.UINT32)
+			index_buffer=ib
 		}
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}

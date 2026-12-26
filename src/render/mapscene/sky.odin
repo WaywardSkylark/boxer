@@ -86,7 +86,7 @@ draw_outer :: proc(s:^Scene) {
 				append(&s.output,Draw_Vertex{v.pos,v.uv,v.color})
 			}
 		}
-		append(&s.batches,Batch{pic,u32(first),u32(len(s.indices)-first),true,0,base,2,false,0,false})
+		append(&s.batches,Batch{pic,u32(first),u32(len(s.indices)-first),true,0,base,2,false,0,false,false})
 	}
 }
 
@@ -116,6 +116,6 @@ draw_clouds :: proc(s:^Scene,c:^Camera) {
 			v:=&s.clouds[k]
 			append(&s.output,Draw_Vertex{v.pos,coordinates(&p,v,c,s.time),shade(program,&p,v,c,s.time,nil,s.settings.overbright)})
 		}
-		append(&s.batches,Batch{pass.pictures[animation(&p,s.time)],u32(first),u32(len(s.indices)-first),true,pass.mode,i32(base),2,false,0,false})
+		append(&s.batches,Batch{pass.pictures[animation(&p,s.time)],u32(first),u32(len(s.indices)-first),true,pass.mode,i32(base),2,false,0,false,false})
 	}
 }

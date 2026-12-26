@@ -21,7 +21,7 @@ Face :: struct {
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool }
 Scene :: struct {
 	settings:Settings,
 	collision:^world.World,
@@ -58,6 +58,7 @@ Scene :: struct {
 	map_first, map_end:int,
 	faces: []Face,
 	light_bounds: []Light_Bounds,
+	index_ranges: []Index_Range,
 	vertices: [dynamic]Vertex,
 	indices: [dynamic]u32,
 	batches: [dynamic]Batch,
@@ -92,6 +93,7 @@ destroy :: proc(s: ^Scene) {
 	for f in s.faces do if f.grid != nil { free(f.grid) }
 	delete(s.sources)
 	delete(s.lines)
+	delete(s.index_ranges)
 	delete(s.light_bounds)
 	delete(s.faces)
 	delete(s.vertices)
