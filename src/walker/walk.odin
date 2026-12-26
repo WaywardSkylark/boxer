@@ -112,14 +112,16 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
 	// Slow before the grade changes. At two metres a second it takes
 	// just over two metres to slow to 1.4 at the ordinary braking rate.
-	if want.x > 1.4 {
-		// Descending also needs a stride in reserve for the longer drop.
+	if want.x > 1.35 {
+		// Descending needs a stride in reserve for the longer drop.
+		// Shorten it a little more than uphill. At 1.4 m/s the
+		// downhill landing can pitch the chassis nearly 30 degrees.
 		for distance in ([3]f64{0.5, 1.6, 4.0}) {
 			sample := f.ankles[g.stance] + f.forward * distance
 			sample.z -= 0.21
 			grade, _ := incline(m, w, sample, 0, metre)
-			if linalg.dot(grade, f.forward) < -max(0.07, abs(linalg.dot(grade, f.left))) {
-				want.x = 1.4
+			if linalg.dot(grade, f.forward) < -max(0.05, abs(linalg.dot(grade, f.left))) {
+				want.x = 1.35
 				break
 			}
 		}
@@ -128,7 +130,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 			sample.z += 0.25
 			grade, _ := incline(m, w, sample, 0, metre)
 			if linalg.dot(grade, f.forward) > 0.07 {
-				want.x = 1.4
+				want.x = min(want.x, 1.4)
 				break
 			}
 		}
