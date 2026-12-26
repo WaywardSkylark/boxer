@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package shell
 
+import "core:strings"
 import "core:testing"
 import "core:time"
 import c "../console"
@@ -120,6 +121,8 @@ module_clock :: proc(t:^testing.T) {
     defer free(h)
     s:=new(Shell)
     defer free(s)
+    settings:c.Variables
+    s.console.variables=&settings
     h.shell=s
     h.started_at=time.tick_add(time.tick_now(),-time.Second)
     s.realtime=17
@@ -261,4 +264,83 @@ local_thumbnail_only :: proc(t:^testing.T) {
     cl.playback=false
     ok,err=server_command(h,1)
     testing.expect(t,ok==1 && err==.None && string(s.console.queue[:s.console.used])=="wait ; wait ; wait ; wait ; screenshot levelshot\n")
+}
+
+// Text, bindings and settings from cgame and the UI run without the player's
+// rights. The one protected setting of the stock menus works from the UI.
+@(test)
+module_rights :: proc(t:^testing.T) {
+    for ui in ([]bool{false,true}) {
+        e:core.Engine
+        h:=new(Modules)
+        defer free(h)
+        s:=new(Shell)
+        defer free(s)
+        fs:files.System
+        testing.expect(t,init(s,&e.errors)==.None)
+        defer destroy(s)
+        attach(h,s,&e,&fs,{})
+        defer shutdown(h)
+        con:=&s.console
+        secret,_:=c.get(con,"secret","0",c.ARCHIVE|c.PROTECTED)
+        download,_:=c.get(con,"cl_allowDownload","0",c.ARCHIVE|c.PROTECTED)
+        buf:[256]byte
+        m:=fake(h,ui,buf[:])
+        copy(buf[8:],"secret 1")
+        copy(buf[24:],"cl_allowDownload")
+        copy(buf[48:],"1;secret 1")
+        copy(buf[64:],"secret")
+        copy(buf[80:],"+attack")
+        text:=ui ? [16]i32{0=12,1=2,2=8} : [16]i32{0=14,1=8}
+        for mode in (ui ? []i32{0,1,2} : []i32{0}) {
+            if ui do text[1]=mode
+            dispatch(h,m,text)
+            testing.expect(t,c.execute(con)==.None && secret.value=="0" && !con.untrusted)
+        }
+        set:=[16]i32{0=ui ? 3 : 5,1=24,2=48}
+        _,err:=dispatch(h,m,set)
+        testing.expect(t,err==(ui ? core.Kind.None : core.Kind.Drop) && download.value==(ui ? "1" : "0"))
+        e.errors={}
+        set[1]=64
+        _,err=dispatch(h,m,set)
+        testing.expect(t,err==.Drop && secret.value=="0")
+        e.errors={}
+        if !ui do continue
+
+        off:f32=0
+        _,err=dispatch(h,m,{0=6,1=24,2=transmute(i32)off})
+        testing.expect(t,err==.None && download.value=="0" && !download.untrusted)
+        secret.value,secret.initial=secret.initial,secret.value
+        dispatch(h,m,{0=7,1=64})
+        testing.expect(t,secret.value=="0")
+        // Binding trap: a module's text on a key. The controls menu writes an
+        // unchanged binding back.
+        key_event(s,'w',true,1)
+        bind_key(s,'v',"secret 2")
+        bind_key(s,'r',"secret 1")
+        for k in "wr" do dispatch(h,m,{0=35,1=i32(k),2=8})
+        testing.expect(t,s.bindings['w']=="secret 1" && s.untrusted['w'] && !s.untrusted['r'])
+        key_event(s,'w',false,2)
+        key_event(s,'w',true,3)
+        testing.expect(t,c.execute(con)==.None && secret.value=="0")
+        saved:=config(s)
+        defer delete(saved)
+        testing.expect(t,strings.contains(saved,"\nuntrusted bind w \"secret 1\"\n") && strings.contains(saved,"\nbind v \"secret 2\"\n"))
+        c.add(con,saved)
+        testing.expect(t,c.execute(con)==.None && s.untrusted['w'] && !s.untrusted['v'])
+        con.untrusted=true
+        c.add(con,"bind x secret 1; bind y +attack")
+        con.untrusted=false
+        testing.expect(t,c.execute(con)==.None)
+        key_event(s,'x',true,4)
+        testing.expect(t,c.execute(con)==.None && secret.value=="0")
+        // A harmless binding from the controls menu works as before.
+        key_event(s,'y',true,5)
+        testing.expect(t,c.execute(con)==.None && s.buttons[.Attack].active)
+        // The player's own key keeps its rights, also beside a module's text
+        // and while a module clears the keys.
+        dispatch(h,m,{0=12,1=2,2=8})
+        key_event(s,'v',true,6)
+        testing.expect(t,c.execute(con)==.None && secret.value=="2")
+    }
 }

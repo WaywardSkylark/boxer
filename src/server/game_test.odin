@@ -5,6 +5,7 @@ import "core:testing"
 import "core:time"
 import "core:os"
 import "core:strings"
+import c "../console"
 import "../files"
 import "../core"
 import "../vm"
@@ -21,6 +22,8 @@ guest_ranges :: proc(t: ^testing.T) {
     e: core.Engine
     s := new(Server)
     defer free(s)
+    settings: c.Variables
+    s.console.variables = &settings
     g := new(Game)
     defer free(g)
     s.engine,s.game = &e,g
@@ -174,6 +177,8 @@ link_reserved_slot :: proc(t:^testing.T) {
     e:core.Engine
     s:=new(Server)
     defer free(s)
+    settings: c.Variables
+    s.console.variables = &settings
     g:=new(Game)
     defer free(g)
     s.engine,s.game=&e,g
@@ -272,4 +277,69 @@ sector_order :: proc(t: ^testing.T) {
     }
     hit,err := trace(nil,g,lo,hi,{},1023,1,false)
     testing.expect(t,err==.None && hit.entity==3)
+}
+
+// The game's text and its settings run without the host's rights, and a config
+// file it writes says so.
+@(test)
+game_rights :: proc(t:^testing.T) {
+    root,err:=os.make_directory_temp("","rights-*",context.allocator)
+    if err!=nil { testing.expect(t,false); return }
+    defer delete(root)
+    defer os.remove_all(root)
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    fs:files.System
+    files.init(&fs,&e.errors,root)
+    defer files.destroy(&fs)
+    testing.expect(t,files.add_game(&fs,root,"baseq3")==.None)
+    testing.expect(t,init(s,&e,&fs,1)==.None)
+    defer destroy(s)
+    g:=new(Game)
+    defer { for &h in g.handles do close_file(&h); free(g) }
+    s.game,g.runtime.engine=g,&e
+    defer s.game=nil
+    words:[256]i32
+    mem:=(cast([^]byte)&words)[:size_of(words)]
+    m:=vm.Module{runtime=&g.runtime,memory=mem,mask=len(mem)-1,user=s}
+    con:=&s.console
+    secret,_:=c.get(con,"secret","0",c.PROTECTED)
+    download,_:=c.get(con,"cl_allowDownload","0",c.PROTECTED)
+    copy(mem[8:],"secret 1\n")
+    copy(mem[32:],"cl_allowDownload")
+    copy(mem[56:],"1")
+    copy(mem[64:],"rules.cfg")
+    copy(mem[80:],"rules.CFG")
+    for mode in 0..=2 {
+        game_trap(&m,trap_args(14,i32(mode),8))
+        testing.expect(t,c.execute(con)==.None && secret.value=="0" && !con.untrusted)
+    }
+    game_trap(&m,trap_args(5,32,56))
+    testing.expect(t,e.errors.pending==.Drop && download.value=="0")
+    e.errors={}
+    path:=strings.concatenate({root,"/baseq3/rules.cfg"})
+    defer delete(path)
+    // Written, appended to the player's own, and moved back to the start.
+    for mode in 1..=3 {
+        os.remove(path)
+        if mode>1 do testing.expect(t,os.write_entire_file(path,transmute([]byte)string("set own yes\n"))==nil)
+        game_trap(&m,trap_args(10,64,4,i32(mode)))
+        id:=words[1]
+        testing.expect(t,id!=0 && e.errors.pending==.None)
+        testing.expect(t,game_trap(&m,trap_args(45,id,-1000,0))== -1)
+        if mode==1 do game_trap(&m,trap_args(45,id,0,2))
+        game_trap(&m,trap_args(12,8,9,id))
+        game_trap(&m,trap_args(13,id))
+        testing.expect(t,e.errors.pending==.None)
+        data,read_err:=os.read_entire_file(path,context.allocator)
+        defer delete(data)
+        want:=mode==1 ? files.MODULE_MARK+"secret 1\n" : files.MODULE_MARK+"set own yes\nsecret 1\n"
+        testing.expect(t,read_err==nil && string(data)==want)
+        c.add(con,"exec rules\n")
+        testing.expect(t,c.execute(con)==.None && secret.value=="0")
+    }
+    testing.expect(t,os.write_entire_file(path,transmute([]byte)string("secret 1\n"))==nil)
+    c.add(con,"exec rules\n")
+    testing.expect(t,c.execute(con)==.None && secret.value=="1")
 }

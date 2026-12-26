@@ -41,8 +41,8 @@ set_time :: proc(p:^Program)->core.Kind {
     snap:=x.latest
     if x.state!=.Active || snap==nil do return .None
     if !t.active {
-        if action:=get(p,"activeAction"); action!="" {
-            c.add(&p.shell.console,action)
+        if action:=c.find(&p.shell.console,"activeAction"); action!=nil && action.value!="" {
+            c.add_value(&p.shell.console,action)
             c.set(&p.shell.console,"activeAction","",.Engine) or_return
         }
         t.active=true

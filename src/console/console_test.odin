@@ -111,7 +111,7 @@ expansion_and_filters :: proc(t: ^testing.T) {
 	describe(v,"first")
 	describe(v,"second")
 	testing.expect(t,v.value=="0.500000" && v.description=="second")
-	c.read = proc(_: rawptr, _: string) -> (string,bool) { return "execq loop",true }
+	c.read = proc(_: rawptr, _: string) -> (string,bool,bool) { return "execq loop",false,true }
 	add(c,"execq loop")
 	testing.expect(t,execute(c)==.Drop && e.pending==.Drop && c.used==0)
 }

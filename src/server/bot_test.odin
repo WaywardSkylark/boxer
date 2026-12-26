@@ -56,6 +56,8 @@ bot_guest_ranges :: proc(t: ^testing.T) {
     e: core.Engine
     s := new(Server)
     defer free(s)
+    settings: c.Variables
+    s.console.variables = &settings
     s.engine = &e
     defer stop_bots(s)
     rt := vm.Runtime{engine=&e}
@@ -79,6 +81,8 @@ config_string_pads_guest_buffer :: proc(t: ^testing.T) {
     e: core.Engine
     s := new(Server)
     defer free(s)
+    settings: c.Variables
+    s.console.variables = &settings
     s.engine = &e
     rt := vm.Runtime{engine=&e}
     bytes: [32]byte

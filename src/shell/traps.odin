@@ -40,6 +40,9 @@ ui_common :: proc(op:i32) -> i32 {
 dispatch :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind) {
     s:=h.shell
     con:=&s.console
+    untrusted:=con.untrusted
+    defer con.untrusted=untrusted
+    con.untrusted=true
     ui:=m==&h.ui.image
     mod:=ui ? &h.ui : &h.cg
     op,x,y,z:=a[0],a[1],a[2],a[3]
@@ -69,6 +72,7 @@ dispatch :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
         name:=string_at(m,x) or_return
         if op==5 {
             val:=string_at(m,y) or_return
+            if ui && c.same(name,"cl_allowDownload") do return 0,allow_download(con,f32(c.integer(val)))
             c.set(con,name,val,.Restricted) or_return
         } else {
             v:=c.find(con,name)
@@ -124,6 +128,15 @@ dispatch :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind
     return 0,.None
 }
 
+// The one protected setting in the stock menus, Automatic Downloading. Saved
+// like the player's own choice.
+allow_download :: proc(con:^c.Console,x:f32) -> core.Kind {
+    untrusted:=con.untrusted
+    defer con.untrusted=untrusted
+    con.untrusted=false
+    return c.set_number(con,"cl_allowDownload",x)
+}
+
 ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Kind) {
     s:=h.shell
     con:=&s.console
@@ -145,7 +158,9 @@ ui_service :: proc(h:^Modules,m:^vm.Module,a:[16]i32) -> (result:i32,err:core.Ki
         }
         switch op {
         case 4: return v!=nil ? transmute(i32)v.number : 0,.None
-        case 6: return 0,c.set_number(con,name,transmute(f32)y,true)
+        case 6:
+            if c.same(name,"cl_allowDownload") do return 0,allow_download(con,transmute(f32)y)
+            return 0,c.set_number(con,name,transmute(f32)y,true)
         case 7:
             if v!=nil do c.change(con,v,v.initial,false)
         case 8:

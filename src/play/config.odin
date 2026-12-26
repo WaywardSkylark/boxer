@@ -2,6 +2,7 @@
 // Adapted from Quake III Arena. Copyright (C) 1999-2005 Id Software, Inc.
 package play
 
+import "core:slice"
 import "core:strings"
 import c "../console"
 import "../core"
@@ -15,6 +16,10 @@ safe_arg :: proc(arg:string)->bool {
 
 execute_configs :: proc(p:^Program,safe:bool)->core.Kind {
     con:=&p.shell.console
+    // Also when a menu asked for the restart.
+    untrusted:=con.untrusted
+    defer con.untrusted=untrusted
+    con.untrusted=false
     for file in ([]string{"default.cfg",files.PROFILE_NAME,"autoexec.cfg"}) {
         c.exec(con,file,false)
         c.execute(con) or_return
@@ -83,11 +88,12 @@ restart_game :: proc(p:^Program,game:string)->core.Kind {
     c.restart(con,true)
     p.server.console.used,p.server.console.wait=0,0
     // Keep commands following game_restart behind the new game's config.
-    tail:=strings.clone(string(con.queue[:con.used]))
-    defer delete(tail)
+    tail,origins:=slice.clone(con.queue[:con.used]),slice.clone(con.origins[:con.used])
+    defer { delete(tail); delete(origins) }
     con.used=0
     execute_configs(p,false) or_return
-    c.add(con,tail)
+    at:=con.used
+    if c.add(con,string(tail)) do copy(con.origins[at:],origins)
     bind_socket(p) or_return
     update_guid(p) or_return
     mode_settings(con) or_return

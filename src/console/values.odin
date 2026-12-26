@@ -48,6 +48,9 @@ vm_register :: proc(c: ^Console, dst: ^VM_Var, name, initial: string, requested:
 server_set :: proc(c: ^Console, name,value: string) -> engine.Kind {
 	v := find(c,name)
 	if v == nil {
+		untrusted := c.untrusted
+		defer c.untrusted = untrusted
+		c.untrusted = true
 		_, err := get(c,name,value,SERVER_CREATED|ROM)
 		return err
 	}
@@ -95,6 +98,32 @@ info :: proc(c: ^Console, mask: u32, big := false) -> string {
 	return strings.clone(string(buf[limit-n:limit]))
 }
 
+// Whether text from a game module could reach a protected setting or the voice
+// commands when the player runs it, by name or through other text. A name
+// cannot be put together from parts, so a search for it is enough.
+risky :: proc(c: ^Console, text: string) -> bool {
+	has :: proc(text, name: string) -> bool {
+		for i in 0..=len(text)-len(name) do if same(text[i:i+len(name)],name) do return true
+		return false
+	}
+	for name in ([]string{"voip","vstr","exec","cvar_restart"}) do if has(text,name) do return true
+	for v := c.first; v != nil; v = v.next do if v.flags & PROTECTED != 0 && has(text,v.name) do return true
+	return false
+}
+
+// One line of a config file. The origin stays with it where that matters, and
+// text that could end its line early is left out.
+write_line :: proc(c: ^Console, b: ^strings.Builder, untrusted: bool, command, name, text: string) {
+	if untrusted && (risky(c,text) || risky(c,name)) {
+		if strings.contains_any(text,"\"\n\r") || strings.contains_any(name,"\"\n\r") || len(name)+len(text) > 990 {
+			say(c,"^3WARNING: a value from a game module was not saved\n")
+			return
+		}
+		strings.write_string(b,"untrusted ")
+	}
+	for part in ([]string{command," ",name," \"",text,"\"\n"}) do strings.write_string(b,part)
+}
+
 archive :: proc(c: ^Console) -> string {
 	b: strings.Builder
 	defer strings.builder_destroy(&b)
@@ -105,7 +134,7 @@ archive :: proc(c: ^Console) -> string {
 			say(c,"^3WARNING: value of variable \"%s\" too long to write to file\n",v.name)
 			continue
 		}
-		for part in ([]string{"seta ",v.name," \"",s,"\"\n"}) do strings.write_string(&b,part)
+		write_line(c,&b,v.untrusted,"seta",v.name,s)
 	}
 	return strings.clone(strings.to_string(b))
 }

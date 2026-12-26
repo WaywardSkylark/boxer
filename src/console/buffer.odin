@@ -16,6 +16,7 @@ add :: proc(c: ^Console, text: string) -> bool {
 		say(c,"Cbuf_AddText: overflow\n")
 		return false
 	}
+	for &x in c.origins[c.used:c.used+len(s)] do x = c.untrusted
 	c.used += copy(c.queue[c.used:],s)
 	return true
 }
@@ -27,6 +28,8 @@ insert :: proc(c: ^Console, text: string) -> bool {
 		return false
 	}
 	copy(c.queue[len(s)+1:],c.queue[:c.used])
+	copy(c.origins[len(s)+1:],c.origins[:c.used])
+	for &x in c.origins[:len(s)+1] do x = c.untrusted
 	copy(c.queue[:],s)
 	c.queue[len(s)] = '\n'
 	c.used += len(s)+1
@@ -35,7 +38,17 @@ insert :: proc(c: ^Console, text: string) -> bool {
 
 // The buffer scanner and argument parser are intentionally distinct.
 // A closing block comment consumes the slash as a command delimiter.
+// Run the text that a setting holds, with the rights of whoever set it.
+add_value :: proc(c: ^Console, v: ^Var) -> bool {
+	untrusted := c.untrusted
+	defer c.untrusted = untrusted
+	c.untrusted |= v.untrusted
+	return add(c,v.value) && add(c,"\n")
+}
+
 execute :: proc(c: ^Console) -> engine.Kind {
+	untrusted := c.untrusted
+	defer c.untrusted = untrusted
 	block, slash := false,false
 	line: [1024]byte
 	budget := 65536
@@ -50,8 +63,15 @@ execute :: proc(c: ^Console) -> engine.Kind {
 		}
 		budget -= 1
 		quoted := false
-		i := 0
+		i, skip := 0, 1
+		// A line and a comment end where text of another origin begins.
+		if c.origins[0] != c.untrusted do block, slash = false, false
+		c.untrusted = c.origins[0]
 		for ; i < c.used; i += 1 {
+			if c.origins[i] != c.untrusted {
+				skip = 0
+				break
+			}
 			ch := c.queue[i]
 			if ch == '"' do quoted = !quoted
 			if !quoted {
@@ -77,7 +97,9 @@ execute :: proc(c: ^Console) -> engine.Kind {
 		i = min(i,len(line)-1)
 		copy(line[:],c.queue[:i])
 		// Remove before dispatch, so exec can prepend to the remainder.
-		c.used = copy(c.queue[:],c.queue[min(i+1,c.used):c.used])
+		next := min(i+skip,c.used)
+		copy(c.origins[:],c.origins[next:c.used])
+		c.used = copy(c.queue[:],c.queue[next:c.used])
 		execute_line(c,string(line[:i])) or_return
 	}
 	return .None

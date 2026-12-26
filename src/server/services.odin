@@ -12,7 +12,7 @@ Handle :: struct {
     stream:^files.Append_Stream,
     log_console:^c.Console,
     data: [dynamic]byte,
-    pos: int,
+    pos,guard: int, // the mark of a config file ends at guard
     mode: i32,
     used: bool,
 }
@@ -62,7 +62,17 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
             if !files.safe_path(game) || len(game)+1+len(name) >= 256 do return -1,.None
             h.path = strings.concatenate({game,"/",name})
         }
-        if z>=2 {
+        script := z!=0 && files.suffix(name,".cfg")
+        if script {
+            if z==1 {
+                append(&h.data,files.MODULE_MARK)
+            } else {
+                ok: bool
+                h.data,ok = files.marked_script(fs,h.path)
+                if !ok { close_file(h); return -1,.None }
+            }
+            h.guard = len(files.MODULE_MARK)
+        } else if z>=2 {
             h.stream=files.open_append(fs,h.path)
             if h.stream==nil { close_file(h); return -1,.None }
             h.log_console=log_console
@@ -70,7 +80,7 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
             dst^=i32(index)
             return 0,.None
         }
-        if z != 1 {
+        if z != 1 && !script {
             f,ok := files.open(fs,name)
             if ok {
                 defer files.close(&f)
@@ -85,7 +95,7 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
             if err != .None { close_file(h); return 0,err }
             h.pos = len(h.data)
         }
-        h.used,h.mode = true,z
+        h.used,h.mode = true,min(z,1)
         dst^ = i32(index)
         return z == 0 ? i32(len(h.data)) : 0,.None
     }
@@ -124,10 +134,10 @@ vm_files :: proc(fs:^files.System,mod:string,handles:[]Handle,m:^vm.Module,a:[16
         switch z {
         case 0: pos += h.pos
         case 1: pos += len(h.data)
-        case 2:
+        case 2: pos += h.guard
         case: return -1,.None
         }
-        if pos < 0 || pos > len(h.data) do return -1,.None
+        if pos < h.guard || pos > len(h.data) do return -1,.None
         h.pos = pos
     }
     return 0,.None

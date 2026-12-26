@@ -36,6 +36,8 @@ Downloads start disabled. Set `cl_allowDownload 1` before connecting to a
 server you trust. The connection screen shows the package, size and
 transfer progress. Press Escape to cancel. Set `cl_allowDownload 0` to
 turn downloads off again.
+The Automatic Downloading option in the stock menus sets it too. A game
+module cannot change it any other way.
 
 To serve the packages your map or mod uses, set `sv_allowDownload 1`
 before loading the map. Set `sv_dlURL` to an HTTP base URL for a mirror.
@@ -127,6 +129,14 @@ chat is off.
 `voip ignore 3` and `voip unignore 3` silence one player, `voip gain 3 0.5`
 sets how loud that player is, and `voip muteall` and `voip unmuteall` are for
 everybody. `status` on the server lists the numbers.
+
+A mod or a server cannot open the microphone. Console text, key bindings and
+settings that come from a game module run without access to protected
+settings and the voice commands. So do scripts inside a package and `.cfg`
+files that a module wrote, which start with `// written by a game module`.
+Keep your own voice key in `q3config.cfg` or `autoexec.cfg`, or type it in
+the console. In a saved profile, `untrusted` before a line means that a
+module chose it. Delete that word to make the line yours.
 
 ## Graphics controls
 

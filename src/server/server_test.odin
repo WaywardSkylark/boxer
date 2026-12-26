@@ -108,6 +108,14 @@ remote_console :: proc(t: ^testing.T) {
     testing.expect(t,value(s,"sv_hostname") != "bad" && string(cap.data[4:cap.n]) == "print\nBad rconpassword.\n")
     testing.expect(t,packet(s,from,net.packet(buf[:],"rcon fixture set sv_hostname good")) == .None)
     testing.expect(t,value(s,"sv_hostname") == "good")
+    // Remote text cannot open a listen server's microphone.
+    c.get(&s.console,"secret","0",c.PROTECTED)
+    c.get(&s.console,"dedicated","0",0)
+    for want in ([]string{"0","1"}) {
+        c.set(&s.console,"dedicated",want,.Engine)
+        s.now += 1000
+        testing.expect(t,packet(s,from,net.packet(buf[:],"rcon fixture secret 1")) == .None && value(s,"secret") == want)
+    }
 }
 
 @(test)

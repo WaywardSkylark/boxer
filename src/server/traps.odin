@@ -51,6 +51,9 @@ game_trap :: proc(m: ^vm.Module,a: [16]i32) -> i32 {
 service :: proc(s: ^Server,m: ^vm.Module,a: [16]i32) -> (answer: i32, failure: core.Kind) {
     g := cast(^Game)s.game
     con := &s.console
+    untrusted := con.untrusted
+    defer con.untrusted = untrusted
+    con.untrusted = true
     op,x,y,z := a[0],a[1],a[2],a[3]
     n := int(x)
     switch op {

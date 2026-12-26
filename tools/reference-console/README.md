@@ -27,7 +27,9 @@ wait count, queued byte count, modified mask and all live settings in
 list order. A setting includes its slot, name, effective flags, change
 count, integer, float bits, current value, reset value and pending value.
 A plus denotes a pending value, including an empty one. The cfg outputs
-concatenate the exact bytes at every archive checkpoint. Compare both
+concatenate the exact bytes at every archive checkpoint. The script
+removes the word `untrusted` from the port's lines first, since the C code
+does not record where a value came from. Compare both
 files with cmp. On mismatch use the first differing record number to
 locate the operation in steps. The messages outputs compare console text separately. Completion and developer diagnostics are
 outside the comparison.
