@@ -192,12 +192,14 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	camera:=&l.camera
 	span:=0
 	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
+	if len(s.spans)==0 do push_air(r,cmd,camera,vp,true)
 	for i in 0..=len(s.batches) {
 		for span<len(s.spans) && s.spans[span].first==i {
 			view:=&s.spans[span]
 			span+=1
 			camera=&view.camera
 			vp=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
+			push_air(r,cmd,camera,vp,view.world_view)
 			vk.CmdSetViewport(cmd,0,1,&vp)
 			rect:=visible_rect(view.x,view.y,view.width,view.height,r.target.size)
 			vk.CmdSetScissor(cmd,0,1,&rect)
@@ -239,6 +241,8 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		mvp:=batch.sky ? camera.sky : camera.transform
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
 		options:=s.modes[batch.mode].state>>28
+		// Alpha tests use 0, 1, 2 or 4. Sky uses the spare value 7.
+		if batch.sky && s.air.enabled do options=7
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		id:=l.white
 		if batch.picture==ms.ATLAS {id=l.atlas}
