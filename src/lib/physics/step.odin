@@ -31,6 +31,7 @@ Kept :: struct {
 	at:           [4]V3,        // from the owner's centre
 	push:         [4]f32,
 	rub:          [4]V3,
+	taken:        [4]bool,      // only within a step
 }
 
 Pair :: struct {
@@ -278,18 +279,18 @@ find_pairs :: proc(s: ^State, dt: f32) -> bool {
 find_contacts :: proc(s: ^State, dt: f32) -> bool {
 	clear(&s.contacts)
 	near := s.def.metre * NEAR
-	m: Meeting = ---
 	begun := 0                    // the owner's first contact
 	owner := u32(0)
 	kept := 0
 	for pair, i in s.pairs {
 		if pair.owner != owner do owner, begun = pair.owner, len(s.contacts)
 		a, b := &s.slots[pair.owner], &s.slots[pair.other]
-		meeting(&m, s, pair, near + ahead(s, a, dt) + ahead(s, b, dt))
-		for found, triangle in meeting_next(&m) {
-			found := found
-			c := Contact{owner = pair.owner, other = pair.other, piece = pair.piece, on = pair.on, triangle = triangle, n = i32(found.n), normal = found.normal}
-			p, q := &a.pieces[pair.piece], &b.pieces[pair.on]
+		margin := near + ahead(s, a, dt) + ahead(s, b, dt)
+		p, q := &a.pieces[pair.piece], &b.pieces[pair.on]
+		if _, mesh := q.solid.(Mesh); mesh {
+			if !mesh_contacts(s, pair, margin) do return false
+		} else if found, ok := collide(s, p, p.world, q, q.world, -1, margin); ok {
+			c := Contact{owner = pair.owner, other = pair.other, piece = pair.piece, on = pair.on, triangle = -1, n = i32(found.n), normal = found.normal}
 			c.friction, c.bounce = root(p.friction * q.friction), max(p.bounce, q.bounce)
 			for t, k in found.touches[:found.n] do c.points[k] = {ra = t.at - a.centre, rb = t.at - b.centre, gap = t.gap}
 			if _, e := append(&s.contacts, c); e != nil do return false
@@ -308,31 +309,48 @@ find_contacts :: proc(s: ^State, dt: f32) -> bool {
 		}
 	}
 	// What the same points pushed in the last step.
-	for &c in s.contacts {
+	for i := 0; i < len(s.contacts); {
+		c := &s.contacts[i]
+		mine := 1
+		for i + mine < len(s.contacts) && same_pair(c, &s.contacts[i + mine]) do mine += 1
+		defer i += mine
 		for kept < len(s.kept) {
 			k := &s.kept[kept]
-			if !before(s, k.owner, k.other, k.piece, k.on, k.triangle, c.owner, c.other, c.piece, c.on, c.triangle) do break
+			if !before(s, k.owner, k.other, k.piece, k.on, -1, c.owner, c.other, c.piece, c.on, -1) do break
 			kept += 1
 		}
-		if kept == len(s.kept) do break
-		k := &s.kept[kept]
-		if k.owner != c.owner || k.other != c.other || k.piece != c.piece || k.on != c.on || k.triangle != c.triangle do continue
-		c.t1 = square_to(c.normal)
-		c.t2 = cross(c.normal, c.t1)
-		// The nearest of the old points, each once, if it is near enough. One on each side always belong together: a ball rolls.
-		used: [4]bool
-		for &p in c.points[:c.n] {
-			best, nearest := -1, 4 * near * near
-			if c.n == 1 && k.n == 1 do nearest = max(f32)
-			for j in 0 ..< int(k.n) {
-				if d := p.ra - k.at[j]; !used[j] && dot(d, d) < nearest do best, nearest = j, dot(d, d)
+		old := 0
+		for kept + old < len(s.kept) && same_pair(c, &s.kept[kept + old]) {
+			s.kept[kept + old].taken = false
+			old += 1
+		}
+		if old == 0 do continue
+		for &c in s.contacts[i:][:mine] {
+			c.t1 = square_to(c.normal)
+			c.t2 = cross(c.normal, c.t1)
+			// The nearest of the old points, each once, if it is near enough. One on each side always belong together: a ball rolls.
+			for &p in c.points[:c.n] {
+				best: ^Kept
+				at, nearest := 0, 4 * near * near
+				for &k in s.kept[kept:][:old] {
+					if !goes_on(s, &k, &c) do continue
+					alone := c.n == 1 && k.n == 1 && k.triangle == c.triangle
+					for j in 0 ..< int(k.n) {
+						d := p.ra - k.at[j]
+						if !k.taken[j] && (dot(d, d) < nearest || (alone && best == nil)) do best, at, nearest = &k, j, dot(d, d)
+					}
+				}
+				if best == nil do continue
+				best.taken[at] = true
+				p.push, p.rub = best.push[at], {dot(best.rub[at], c.t1), dot(best.rub[at], c.t2)}
 			}
-			if best < 0 do continue
-			used[best] = true
-			p.push, p.rub = k.push[best], {dot(k.rub[best], c.t1), dot(k.rub[best], c.t2)}
 		}
 	}
 	return true
+}
+
+same_pair :: #force_inline proc "contextless" (a: ^$A, b: ^$B) -> bool {
+	return a.owner == b.owner && a.other == b.other && a.piece == b.piece && a.on == b.on
 }
 
 // The highest speed and spin in a sub-step of h.

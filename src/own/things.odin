@@ -143,6 +143,7 @@ push :: proc(o:^Things,s:^move.State,input:move.Input) {
     if mass==0 || lack<=0 do return // a post or a lift, or fast enough
     // At half its height, or it falls over.
     physics.push(bodies,hit.body,dir*min(mass*lack,PUSH_FORCE*f32(input.ms)/1000),{hit.at.x,hit.at.y,centre.z})
+    things.pushed(o.world,hit.body)
 }
 
 // What a cell brings along for its things. All of it is in the block it was loaded to.

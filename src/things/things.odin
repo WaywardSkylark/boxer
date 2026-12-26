@@ -58,6 +58,7 @@ Mover :: struct {
 
 Body :: struct {
 	handle: physics.Handle,
+	still:  bool,          // picture cache: a loose body last seen asleep, never saved
 	loaded: bool,          // a mover far away with a loose thing on it
 }
 
@@ -181,13 +182,24 @@ number_of :: proc(id: ecs.ID) -> u64 {return u64(id.room) << 32 | u64(id.number)
 
 // ---- Time
 
+// Call after a direct impulse between steps. Normal movement is handled by step.
+pushed :: proc(w: ^World, h: physics.Handle) {
+	n, ok := physics.number_of(&w.bodies, h)
+	if !ok do return
+	object, found := ecs.find(&w.objects, {u32(n >> 32), u32(n)})
+	if !found do return
+	if body, yes := ecs.get(&w.objects, object, w.body); yes do body.still = false
+}
+
 // One step of 1/60 second.
 step :: proc(w: ^World) -> Error {
 	if w.bodies.impl == nil do return .Not_Ready
 	movers := ecs.walk(&w.objects, w.mover, w.body)
+	// Lifts usually arrive in cell order. A cell cannot change state during a step.
+	last, active := u32(0), false
 	for m, body in ecs.next(&movers) {
 		room, _ := ecs.room_of(&w.objects, movers.object)
-		active := w.cells[room].active
+		if room != last do last, active = room, w.cells[room].active
 		if !active && (w.clock + u64(room)) % SLOW == 0 do move_slow(w, movers.object)
 		if active || body.loaded do drive(w, m, body.handle)
 	}
@@ -202,7 +214,9 @@ step :: proc(w: ^World) -> Error {
 		place, _ := ecs.get(&w.objects, object, w.place)
 		place^, _ = physics.place_of(&w.bodies, h)
 		loose := ecs.get(&w.objects, object, w.loose) or_continue
-		if physics.asleep(&w.bodies, h) do loose.home = place^
+		body, _ := ecs.get(&w.objects, object, w.body)
+		body.still = physics.asleep(&w.bodies, h)
+		if body.still do loose.home = place^
 		room, _ := ecs.room_of(&w.objects, object)
 		if under(w, place.at) != room || place.at.z < w.def.floor do append(&w.list, object)
 	}
@@ -385,10 +399,12 @@ leaning :: proc(w: ^World, cell: cells.Cell) {
 		if _, ok = ecs.get(&w.objects, object, w.loose); !ok do return
 		if room, _ := ecs.room_of(&w.objects, object); room != number do append(&w.list, object)
 	}
-	it := ecs.walk(&w.objects, w.loose, w.place, w.body)
-	for _, place, body in ecs.next(&it) {
+	// Keep loose-object order, but fetch a body only near the departing cell.
+	for object in ecs.owners(&w.objects, w.loose) {
+		place, _ := ecs.get(&w.objects, object, w.place)
 		if place.at.x < lo.x || place.at.y < lo.y || place.at.x > hi.x || place.at.y > hi.y do continue
-		if room, _ := ecs.room_of(&w.objects, it.object); room == number do continue
+		if room, _ := ecs.room_of(&w.objects, object); room == number do continue
+		body, _ := ecs.get(&w.objects, object, w.body)
 		touches: [256]physics.Touching
 		count := physics.touching(&w.bodies, body.handle, touches[:])
 		for t in touches[:min(count, len(touches))] {
@@ -458,7 +474,7 @@ add_body :: proc(w: ^World, object: ecs.Handle) -> Error {
 	shapes := d.shapes
 	h, err := physics.create(&w.bodies, {number = number_of(id), kind = d.kind, place = place^, gravity = 1, asleep = true, shapes = shapes[:d.count]})
 	if err != .None do return .Out_Of_Memory if err == .Out_Of_Memory else .Damaged
-	if old, ok := ecs.get(&w.objects, object, w.body); ok do old.handle = h
+	if old, ok := ecs.get(&w.objects, object, w.body); ok do old.handle, old.still = h, false
 	else if ecs.add(&w.objects, object, w.body, Body{handle = h}) != .None {
 		physics.remove(&w.bodies, h)
 		return .Out_Of_Memory

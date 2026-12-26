@@ -449,6 +449,8 @@ touching :: proc(w: ^World, body: Handle, out: []Touching) -> (count: int) {
 
 // What pushed on a body at the end of the last step, point by point: whether a foot carries weight, or slips. A sleeping body
 // is still pushed. Forces in the last sub-step, so at an impact not the average of the step. Sorted like Touching when all fit.
+// A save has the pushes but not how long a step was: between a load and the first step after it they are given as if this
+// world's last step had made them, or one of 1/60 second in a world that hasn't had any.
 Pressing :: struct {
 	other:           Handle,
 	shape, on_shape: int,      // the other's, and this body's
@@ -481,6 +483,8 @@ save :: proc(w: ^World, allocator := context.allocator) -> (data: []byte, err: E
 
 // The same for some bodies, those of a room for instance, in any order. Contacts with bodies that aren't in the list
 // are left out: a thing that rested on one of those may settle a little when it wakes. A joint with one is .Torn.
+// Loaded again, what slept on something that was left out sleeps on if it touches anything there, and wakes when that goes. If
+// it touches nothing it wakes at once, and falls. So load the ground first.
 save_part :: proc(w: ^World, list: []Handle, allocator := context.allocator) -> (data: []byte, err: Error) {
 	return do_save(w.impl, list, false, allocator)
 }
@@ -528,6 +532,10 @@ Bodies :: struct {
 	// Only used within a step.
 	pairs:           [dynamic]Pair,
 	contacts:        [dynamic]Contact,
+	nearby:          [dynamic]i32,          // these four for one solid on one mesh
+	facets:          [dynamic]Facet,
+	corners:         [dynamic]Touch,
+	queue:           [dynamic]i32,
 	movers:          [dynamic]Mover,
 	sorted:          [dynamic]u32,
 	batch:           [dynamic]u8,
@@ -577,6 +585,7 @@ prepare_state :: proc(s: ^State) {
 	s.kept.allocator, s.next_kept.allocator, s.resting.allocator = a, a, a
 	s.pairs.allocator, s.contacts.allocator, s.movers.allocator, s.sorted.allocator, s.batch.allocator = a, a, a, a, a
 	s.links.allocator, s.rows.allocator, s.again.allocator = a, a, a
+	s.nearby.allocator, s.facets.allocator, s.corners.allocator, s.queue.allocator = a, a, a, a
 	tree_init(&s.fixed, a)
 	tree_init(&s.loose, a)
 }
@@ -598,6 +607,10 @@ empty_state :: proc(s: ^State) {
 	delete(s.resting)
 	delete(s.pairs)
 	delete(s.contacts)
+	delete(s.nearby)
+	delete(s.facets)
+	delete(s.corners)
+	delete(s.queue)
 	delete(s.movers)
 	delete(s.sorted)
 	delete(s.batch)

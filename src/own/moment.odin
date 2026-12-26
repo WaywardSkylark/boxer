@@ -34,10 +34,13 @@ forget_moment :: proc(m:^Moment) {
 save_moment :: proc(s:^Session)->string {
     m:=&s.moment
     if o:=s.space.things; o!=nil {
+        ride,ok:=copy_ride(o.ride)
+        if !ok do return "no memory for it"
         // A cell this near stays for the next KEPT-LOADED units of the way. One further off could go at the next step.
-        if things.save_moment(o.world,&m.world,s.player.pos,LOADED)!=.None do return "no memory for it"
+        if things.save_moment(o.world,&m.world,s.player.pos,LOADED)!=.None { drop_ride(&ride); return "no memory for it" }
+        drop_ride(&m.ride)
+        m.ride=ride
         m.left,m.under_at=o.left,o.under_at
-        copy_ride(&m.ride,o.ride)
         m.under,_=physics.number_of(&o.world.bodies,o.under)
     }
     m.saved=true
@@ -57,6 +60,9 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
             if s.valley.ground.worlds[k]==nil || e.things==nil do continue
             append(&list,things.Here{cell_at(s.valley,k),e.things.ground,e.things.starts,e.things.friction})
         }
+        ride,ok:=copy_ride(m.ride)
+        if !ok do return "no memory for it",.None
+        defer drop_ride(&ride)
         under,_:=physics.number_of(&o.world.bodies,o.under)
         err:=things.go_back(o.world,&m.world,list[:])
         if err==.Damaged {
@@ -65,7 +71,7 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
         }
         if err==.None {
             under,o.left,o.under_at=m.under,m.left,m.under_at
-            copy_ride(&o.ride,m.ride)
+            o.ride,ride=ride,o.ride
         }
         o.player,_=physics.find(&o.world.bodies,PLAYER)
         o.under,_=physics.find(&o.world.bodies,under)
