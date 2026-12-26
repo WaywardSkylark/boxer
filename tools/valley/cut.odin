@@ -342,7 +342,7 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
         middle:=Point{(f64(x)+0.5)*SPAN*CELL,(f64(y)+0.5)*SPAN*CELL,0}
         middle.z=ground(v.land,middle.x,middle.y)
         text:=start_text("A cell of the test valley",middle)
-        more,loose:=loose_text(v.land,x,y)
+        more,loose:=loose_text(v.land,v.trees[j*side+i][:],x,y)
         text=fmt.tprintf("%s%s\x00",text[:len(text)-1],more)
         bytes:=save_cell(m,text,cells,x,y,loose,&list)
         total+=bytes

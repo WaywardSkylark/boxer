@@ -8,7 +8,8 @@ import ms "../render/mapscene"
 
 // An object as its cell's text has it.
 Start :: struct {
-	number, what: u32,
+	number, what: u32,          // what: place in CATALOGUE, or in ROOTED
+	rooted:       bool,         // stands in the ground for good, and only its place counts
 	place:        Place,
 	mover:        Mover,        // of a lift
 	settle:       bool,         // of a loose thing: it falls into place when its cell is first active
@@ -21,6 +22,7 @@ Start :: struct {
 // The number is the object's for good, from 1 up and once in a cell. A crate lies where it is until something touches it, so its place has to be right,
 // or it has "settle" "1".
 // A lift also has "to" (its other end), "travel" (seconds from end to end) and maybe "loops" "1".
+// A tree ("cedar", "broad_tree", "fruit_tree") is part of the ground: it takes a number but never becomes an object, and "angles" may only turn it.
 // Other classes are left alone. Only reads its arguments: for the loading thread. The caller frees the list.
 // `at` is the entry with the error, from 0.
 parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.allocator) -> (starts: []Start, at: int, err: Error) {
@@ -73,9 +75,12 @@ parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.al
 		if s.number == 0 do return nil, at, .No_Number
 		known: bool
 		s.what, known = find_entry(what)
-		if !known do return nil, at, .Unknown_Thing
+		if !known {
+			s.what, s.rooted = find_rooted(what)
+			if !s.rooted do return nil, at, .Unknown_Thing
+		}
 		if cells.from_world({}, s.place.at, size).cell != cell do return nil, at, .Outside
-		if CATALOGUE[s.what].kind == .Driven {
+		if !s.rooted && CATALOGUE[s.what].kind == .Driven {
 			if !goes || !(seconds >= STEP && seconds <= 86400) do return nil, at, .Bad_Text
 			s.mover.from, s.mover.travel = s.place.at, u32(seconds * STEPS_A_SECOND + 0.5)
 		}

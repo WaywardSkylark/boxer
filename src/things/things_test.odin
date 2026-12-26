@@ -297,6 +297,29 @@ slow_lift_with_a_load :: proc(t: ^testing.T) {
 	testing.expectf(t, near_gap < 15 && near_aside < 10, "%v %v", near_gap, near_aside)
 }
 
+// A trunk stops what is thrown at it, is no object, and is there again after its cell was away.
+@(test)
+rooted_in_the_ground :: proc(t: ^testing.T) {
+	s: Scene
+	begin(t, &s)
+	defer end(&s)
+	s.texts[{0, 0}] = CRATE + `{ "classname" "thing" "what" "cedar" "number" "2" "origin" "2100 2000 0" }`
+	for round in 0 ..< 3 {
+		come(t, &s, {0, 0})
+		everyone(t, &s, 1)
+		testing.expect_value(t, len(physics.bodies(&s.w.bodies)), 2)
+		hit, met := physics.ray(&s.w.bodies, {2050, 2000, 100}, {100, 0, 0})
+		testing.expectf(t, met && abs(hit.at.x - 2090) < 0.01, "%v %v", round, hit)
+		hit, met = physics.ray(&s.w.bodies, {2100, 2000, 300}, {0, 0, -300})
+		testing.expectf(t, met && abs(hit.at.z - 200) < 0.01, "%v %v", round, hit)
+		throw(&s, {0, 0}, 1, {400, 0, 0})
+		run(t, &s, 200)
+		testing.expectf(t, place(&s, {0, 0}, 1).at.x < 2075, "%v", place(&s, {0, 0}, 1))
+		go(t, &s, {0, 0})
+		testing.expect_value(t, len(physics.bodies(&s.w.bodies)), 0)
+	}
+}
+
 @(test)
 bad_text :: proc(t: ^testing.T) {
 	Case :: struct {text: string, err: Error, at: int}

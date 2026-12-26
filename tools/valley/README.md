@@ -65,7 +65,10 @@ no animation. Colours come from the vertices, a lightmap in a cell is ignored.
 They are in the entity text of their cell (src/things/text.odin says how) and settle on the ground when it loads. You can
 push them, stand on them and ride the lift. Their models are written to `models/things/NAME.md3`; a kind without one stays
 invisible (src/own/things_draw.odin). For physics the ground, the walls of houses, posts, lamps, the aqueduct and the mast
-are solid: the second model of a cell. Things still roll through trees and fall through roofs. The counts `ground` (the whole
+and the roofs are solid: the second model of a cell. A roof is the walk's own block, flat below, from its eaves up. Trunks are
+entries in the text (`cedar`, `broad_tree`, `fruit_tree`), boxes as large as what stops the walk; src/things hangs them on
+the ground's body, all copies share one shape, and they are no objects. Leaves and chimneys stop neither the player nor things.
+The counts `ground` (the whole
 second model), `rim` and `things` at the end of a line of the list say how much memory they need. A list without them has no things.
 
 ## Checking and measuring
@@ -84,7 +87,8 @@ It also prints how long reading one file took, and fails if a thing got lost.
 
 `build/valley-rest base small` (from tools/valley/rest) loads all cells, lets every thing settle for 20 seconds, compares its height
 with the ground of the walk, and pushes each one. It also asks at every upright face whether things stop where the walk stops, and
-throws crates at 300 of them. It fails if a thing got lost or into a wall, or under 95% could be pushed.
+throws crates at 300 of them, at up to 600 trees, and at up to 600 places of roofs: down on both slopes and up under the eaves.
+It fails if a thing got lost, if a crate was inside something for one step, or under 95% could be pushed.
 
 `build/valley-same base small` (from tools/valley/same) compares the valley in one map, written with 0 objects, with its
 cells: every triangle, and every step of a walk along the road and of 1,500 jumps over borders and corners of cells.

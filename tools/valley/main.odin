@@ -114,6 +114,7 @@ Valley :: struct {
     blocks:[]Cell_Block,
     far:[]Mesh, // for each cell of 128 m what stands there, seen from afar
     walls:[]Mesh, // and what stops things that roll
+    trees:[][dynamic]Thing, // the trunks stop them too, see things.ROOTED
 }
 
 block_at :: proc(v:^Valley,p:Point)->^Cell_Block {
@@ -142,11 +143,25 @@ far_at :: proc(v:^Valley,p:Point)->^Mesh { return &v.far[cell_at(v,p)] }
 
 place :: proc(v:^Valley,mesh:^Mesh,at:Point) { merge(&block_at(v,at).mesh,mesh) }
 
-// Things roll against its sides too, whole in the cell its middle lies in. Not against trees and roofs.
+// Things roll against its sides too, whole in the cell its middle lies in. A tree isn't in this mesh.
 obstacle :: proc(v:^Valley,b:Block,tree:=false) {
     id,lo,hi:=solid(v,b)
     insert(v,id,lo,hi)
-    if !tree && b.slope==0 do box(&v.walls[cell_at(v,(lo+hi)/2)],.Wall,lo,hi,GREY,true)
+    if tree do return
+    mesh:=&v.walls[cell_at(v,(lo+hi)/2)]
+    if b.slope==0 { box(mesh,.Wall,lo,hi,GREY,true); return }
+    // The same solid as the walk's, flat below: its two gables and the five sides between them.
+    y:=(lo.y+hi.y)/2
+    eave:=hi.z-b.slope*(hi.y-y)
+    profile:=[5][2]f64{{lo.y,lo.z},{hi.y,lo.z},{hi.y,eave},{y,hi.z},{lo.y,eave}}
+    near,far:[5]Point
+    for p,i in profile do near[4-i],far[i]={lo.x,p.x,p.y},{hi.x,p.x,p.y}
+    face(mesh,.Wall,near[:],GREY)
+    face(mesh,.Wall,far[:],GREY)
+    for p,i in profile {
+        q:=profile[(i+1)%5]
+        face(mesh,.Wall,{{lo.x,p.x,p.y},{lo.x,q.x,q.y},{hi.x,q.x,q.y},{hi.x,p.x,p.y}},GREY)
+    }
 }
 
 GRASS :: Tint{0.42,0.55,0.26}
@@ -436,6 +451,7 @@ main :: proc() {
     v.blocks=make([]Cell_Block,v.side*v.side)
     v.far=make([]Mesh,v.side*v.side/(CUT*CUT))
     v.walls=make([]Mesh,len(v.far))
+    v.trees=make([][dynamic]Thing,len(v.far))
     state:=u64(seed)
     // Names, flags and contents as Quake III's own compiler would write them.
     names:=[Material]string{.Ground="textures/boxer/floor",.Wall="textures/boxer/wall",.Trim="textures/boxer/trim",
@@ -477,6 +493,7 @@ main :: proc() {
     for t,i in things {
         if i<taken || (i>=posts && len(separate)<objects) { append(&separate,t); continue }
         half,height:=model(&mesh,t.kind,t.at)
+        if t.kind<3 do append(&v.trees[cell_at(v,t.at)],t)
         obstacle(v,{t.at+{-half,-half,-16},t.at+{half,half,height},0},t.kind<3)
         place(v,&mesh,t.at)
         far_tree(far_at(v,t.at),t.kind,t.at)
