@@ -97,6 +97,12 @@ call :: proc(m: ^Module, args: [13]i32, budget := 10_000_000_000) -> (i32, core.
     sp, pc, top := entry, 0, 0
     frame_sp, base := entry, 0
     remaining := budget
+    // The dispatcher already debits the instruction budget in both modes.
+    defer {
+        if m.developer!=nil && m.developer^!=0 && u32(args[0])<len(m.profile) {
+            m.profile[args[0]]+=u64(budget-remaining)
+        }
+    }
     records:=raw_data(rt.frames[:])
     regs:=Registers{image=image,last=&stack[255],first=&records[first+1],limit=&records[len(rt.frames)]}
     for remaining > 0 {

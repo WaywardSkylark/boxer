@@ -3,6 +3,7 @@
 package play
 
 import "core:fmt"
+import "core:time"
 import cl "../client"
 import c "../console"
 import "../core"
@@ -118,10 +119,17 @@ send_commands :: proc(p:^Program,ms:int)->core.Kind {
         }
         if x.state>=.Primed {
             if x.latest!=nil do s.delta_pitch=x.latest.ps.delta_angles[0]
-            cl.push(x,sh.create_command(s,i32(p.wall),i32(ms),p.clock.time))
+            if axis:=s.console.debug.move; axis==1 || axis==2 {
+                before:=s.angles[2-axis]
+                cl.push(x,sh.create_command(s,i32(p.wall),i32(ms),p.clock.time))
+                sample(&p.monitor,abs(s.angles[2-axis]-before))
+            } else {
+                cl.push(x,sh.create_command(s,i32(p.wall),i32(ms),p.clock.time))
+            }
         } else if p.real-p.last_send<1000 do return .None
         if x.peer.address==nil || (number(p,"cl_lanForcePackets")!=0 && local_address(x.peer)) ||
            p.real-p.last_send>=1000/clamp(number(p,"cl_maxpackets"),15,125) { transmit(p) or_return }
+        else if s.console.debug.send!=0 do c.say(&s.console,". ")
     } else if x.state!=.Offline && p.real>=x.retry do p.modules.connect_count+=1
     return .None
 }
@@ -197,10 +205,18 @@ pause_local :: proc(p:^Program)->(bool,core.Kind) {
 
 update :: proc(p:^Program,elapsed:int)->core.Kind {
     s,x:=&p.shell,&p.client
+    m,d:=&p.monitor,&s.console.debug
+    m.timed=d.speeds!=0
+    if m.timed {
+        m.started=time.tick_now()
+        m.events,m.server,m.renderer=0,0,0
+    }
     save_config(p) or_return
     p.wall+=elapsed
     when FRAME_RECORD>0 do mark(.Other)
+    if m.timed do m.stamp=time.tick_now()
     events(p) or_return
+    if m.timed do m.events+=time.tick_since(m.stamp)
     when FRAME_RECORD>0 do mark(.Events)
     if p.quit do return .None
     ms:=sv.simulation_msec(&s.console,elapsed,p.server.game!=nil ? 200 : 5000)
@@ -216,9 +232,14 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
         }
     }
     paused:=pause_local(p) or_return
+    sv.collision_settings(&p.modules.collision,&s.console)
+    if m.timed do m.stamp=time.tick_now()
     if !paused do sv.step(&p.server,nil,ms) or_return
+    if m.timed do m.server=time.tick_since(m.stamp)
     when FRAME_RECORD>0 do mark(.Server)
+    if m.timed do m.stamp=time.tick_now()
     events(p) or_return
+    if m.timed do m.events+=time.tick_since(m.stamp)
     when FRAME_RECORD>0 do mark(.Events)
     if p.quit do return .None
     // Run queued commands first. Between chained movies fullscreen is
@@ -251,11 +272,14 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
         set_time(p) or_return
     }
     when FRAME_RECORD>0 do mark(.Other)
+    if d.timegraph!=0 do sample(m,f32(elapsed)*0.25)
     screen(p) or_return
     when FRAME_RECORD>0 do mark(.Draw)
     pump(p)
     if p.fullscreen!=0 && advance_movie(p,p.fullscreen-1)==2 do end_movie(p) or_return
     animate_console(p,ms)
+    if d.trace!=0 do sv.report_traces(&s.console,&p.modules.collision,&p.server.bsp)
+    if m.timed do speed_report(p)
     p.frames+=1
     return .None
 }
@@ -304,5 +328,11 @@ screen :: proc(p:^Program)->core.Kind {
         }
     }
     if s.catcher&2!=0 do sh.invoke_frame(ui,5,s.realtime) or_return
+    if p.monitor.timed {
+        start:=time.tick_now()
+        present(p) or_return
+        p.monitor.renderer=time.tick_since(start)
+        return .None
+    }
     return present(p)
 }

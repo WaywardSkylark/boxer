@@ -14,6 +14,7 @@ load_world :: proc(h:^Modules,name:string) -> core.Kind {
     if !ok do return fault(h,"Missing collision map")
     defer files.free_file(h.fs,&data)
     w.load(&h.collision,data.bytes,&h.runtime.engine.errors) or_return
+    sv.collision_settings(&h.collision,&h.shell.console)
     h.entities=h.collision.entities
     return .None
 }

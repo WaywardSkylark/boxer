@@ -180,3 +180,10 @@ read_command :: proc(m: ^Message, key: i32, old: Command) -> (Command, bool) {
     }
     return c, !m.failed
 }
+
+// Compare retained snapshots on demand without instrumentation in the encoder.
+count_changes :: proc(a,b:^Entity,counts:^[256]int) {
+    for f,i in ENTITY_FIELDS {
+        if word(a,f)^!=word(b,f)^ do counts[i]+=1
+    }
+}

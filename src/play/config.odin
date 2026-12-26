@@ -47,6 +47,7 @@ mount_games :: proc(p:^Program,mod:string)->core.Kind {
     files.destroy(&p.fs)
     files.destroy(&p.mounts)
     p.fs,p.mounts=next[0],next[1]
+    p.fs.console,p.mounts.console=&p.shell.console,&p.shell.console
     next={}
     c.replace(&p.mounted,mod)
     return .None

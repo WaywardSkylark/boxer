@@ -7,6 +7,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import engine "../core"
+import c "../console"
 
 PROFILE_NAME :: "q3config.cfg"
 
@@ -28,6 +29,7 @@ default_base :: proc(allocator:=context.temp_allocator) -> string {
 }
 
 System :: struct {
+	console:^c.Console,
 	mounts, order: [dynamic]^Mount,
 	roots: [dynamic]string,
 	borrows: int,
@@ -262,6 +264,7 @@ lookup :: proc(fs:^System,qpath:string,location:^string)->(File,bool) {
 			if !ok { continue }
 			e := m.pak.entries[i]
 			if location!=nil {location^=m.path} else {reference(m.pak, name)}
+			if fs.console!=nil && fs.console.debug.fs!=0 do c.say(fs.console,"FS_FOpenFileRead: %s (found in %s)\n",path,m.path)
 			return {source = m.name, size = e.size, pak = m.pak, entry = e}, true
 		}
 		if !allow_disk { continue }
@@ -277,8 +280,10 @@ lookup :: proc(fs:^System,qpath:string,location:^string)->(File,bool) {
 			continue
 		}
 		if location!=nil do location^=m.path
+		if fs.console!=nil && fs.console.debug.fs!=0 do c.say(fs.console,"FS_FOpenFileRead: %s (found in %s)\n",path,m.path)
 		return {source = "loose", size = int(info.size), loose = f}, true
 	}
+	if fs.console!=nil && fs.console.debug.fs!=0 do c.say(fs.console,"Can't find %s\n",path)
 	return {}, false
 }
 

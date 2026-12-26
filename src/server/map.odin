@@ -16,6 +16,7 @@ load_map :: proc(s: ^Server,path: string) -> core.Kind {
     bytes := files.read(s.fs,&f) or_return
     defer delete(bytes)
     cm.load(&s.bsp,bytes[:],&s.engine.errors) or_return
+    collision_settings(&s.bsp,s.observer)
     buf: [32]byte
     checksum := i32(files.block_checksum(bytes[:]))
     _,err := c.set(&s.console,"sv_mapChecksum",fmt.bprint(buf[:],checksum),.Engine)

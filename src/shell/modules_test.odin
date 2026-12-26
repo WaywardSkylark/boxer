@@ -5,6 +5,7 @@ import "core:testing"
 import "core:time"
 import c "../console"
 import "../client"
+import net "../net"
 import p "../protocol"
 import "../core"
 import "../files"
@@ -233,4 +234,31 @@ stock_pad_slots :: proc(t:^testing.T) {
     bind_key(s,slot,"+back")
     dispatch(h,m,{0=35,1=i32(slot),2=8})
     testing.expect(t,s.bindings[slot]=="+back" && s.bindings[rt]=="+attack")
+}
+
+@(test)
+local_thumbnail_only :: proc(t:^testing.T) {
+    s:=new(Shell)
+    defer free(s)
+    e:core.Errors
+    init(s,&e)
+    defer destroy(s)
+    h:=new(Modules)
+    defer free(h)
+    h.shell=s
+    cl:=new(client.Client)
+    defer free(cl)
+    s.connection=cl
+    cl.server_seq=1
+    client.set(&cl.incoming[1],"clientLevelShot")
+    c.set(&s.console,"sv_running","1",.Engine)
+    cl.peer,_=net.parse("127.0.0.1")
+    ok,err:=server_command(h,1)
+    testing.expect(t,ok==0 && err==.None && s.console.used==0)
+    cl.peer,cl.playback={},true
+    ok,err=server_command(h,1)
+    testing.expect(t,ok==0 && err==.None && s.console.used==0)
+    cl.playback=false
+    ok,err=server_command(h,1)
+    testing.expect(t,ok==1 && err==.None && string(s.console.queue[:s.console.used])=="wait ; wait ; wait ; wait ; screenshot levelshot\n")
 }

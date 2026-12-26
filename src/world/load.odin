@@ -47,6 +47,8 @@ Brush :: struct {
 	contents: i32,
 }
 World :: struct {
+    count:bool,
+    counters:Counters,
 	stamp:u64,
 	patches:[]^Patch,
 	scratch:^Intersections,

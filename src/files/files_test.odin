@@ -380,3 +380,25 @@ download_install :: proc(t:^testing.T) {
     defer os.file_info_slice_delete(list,context.allocator)
     testing.expect(t,readerr==nil && len(list)==1)
 }
+
+@(test)
+filtered_paths :: proc(t:^testing.T) {
+    root,err:=os.make_directory_temp("","fdir-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(root)
+    defer os.remove_all(root)
+    s:System
+    e:engine.Errors
+    init(&s,&e,root)
+    defer destroy(&s)
+    testing.expect(t,write_home(&s,"baseq3/maps/one/Map.bsp",[]byte{1})==.None)
+    testing.expect(t,add_game(&s,root,"baseq3")==.None)
+    names:=filtered(&s,"*map*.bsp")
+    defer free_list(names)
+    testing.expect(t,len(names)==1 && names[0]=="maps/one/Map.bsp")
+    s.pure=true
+    hidden:=filtered(&s,"*")
+    defer free_list(hidden)
+    testing.expect(t,len(hidden)==0)
+}

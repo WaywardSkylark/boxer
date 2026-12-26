@@ -89,6 +89,7 @@ load_module :: proc(h:^Modules,ui:bool) -> core.Kind {
     f,found:=files.read_file(h.fs,h.runtime.engine,ui ? "vm/ui.qvm" : "vm/cgame.qvm") or_return
     if !found do return fault(h,"Client module missing")
     err:=vm.load(&h.runtime,&mod.image,f.bytes,trap,h)
+    mod.image.developer=&h.shell.console.debug.developer
     // Shipped baseq3 UI builds (pak0 through pak8) share a 12-entry
     // resolution list. Other menus may use negative modes directly.
     if ui && err==.None {

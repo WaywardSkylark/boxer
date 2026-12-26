@@ -99,6 +99,11 @@ event :: proc(h:^shell.Shell,e:^sdl.Event,time:i32) -> core.Kind {
     case .KEY_DOWN,.KEY_UP:
         if e.key.repeat && h.catcher==0 do return .None
         k:=translate(e.key.key,e.key.scancode)
+        if h.console.debug.keyboard!=0 {
+            c.say(&h.console,"%s Scancode: 0x%02x(%s) Sym: 0x%02x(%s) mod: %v Q:0x%02x(%s)\n",
+                e.key.down ? "+" : " ",int(e.key.scancode),string(sdl.GetScancodeName(e.key.scancode)),
+                int(e.key.key),string(sdl.GetKeyName(e.key.key)),e.key.mod,k,shell.key_name(k))
+        }
         if console_key(h,k,false) do k=shell.KEY_COUNT-1
         h.console_key_down=e.key.down && k==shell.KEY_COUNT-1
         shell.key_event(h,k,e.key.down,time)

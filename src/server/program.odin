@@ -3,6 +3,7 @@ package server
 
 import "core:crypto"
 import "core:fmt"
+import "core:time"
 import "core:strings"
 import c "../console"
 import "../core"
@@ -11,6 +12,8 @@ import net "../net"
 import cm "../world"
 
 dedicated :: proc(s: ^Server) -> core.Kind {
+    c.debug_settings(&s.console,false) or_return
+    for name in tool_names do c.register(&s.console,name,dedicated_tool)
     for v in ([]struct{name,initial:string,flags:u32}{
         {"vm_game","2",c.ARCHIVE},{"bot_enable","1",c.LATCH},{"dedicated","1",c.INIT|c.PROTECTED},{"version",core.BUILD,c.ROM},{"fs_basepath",files.default_base(),c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
         {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.LATCH|c.PROTECTED},
@@ -218,13 +221,18 @@ simulation_msec :: proc(con:^c.Console,elapsed,limit:int)->int {
 }
 
 step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
+    timed:=socket!=nil && s.observer.debug.speeds!=0
+    start:time.Tick
+    if timed do start=time.tick_now()
     next_frame(s,msec)
     c.execute(&s.console) or_return
     if s.quit || s.game == nil do return .None
+    collision_settings(&s.bsp,s.observer)
     if socket != nil do poll(s,socket) or_return
     if s.quit || s.game == nil do return .None
     advance(s,msec) or_return
     if s.game!=nil do heartbeat(s)
+    if socket!=nil && (timed || s.observer.debug.trace!=0) do report_server(s,start,timed)
     return .None
 }
 

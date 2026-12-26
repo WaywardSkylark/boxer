@@ -58,6 +58,7 @@ Event :: enum i32 {
     Init, Shutdown, Connect, Begin, Userinfo, Disconnect, Command, Think, Frame, Console, Bot_Frame,
 }
 Server :: struct {
+    observer:^c.Console,
     quit: bool,
     bots: ^Bot_Server,
     program: ^Game,
@@ -159,6 +160,7 @@ admin_names := [?]string{"status","kick","kickall","kickbots","kicknum","clientk
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
     s.engine,s.fs = e,fs
+    s.observer=&s.console
     s.started=time.tick_now()
     s.clients = make([]Client,capacity)
     con := &s.console

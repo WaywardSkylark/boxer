@@ -167,11 +167,17 @@ write_packet :: proc(cl:^Client,dup:=1,no_delta:=false)->bool {
     if cl.channel.legacy {
         p.legacy_message(data[:p.size(&m)],12,cl.channel.challenge~cl.id~cl.message,text(&cl.incoming[cl.server_seq&63]))
     }
+    log:=diagnostics(cl)
+    if log!=nil && log.debug.send!=0 {
+        if count>0 do c.say(log,"(%d)",count)
+        c.say(log,"%d ",p.size(&m))
+    }
     cl.sent[seq&31]=cl.cmd_num
     buf:[p.MAX_PACKET]byte
     for {
         packet,status:=p.transmit(&cl.channel,data[:p.size(&m)],buf[:])
         if status==.Rejected do return false
+        if log!=nil && log.debug.packets!=0 do net.packet_log(log,&cl.channel,packet,true,status,cl.peer)
         emit(cl,packet)
         if status==.Complete do return true
     }
@@ -224,6 +230,9 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
     }
     if cl.state<.Connected do return false
     payload,status:=p.receive(&cl.channel,data)
+    if log:=diagnostics(cl); log!=nil && (log.debug.packets!=0 || log.debug.drop!=0) {
+        net.packet_log(log,&cl.channel,data,false,status,from)
+    }
     if status!=.Complete do return false
     if cl.channel.legacy {
         m:=p.Message{data=payload}
@@ -241,4 +250,8 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
     }
     if cl.recording!=nil && cl.state==.Offline do stop_recording(cl)
     return true
+}
+
+diagnostics :: proc(cl:^Client)->^c.Console {
+    return cl.fs==nil ? nil : cl.fs.console
 }

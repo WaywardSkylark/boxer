@@ -38,6 +38,8 @@ Runtime :: struct {
 Host :: #type proc(m: ^Module, args: [16]i32) -> i32
 
 Module :: struct {
+    developer:^i32,
+    profile:[64]u64,
     runtime: ^Runtime,
     host: Host,
     user: rawptr,

@@ -96,6 +96,7 @@ send_payload :: proc(s:^Server,cl:^Client,payload:[]byte) {
     for {
         data,status:=p.transmit(&cl.channel,payload,buf[:])
         if status==.Rejected { cancel_fragments(cl); return }
+        if s.observer.debug.packets!=0 do net.packet_log(s.observer,&cl.channel,data,true,status,cl.address)
         cl.last_size=len(data)
         send(s,cl.address,data)
         if status==.Complete {

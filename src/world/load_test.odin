@@ -279,3 +279,21 @@ portal_lifetime :: proc(t:^testing.T) {
 	connected,_:=areas_connected(&w,0,1,&e)
 	testing.expect(t,!connected)
 }
+
+@(test)
+trace_options :: proc(t:^testing.T) {
+    data:=fixture()
+    defer delete(data)
+    e:engine.Errors
+    w:World
+    defer destroy(&w)
+    testing.expect(t,load(&w,data,&e)==.None)
+    options(&w,true,true,true,true)
+    testing.expect(t,w.no_curves && w.no_point_curves && w.no_areas)
+    point_contents(&w,{1,0,0})
+    trace(&w,{2,0,0},{0,0,0},{},0,1)
+    testing.expect(t,w.counters.points==1 && w.counters.traces==1 && w.counters.brushes>0)
+    options(&w,false,false,false,false)
+    point_contents(&w,{1,0,0})
+    testing.expect(t,w.counters==Counters{})
+}

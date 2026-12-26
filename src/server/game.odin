@@ -97,6 +97,7 @@ start_game :: proc(s: ^Server,g: ^Game,world: World,seed: i32) -> core.Kind {
     g.runtime.engine = s.engine
     g.world,g.tokens,g.seed = world,world.entities,seed
     err := vm.load(&g.runtime,&g.module,file.bytes,game_trap,s)
+    g.module.developer=&s.observer.debug.developer
     released := files.free_file(s.fs,&file)
     if err != .None do return err
     if released != .None do return released

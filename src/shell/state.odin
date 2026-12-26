@@ -58,7 +58,14 @@ server_command :: proc(h:^Modules,n:i32) -> (result:i32,err:core.Kind) {
     if cl.defer_config && !client.apply_config(cl,h.args) do return 0,fault(h,"Invalid configstring update")
     switch arg(h,0) {
     case "disconnect": return 0,fault(h,"Server disconnected")
-    case "bcs0","bcs1","clientLevelShot": return 0,.None
+    case "bcs0","bcs1": return 0,.None
+    case "clientLevelShot":
+        s:=h.shell
+        if cl.playback || cl.peer.address!=nil || !enabled(s,"sv_running") do return 0,.None
+        s.screen.times={}
+        set_catcher(s,s.catcher &~ 1)
+        c.add(&s.console,"wait ; wait ; wait ; wait ; screenshot levelshot\n")
+        return 1,.None
     case "cs","bcs2":
         index:=c.integer(arg(h,1))
         if index<0 || index>=len(cl.config) do return 0,fault(h,"Bad configstring index")

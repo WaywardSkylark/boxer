@@ -170,3 +170,13 @@ legacy_fragments :: proc(t:^testing.T) {
     legacy_message(data,12,393,"print %")
     testing.expect(t,data[19]==42)
 }
+
+@(test)
+changed_fields :: proc(t:^testing.T) {
+    a,b:Entity
+    b.pos.trTime=45
+    counts:[256]int
+    count_changes(&a,&b,&counts)
+    count_changes(&b,&b,&counts)
+    testing.expect(t,counts[0]==1)
+}

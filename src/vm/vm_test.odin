@@ -390,3 +390,29 @@ check_local_address_sequences :: proc(t:^testing.T,native:bool) {
         }
     }
 }
+
+@(test)
+entry_profile :: proc(t:^testing.T) {
+    for native in ([2]bool{false,true}) {
+        if native && !supported do continue
+        e:core.Engine
+        testing.expect(t,core.start(&e,1<<20)==.None)
+        defer core.destroy(&e)
+        rt:=Runtime{engine=&e}
+        m:Module
+        f:Fixture
+        emit(&f,.ENTER,16)
+        emit(&f,.CONST,42)
+        emit(&f,.LEAVE,16)
+        testing.expect(t,load(&rt,&m,image(&f),nil)==.None)
+        if native do testing.expect(t,compile(&m))
+        defer release(&m)
+        enabled:i32
+        m.developer=&enabled
+        for i in 0..<2 {
+            enabled=i32(i)
+            result,err:=call(&m,{0=2})
+            testing.expect(t,result==42 && err==.None && m.profile[2]==u64(i*3))
+        }
+    }
+}

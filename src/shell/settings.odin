@@ -30,6 +30,7 @@ switch_game :: proc(st:^Server_Settings,game:string,feed:i32) -> core.Kind {
     if fs.borrows!=0 do return core.raise_error(fs.errors,.Drop,"Game change with files in use")
     next:files.System
     files.init(&next,fs.errors,fs.home,feed)
+    next.console=fs.console
     defer files.destroy(&next)
     for dir,index in ([2]string{"baseq3",game}) {
         if dir=="" || (index==1 && c.same(game,"baseq3")) do continue
