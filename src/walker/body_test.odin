@@ -73,10 +73,11 @@ size_and_mass_are_the_table :: proc(t: ^testing.T) {
 	testing.expect(t, abs(height + rider.middle.z + rider.half.z - 3) < 0.02)
 }
 
-// A push at the frame, forward or back, that a stiff machine would fall from.
+// Pushes that a stiff machine would fall from: forward, back, sideways, and at the nose, which twists it.
 @(test)
 keeps_its_balance :: proc(t: ^testing.T) {
-	for blow in ([]f32{200, -200}) {
+	Push :: struct {blow, at: [3]f32}
+	for p in ([]Push{{{200, 0, 0}, 0}, {{-200, 0, 0}, 0}, {{0, 200, 0}, 0}, {{0, 100, 0}, {1.2, 0, 0}}}) {
 		y: Yard
 		yard(t, &y, 0.5)
 		defer physics.destroy(&y.w)
@@ -84,11 +85,12 @@ keeps_its_balance :: proc(t: ^testing.T) {
 		hold(t, &y, 60, &seen)
 		body, _ := physics.find(&y.w, y.m.first)
 		_, centre, _ := physics.mass_of(&y.w, body)
-		physics.push(&y.w, body, {blow * METRE, 0, 0}, centre)
+		physics.push(&y.w, body, p.blow * METRE, centre + p.at * METRE)
 		hold(t, &y, 900, &seen)
 		height, tilt := chassis(&y)
-		log.infof("pushed with %v kg m/s: leaned %.1f degrees, %.2f at last, hips at %.2f m", blow, seen.tilt, tilt, height)
-		testing.expect(t, tilt < 0.2 && height > 1.5)
+		_, spin, _ := physics.motion_of(&y.w, body)
+		log.infof("pushed with %v kg m/s at %v: leaned %.1f degrees, %.2f at last, hips at %.2f m, turns %.4f", p.blow, p.at, seen.tilt, tilt, height, spin.z)
+		testing.expect(t, tilt < 0.2 && height > 1.5 && abs(spin.z) < 0.01)
 	}
 }
 

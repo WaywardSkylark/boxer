@@ -8,13 +8,15 @@ import "core:math"
 //   - in several rounds, together with the contacts of joined bodies: a heavy body stands on light legs;
 //   - a spring pushes at the start of a sub-step by where it is then. Solved like a contact it would lose most of its energy
 //     within a few swings;
-//   - they are as soft as contacts, or a hard landing would throw them about. But softness is measured from the twist held
-//     lately, so a load that lasts bends nothing;
+//   - what holds the points together is as soft as a contact, or a hard landing would throw them about. What holds the
+//     directions gives less, `firm`, or light bodies bend under a load that lasts. It needs some: about a third of this, and an
+//     arm of light links with ten times their weight at its end swings up by itself. It needs less in shorter sub-steps;
+//   - nothing remembers a push in order to hold better. A memory of T seconds pushes late, and that feeds every swing slower
+//     than sqrt(rate / T) radians a second: anything that balances is slower than that;
 //   - the places and directions follow the bodies within the step, because joined bodies turn fast.
 
 ROUNDS :: 6
 CATCH_UP :: 0.2          // of the way to the wished position, in each sub-step
-HOLD :: 0.02             // how far `held` follows in each sub-step: a fifth of a second
 
 Link :: struct {
 	number:      u64,
@@ -27,7 +29,6 @@ Link :: struct {
 	drive:       Drive,
 	// What it pushed in the last sub-step.
 	pull, twist: V3,             // on b, in the world: what holds the points together, and the directions
-	held:        V3,             // the twist it had on average lately
 	along:       Along,
 	state:       Joint_State,    // only what isn't worked out when asked
 }
@@ -249,7 +250,6 @@ start_links :: proc(s: ^State, h: f32) {
 		if !d.limited do p.low, p.high = 0, 0
 		if l.kind == .Slider do l.pull -= r.axis * dot(r.axis, l.pull)
 		else do l.twist -= r.axis * dot(r.axis, l.twist)
-		if l.kind == .Hinge do l.held -= r.axis * dot(r.axis, l.held)
 		push_along(&r, r.push.spring + r.push.steady + p.motor + p.damper + p.low - p.high)
 		push_twist(&r, l.twist)
 		push_pull(&r, l.pull)
@@ -267,6 +267,7 @@ follow_links :: proc(s: ^State) {
 solve_links :: proc(s: ^State, h: f32, relax: bool, rate, share, less: f32) {
 	out := s.def.metre * PUSH_OUT
 	share, less := share, less
+	firm := rate * h * rate * h if !relax else 0
 	if relax do share, less = 1, 0
 	for &r in s.rows {
 		l := r.link
@@ -298,7 +299,7 @@ solve_links :: proc(s: ^State, h: f32, relax: bool, rate, share, less: f32) {
 			}
 		}
 		bias := V3(0) if relax else at_most(r.tilt * rate, PUSH_OUT)
-		more := -times(r.twist, r.y.spin - r.x.spin + bias) * share - (l.twist - l.held) * less
+		more := -times(r.twist, r.y.spin - r.x.spin + bias) * (1 - firm) - l.twist * firm
 		push_twist(&r, more)
 		l.twist += more
 		bias = V3(0) if relax else at_most(r.off * rate, out)
@@ -327,7 +328,6 @@ count_links :: proc(s: ^State, dt: f32) {
 		}
 		add(&l.state.force, r.push, 1 / dt)
 		add(&l.state.work, r.push, mean)
-		l.held += (l.twist - l.held) * HOLD
 		if l.drive.limited {
 			l.state.low |= p.low > 0 || r.position <= l.drive.low
 			l.state.high |= p.high > 0 || r.position >= l.drive.high
@@ -343,7 +343,6 @@ settle_links :: proc(s: ^State) {
 		for axis in 0 ..< 3 {
 			tame(&l.pull[axis])
 			tame(&l.twist[axis])
-			tame(&l.held[axis])
 		}
 		for v in ([4]^f32{&l.along.motor, &l.along.damper, &l.along.low, &l.along.high}) do tame(v)
 		for e in ([2]^Efforts{&l.state.force, &l.state.work}) do for v in ([5]^f32{&e.motor, &e.spring, &e.damper, &e.steady, &e.limit}) do tame(v)

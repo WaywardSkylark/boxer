@@ -78,7 +78,7 @@ Loss :: enum u8 {
 }
 Book :: struct {
 	motors, legs: f64,          // given to the bodies, less what those gave back
-	lost:         [Loss]f64,    // each only grows
+	lost:         [Loss]f64,    // each only grows, but .Stops: a motor that presses against one gets back there what it gives
 	rounding:     f64,          // the leg's force is a straight line within a step, the air's isn't
 }
 
