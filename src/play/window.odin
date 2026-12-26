@@ -15,6 +15,7 @@ Display :: struct {
     window:^sdl.Window,
     interactive:bool,
     mode,windowed:Video_Mode,
+    requested_refresh:int,
     pad:Pad,
     gpu:render.Renderer,
     scene:ms.Game,
@@ -111,7 +112,7 @@ sync_dimensions :: proc(p:^Program) {
         if d.window!=nil do sdl.PumpEvents()
         size(d)
         cfg:=&d.scene.config
-        m.fullscreen=cfg.fullscreen
+        m.fullscreen,m.display_frequency=cfg.fullscreen,cfg.display_frequency
         m.width,m.height,m.window_aspect=cfg.width,cfg.height,cfg.window_aspect
         d.resize_at=0
     }
@@ -168,6 +169,12 @@ apply_mode :: proc(p:^Program)->core.Kind {
         }
     }
     d.scene.config.fullscreen=i32(actual)
+    d.scene.config.display_frequency=0
+    if actual {
+        if active:=sdl.GetWindowFullscreenMode(d.window); active!=nil {
+            d.scene.config.display_frequency=i32(active.refresh_rate+0.5)
+        }
+    }
     return .None
 }
 

@@ -111,6 +111,10 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
     if !ok || !net.open(&socket,addr) do return core.raise_error(&e.errors,.Fatal,"Cannot bind UDP socket")
     defer net.close(&socket)
     s.host,s.send = &socket,send
+    c.register(&s.console,"net_restart",proc(con:^c.Console,args:[]string)->core.Kind {
+        server:=cast(^sv.Server)con.host
+        return net.restart(cast(^net.Socket)server.host,con)
+    })
     text: [96]byte
     sv.install_signal()
     defer sv.restore_signal()

@@ -153,7 +153,7 @@ forward :: proc(host: rawptr,line: string,args: []string) {
     if handled == 0 && err == .None do c.say(&s.console,"Unknown command %s\n",args[0])
 }
 
-admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo",
+admin_names := [?]string{"status","kick","kickall","kickbots","kicknum","clientkick","dumpuser","serverinfo","systeminfo",
     "banaddr","exceptaddr","bandel","exceptdel","listbans","flushbans","rehashbans","banUser","banClient"}
 
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {

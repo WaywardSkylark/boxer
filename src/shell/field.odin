@@ -5,6 +5,7 @@ package shell
 import "core:strings"
 import "core:slice"
 import "../client"
+import "../files"
 import sv "../server"
 import c "../console"
 
@@ -95,18 +96,32 @@ complete :: proc(con:^c.Console,f:^Field,autochat:bool) {
     if j:=strings.last_index_byte(src,';'); j>=0 do src=src[j+1:]
     src=strings.trim_left(src," \"/\\")
     head,_:=strings.split_by_byte_iterator(&src,' ')
-    args:=head!="" && len(src)>0
+    demos:=c.same(head,"demo") && (len(src)>0 || strings.has_suffix(text(f)," "))
+    args:=demos || (head!="" && len(src)>0)
     keys:=args && (c.same(head,"bind") || c.same(head,"unbind"))
     prefix:=head
     if args {
         prefix=strings.trim_left(src," ")
         if strings.index_byte(prefix,' ')>=0 do return
     }
-    if prefix=="" || strings.has_suffix(text(f)," ") do return
+    if !demos && (prefix=="" || strings.has_suffix(text(f)," ")) do return
     matches:[dynamic]string
     defer delete(matches)
     players:[64][160]byte
-    if args && c.same(head,"sayto") {
+    names:[dynamic]string
+    defer files.free_list(names)
+    if demos {
+        if con.host==nil do return
+        x:=(cast(^Shell)con.host).connection
+        if x==nil || x.fs==nil do return
+        names=files.list(x.fs,"demos","",true)
+        for name in names {
+            if len(name)<len(prefix) || !c.same(name[:len(prefix)],prefix) do continue
+            if strings.contains_any(name,";\"\r\n") do continue
+            if strings.contains(strings.to_lower(name,context.temp_allocator),".dm_") do append(&matches,name)
+        }
+        slice.sort(matches[:])
+    } else if args && c.same(head,"sayto") {
         if con.host==nil do return
         x:=(cast(^Shell)con.host).connection
         for i in 0..<player_count(x) {

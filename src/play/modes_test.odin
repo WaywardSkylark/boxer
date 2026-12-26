@@ -44,3 +44,23 @@ video_modes :: proc(t:^testing.T) {
     sync_dimensions(p)
     testing.expect(t,p.modules.media.config.window_aspect==1.25)
 }
+
+@(test)
+refresh_latch :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    mode_settings(con)
+    c.set(con,"r_displayRefresh","144")
+    testing.expect(t,number(p,"r_displayRefresh")==0)
+    mode_settings(con)
+    testing.expect(t,number(p,"r_displayRefresh")==144)
+    c.set(con,"r_displayRefresh","240")
+    mode_settings(con)
+    testing.expect(t,number(p,"r_displayRefresh")==200)
+    c.set(con,"r_displayRefresh","-1")
+    mode_settings(con)
+    testing.expect(t,number(p,"r_displayRefresh")==0)
+}
