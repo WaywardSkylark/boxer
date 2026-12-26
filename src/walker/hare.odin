@@ -70,7 +70,7 @@ HARE :: Design {
 		lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
 	run     = {forward = HARE_RUN_FORWARD, sideways = HARE_RUN_SIDEWAYS, pull = 1, fastest = 4, gaining = 1, braking = 1, from = 1.6, until = 1.8, walks = 2.1,
 		air = {0.11, 0.18}, rod = 0.53, lift = 0.15, changes = 0.3, enough = 0.45, lean = {0, 0.03},
-		sway = 0.16, beside = 0.16, matches = 0.9, level = 11300, steady = 2250, swings = 15, most = 3500},
+		sway = 0.16, beside = 0.16, matches = 0.9, level = 11300, steady = 2250, swings = 15, most = 3500, watts = 14e3},
 	damping = 600,
 	grip    = 0.9,
 }

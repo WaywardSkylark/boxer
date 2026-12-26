@@ -29,6 +29,7 @@ Run_Def :: struct {
 	matches: f64,        // the part of the ground's speed the foot has when it comes down
 	swings:  f64,        // how fast the swinging leg's hip comes back to its curve: radians a second for each radian
 	most:    f64,        // and with how much torque at most
+	watts:   f64,        // and power, so that the other leg's motors keep theirs
 	level, steady: f64,  // the chassis over the standing leg: newton metres for each radian, and for each radian a second
 }
 
@@ -178,9 +179,14 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		next = other
 	}
 	side := f64(1) if next == 0 else -1
+	// By the end of that step it looks further round.
+	then := turned(g.heading, g.turning * 0.5)
+	on, over := [3]f64{then.x, then.y, 0}, [3]f64{-then.y, then.x, 0}
+	// Metres a second squared to the left, in a bend.
+	bend := r.speed * g.turning
 	// After standing on that leg it should go forward as fast as wished, and to the side of the other.
 	// Only a little more or less than it has: a foot far behind the weight throws it forward, but not up again.
-	is := linalg.dot(now.speed, ahead)
+	is := linalg.dot(now.speed, on)
 	// And only what is left of the leg's work after the leap itself.
 	gains := d.run.changes * clamp(1 - r.short / d.run.enough, -1, 1)
 	wants := [2]f64{clamp(r.speed, is - d.run.changes, is + gains), -side * d.run.sway}
@@ -200,13 +206,15 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		if i == 0 do touch = l
 		foot := l.at + ahead * to.x + left * to.y - {0, 0, high}
 		carried(d, f.mass, &l, foot, hips[next], linalg.length(l.at + hips[next] - foot), 1)
-		end = {linalg.dot(l.speed, ahead), linalg.dot(l.speed, left)}
+		end = {linalg.dot(l.speed, on), linalg.dot(l.speed, over)}
 	}
 	for &x, i in r.to[next] {
 		x += clamp((wants[i] - ends[0][i]) / clamp((ends[i + 1][i] - ends[0][i]) / A_BIT, -20, -1), -0.05, 0.05)
 	}
 	r.to[next].x = clamp(r.to[next].x, 0, 1.1)
-	r.to[next].y = clamp(r.to[next].y * side, d.run.beside, 0.6) * side
+	// In a bend the inner foot comes in under the weight, which leans that way.
+	inside := max(bend * side, 0) * 0.2
+	r.to[next].y = clamp(r.to[next].y * side, max(d.run.beside - inside, 0), 0.6) * side
 
 	off := linalg.dot(ahead, f.left)
 	swinging: f64
@@ -228,9 +236,9 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 			tips := linalg.dot(f.middle - under, f.forward) - linalg.dot(f.at - under, f.forward) * (f.middle.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
 			share := clamp(load / (f.mass * GRAVITY), 0, 1)
 			pose.torque[.Forward] = (d.run.level * (f.pitch - lean) + d.run.steady * f.pitching) * share - tips * load
-			pose.torque[.Sideways] = (d.run.level * f.roll + d.run.steady * f.rolling) * share + lever * load
+			pose.torque[.Sideways] = (d.run.level * (f.roll + bend / GRAVITY) + d.run.steady * f.rolling) * share + lever * load
 			turns, _ := physics.state_of(w, joint_number(m, i, .Turn))
-			pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * share - PIVOT * (f.turning + f64(turns.speed))
+			pose.torque[.Turn] = (TWIST * (f.turning - g.turning) - TWIST_BACK * off) * share - PIVOT * (f.turning + f64(turns.speed))
 			pose.torque[.Ankle] = press * load
 			slides := physics.state_of(w, joint_number(m, i, .Slide)) or_else {}
 			pose.torque[.Slide] = r.help * d.joints[.Slide].motor.torque * (1 if slides.speed > 0 else -1)
@@ -280,7 +288,8 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		rate := (ats[1][.Forward] - ats[0][.Forward]) / dt
 		wished := rate + d.run.swings * (ats[0][.Forward] - f64(hips.position))
 		pose.at[.Forward] = f64(hips.position) + wished * dt
-		pose.torque[.Forward] = d.run.most
+		// The peak is shared by what each motor needed last, and a leg that leaves the ground needs far more at once.
+		pose.torque[.Forward] = min(d.run.most, d.run.watts / max(abs(f64(hips.speed)), 0.1))
 		swinging += f64(hips.motor / (metre * metre))
 		pose.lift = !(i == r.leg && !r.on && (f.ankles[i].z < r.ground + 0.01 || touches(m, w, i, metre)))
 		pose.order = {lock = !pose.lift, empty = 1}

@@ -22,6 +22,7 @@ run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: 
 	testing.expectf(t, !r.fell, "%s, start %d: it fell while it ran", name, start)
 	if r.fell do return
 	testing.expectf(t, y.m.run.runs, "%s: it doesn't run", name)
+	testing.expectf(t, r.peak < 1.1 * y.d.power.motors_peak, "%s, start %d: %.1f kW", name, start, r.peak / 1e3)
 	// Back to walking, and on for a while. Then it stops.
 	back := go(t, &y, {move = {1, 0}}, 480)
 	testing.expectf(t, !back.fell && !y.m.run.runs && y.m.gait.walks, "%s, start %d: it doesn't walk again: fell %v, runs %v", name, start, back.fell, y.m.run.runs)
