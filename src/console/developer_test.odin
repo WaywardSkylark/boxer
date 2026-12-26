@@ -18,11 +18,11 @@ developer_switches :: proc(t:^testing.T) {
     testing.expect(t,con.debug.player_clip==1 && con.debug.height==32 && con.debug.packets==0)
     set(con,"showpackets","1")
     testing.expect(t,con.debug.packets==1 && find(con,"cm_noCurves").flags&CHEAT!=0)
-    key:="IODINQUAKE3_TEST_ENV"
+    key:="BOXER_TEST_ENV"
     old,exists:=os.lookup_env(key,context.allocator)
     defer delete(old)
     defer { if exists { os.set_env(key,old) } else { os.unset_env(key) } }
-    execute_line(con,"setenv IODINQUAKE3_TEST_ENV two words")
+    execute_line(con,"setenv BOXER_TEST_ENV two words")
     testing.expect(t,os.get_env(key,context.temp_allocator)=="two words")
     set(con,"developer","1")
     developer_commands(con)

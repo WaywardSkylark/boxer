@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 root = Path(sys.argv[1]).resolve()
-exe = Path(sys.argv[2] if len(sys.argv)>2 else "build/iodinquake3").resolve()
+exe = Path(sys.argv[2] if len(sys.argv)>2 else "build/boxer").resolve()
 with tempfile.TemporaryDirectory() as home:
     args = [exe, "+set", "dedicated", "1", "+set", "fs_basepath", root, "+set", "fs_homepath", home,
             "+set", "net_ip", "127.0.0.1", "+set", "net_port", "0",

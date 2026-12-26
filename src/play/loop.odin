@@ -30,7 +30,7 @@ home_directory :: proc(args:[]string)->string {
     root:=os.get_env(key,context.allocator)
     defer delete(root)
     if root=="" do return ""
-    return strings.concatenate({root,ODIN_OS==.Windows ? "/iodinquake3" : "/.local/share/iodinquake3"})
+    return strings.concatenate({root,ODIN_OS==.Windows ? "/boxer" : "/.local/share/boxer"})
 }
 
 // Keep fractional milliseconds for the limiter. The simulation still gets
@@ -130,7 +130,7 @@ run :: proc(args:[]string)->bool {
         fmt.eprint(text)
         // Started from a file manager there is no terminal to read. The game
         // window is gone by now, a full-screen one would cover the message.
-        sdl.ShowSimpleMessageBox({.ERROR},"iOdinquake3",fmt.ctprint(text),nil)
+        sdl.ShowSimpleMessageBox({.ERROR},"Boxer",fmt.ctprint(text),nil)
     }
     return err==.None
 }

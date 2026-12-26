@@ -51,7 +51,7 @@ open_window :: proc(p:^Program)->core.Kind {
     available_modes(p,id) or_return
     d.mode=requested_mode(p,id)
     d.windowed=d.mode
-    d.window=sdl.CreateWindow("iOdinquake3",d.mode.width,d.mode.height,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
+    d.window=sdl.CreateWindow("Boxer",d.mode.width,d.mode.height,{.VULKAN,.RESIZABLE,.HIGH_PIXEL_DENSITY})
     if d.window==nil do return core.raise_error(&p.engine.errors,.Fatal,string(sdl.GetError()))
     // Wait for the window manager's first configure without consuming
     // keyboard, controller or quit events intended for the frame loop.

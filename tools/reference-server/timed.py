@@ -14,7 +14,7 @@ args = parser.parse_args()
 if args.seconds <= 0 or not 1 <= args.port <= 65535:
     parser.error("expected positive seconds and a port from 1 to 65535")
 
-binary = Path(__file__).resolve().parents[2] / "build" / "iodinquake3"
+binary = Path(__file__).resolve().parents[2] / "build" / "boxer"
 cmd = [binary, "+set", "dedicated", "1", "+set", "fs_basepath", args.root, "+set", "net_ip", "127.0.0.1",
        "+set", "net_port", str(args.port), "+set", "sv_pure", "1",
        "+set", "g_log", "", "+map", "q3dm17"]

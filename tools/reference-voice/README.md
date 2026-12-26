@@ -16,7 +16,7 @@ display will do. `voice-client` is this engine's client without a window.
 odin build tools/reference-voice -thread-count:2 -out:build/voice-client
 export DISPLAY=:99
 R=reference-build/Release
-for server in build/iodinquake3 "$R/ioq3ded"; do
+for server in build/boxer "$R/ioq3ded"; do
     python3 tools/reference-voice/voice.py "$GAME" "$PWD/$server" "$PWD/build/voice-client" "$PWD/build/voice-client"
     python3 tools/reference-voice/voice.py "$GAME" "$PWD/$server" "$PWD/$R/ioquake3" "$PWD/build/voice-client"
 done

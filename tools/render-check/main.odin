@@ -154,7 +154,7 @@ execute :: proc(options: Options) -> bool {
 	a := App{options = options, vsync = true}
 	if options.png == "" {
 		if !sdl.Init({.VIDEO}) { fmt.eprintln(string(sdl.GetError())); return false }
-		a.window = sdl.CreateWindow("iOdinquake3", 960, 600, {.VULKAN, .RESIZABLE, .HIGH_PIXEL_DENSITY})
+		a.window = sdl.CreateWindow("Boxer", 960, 600, {.VULKAN, .RESIZABLE, .HIGH_PIXEL_DENSITY})
 		if a.window == nil {
 			fmt.eprintln(string(sdl.GetError()))
 			sdl.Quit()

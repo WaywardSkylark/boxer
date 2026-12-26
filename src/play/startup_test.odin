@@ -149,3 +149,57 @@ own_config_after_a_menu :: proc(t:^testing.T) {
         sh.bind_key(&p.shell,'v',"")
     }
 }
+
+@(test)
+separate_profile :: proc(t:^testing.T) {
+    root,err:=os.make_directory_temp("","profile-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(root)
+    defer os.remove_all(root)
+    key:=ODIN_OS==.Windows ? "APPDATA" : "HOME"
+    previous,exists:=os.lookup_env(key,context.allocator)
+    defer delete(previous)
+    defer { if exists { os.set_env(key,previous) } else { os.unset_env(key) } }
+    os.set_env(key,root)
+
+    parent:=strings.concatenate({root,ODIN_OS==.Windows ? "/" : "/.local/share/"})
+    defer delete(parent)
+    legacy:=strings.concatenate({parent,"iodinquake3/baseq3"})
+    defer delete(legacy)
+    testing.expect(t,prepare_home(legacy))
+    sentinel:=strings.concatenate({legacy,"/q3config.cfg"})
+    defer delete(sentinel)
+    text:=string("seta old_profile 1\n")
+    testing.expect(t,os.write_entire_file(sentinel,transmute([]byte)text)==nil)
+
+    home:=home_directory(nil)
+    defer delete(home)
+    expected:=strings.concatenate({parent,"boxer"})
+    defer delete(expected)
+    testing.expect(t,home==expected)
+    // Never touch a real profile even if setting the test environment failed.
+    if home!=expected do return
+    game:=strings.concatenate({home,"/baseq3"})
+    defer delete(game)
+    testing.expect(t,prepare_home(game))
+    p:=new(Program)
+    defer free(p)
+    files.init(&p.fs,&p.engine.errors,home)
+    defer files.destroy(&p.fs)
+    testing.expect(t,files.add_game(&p.fs,home,"baseq3")==.None)
+    f,found:=files.open(&p.fs,files.PROFILE_NAME)
+    if found do files.close(&f)
+    testing.expect(t,!found)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    con.modified|=c.ARCHIVE
+    testing.expect(t,save_config(p)==.None)
+    path:=strings.concatenate({game,"/q3config.cfg"})
+    defer delete(path)
+    testing.expect(t,os.exists(path))
+    data,read_err:=os.read_entire_file(sentinel,context.allocator)
+    defer delete(data)
+    testing.expect(t,read_err==nil && string(data)==text)
+}

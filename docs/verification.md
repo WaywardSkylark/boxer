@@ -37,7 +37,9 @@ regenerate them after editing, run `sh src/render/shaders/build.sh` with
 The direct shared libraries on Linux are `libSDL3.so.0`, `libm.so.6`,
 `libc.so.6` and `ld-linux-x86-64.so.2`.
 
-## Results for 1.0
+## Historical results for iOdinquake3 1.0
+
+These results describe the upstream release from which Boxer was forked.
 
 - **Unit tests:** 291 tests in 21 packages pass on Linux and Windows.
 - **Single player:** all 26 arenas, the eight films and the saved progress

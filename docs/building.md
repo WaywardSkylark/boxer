@@ -22,7 +22,7 @@ odin version
 ./build.sh
 ./build.sh test
 GAME="/path/to/Quake 3 Arena"
-./build/iodinquake3 +set fs_basepath "$GAME"
+./build/boxer +set fs_basepath "$GAME"
 ```
 
 ## Windows x64
@@ -43,7 +43,7 @@ if (!(Test-Path "$Bindings\SDL3.lib")) { Copy-Item "$SDL\SDL3.lib" $Bindings }
 .\build.ps1
 .\build.ps1 test
 $Game = 'C:\path\to\Quake 3 Arena'
-.\build\iodinquake3.exe +set fs_basepath "$Game"
+.\build\boxer.exe +set fs_basepath "$Game"
 ```
 
 Voice chat needs the Opus library when the program runs, not to build it.
@@ -54,8 +54,16 @@ tools. `tools\package.ps1` puts it in the package. Two voice tests are
 skipped with a warning without it.
 
 Both build scripts optimize for speed by default (`-o:speed`). For a debug
-build, run `odin build src -debug -thread-count:2 -out:build/iodinquake3`
+build, run `odin build src -debug -thread-count:2 -out:build/boxer`
 after a build script has run once and made the Vorbis decoder. The same goes
 for the programs under tools that use the client. On Windows use
-`-out:build/iodinquake3.exe`. Both test commands use SDL's dummy audio
+`-out:build/boxer.exe`. Both test commands use SDL's dummy audio
 driver and two test threads.
+
+## Packaging Boxer
+
+Run `./tools/package.sh` for the Linux archive or
+`.\tools\package.ps1 -SDL $SDL` after building Opus on Windows. The scripts
+read the version in `src/core/version.odin`. Version 0.1.0 produces
+`build/boxer-0.1.0-linux-x86_64.tar.gz` or
+`build\boxer-0.1.0-windows-x64.zip`. Neither package includes game data.

@@ -1,6 +1,7 @@
 # Source and library notices
 
-iOdinquake3 is distributed under the [GNU General Public License, version
+Boxer is a fork of iOdinquake3, based on ioquake3 and Quake III Arena.
+Boxer is distributed under the [GNU General Public License, version
 2 or any later version](LICENSE), without warranty. The Odin adaptations
 are modified versions of the corresponding engine routines. Identifiers
 and source paths below refer to the [pinned reference](docs/reference.md).

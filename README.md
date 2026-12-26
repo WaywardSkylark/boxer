@@ -1,9 +1,9 @@
-# iOdinquake3
+# Boxer
 
-iOdinquake3 is an engine for Quake III Arena, written in Odin with a
-Vulkan renderer. It follows ioquake3 and runs the original game files of
-Quake III Arena and Team Arena: single player, bots, network games and
-dedicated servers.
+Boxer 0.1.0 is a fork of iOdinquake3 in early development. It plays
+Quake III Arena and Team Arena using the original game files. The engine
+is written in Odin with a Vulkan renderer and supports single player,
+bots, network games and dedicated servers.
 
 **You need your own copy of Quake III Arena, updated to 1.32**
 (`pak0.pk3` to `pak8.pk3` in `baseq3`). Team Arena also needs its
@@ -11,14 +11,14 @@ dedicated servers.
 
 ## Play
 
-1. Download the package for your system from [Releases](../../releases).
-2. Copy its files into your Quake III Arena folder, the one which holds
-   `baseq3`. Your game files are not changed.
-3. Start `iodinquake3.exe` on Windows or `./iodinquake3` on Linux.
+1. [Build Boxer](docs/building.md) or unpack a Boxer package for your system.
+2. Copy the program and its runtime libraries into the Quake III Arena
+   folder that contains `baseq3`. Your game files are not changed.
+3. Start `boxer.exe` on Windows or `./boxer` on Linux.
 
 The first start asks for your CD key, as the original does.
-Settings are kept apart from other Quake III programs. To leave the game
-folder alone, unpack anywhere and start the program with
+Boxer starts with a separate [settings folder](docs/playing.md).
+To leave the game folder alone, unpack anywhere and start the program with
 `+set fs_basepath "/path/to/Quake 3 Arena"`.
 
 You need a 64-bit x86 system and a graphics driver with Vulkan 1.2. Linux
