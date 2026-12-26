@@ -20,6 +20,7 @@ Display :: struct {
     scene:ms.Game,
     textures:render.Texture_Settings,
     shot:Screenshot,
+    shot_numbers:map[string][2]int,
     paste:string,
     watched:int,
     updates,shown:int,
@@ -72,6 +73,8 @@ close_display :: proc(p:^Program) {
     if d.pad.device!=nil do sdl.CloseGamepad(d.pad.device)
     if d.window!=nil do sdl.DestroyWindow(d.window)
     delete(d.paste)
+    for game in d.shot_numbers do delete(game)
+    delete(d.shot_numbers)
     free(d)
     p.display=nil
 }
