@@ -2,6 +2,7 @@
 package play
 
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -11,6 +12,7 @@ import "../files"
 import "../own"
 import sh "../shell"
 import "../sound"
+import "../world"
 
 Local :: struct {
     menu,walking,missing_game,hidden:bool,
@@ -149,6 +151,45 @@ own_menu :: proc(p:^Program)->core.Kind {
     return end_level(p)
 }
 
+// After a failed load: the limit the map is over, or nothing. It never refuses a map itself. The
+// menu shows at most 132 letters with the map's name.
+over_limit :: proc(p:^Program,path,reason:string)->string {
+    FILE :: 128<<20 // the map reader's own limit
+    f,found:=files.open(&p.fs,path)
+    if !found do return ""
+    defer files.close(&f)
+    if f.size>FILE {
+        return fmt.tprintf("the file is too big, %d MB. The limit is %d MB.",(f.size+(1<<20)-1)>>20,FILE>>20)
+    }
+    if strings.contains(reason,"BSP lump range or size") {
+        data,err:=files.read(&p.fs,&f)
+        defer delete(data)
+        if err!=.None || len(data)<size_of(world.Header) do return ""
+        header:world.Header
+        copy(mem.ptr_to_bytes(&header),data[:])
+        // The first model is the map itself.
+        if n:=int(header.lumps[7].size)/size_of(world.Model); n>256 && int(header.lumps[7].offset)+int(header.lumps[7].size)<=len(data) {
+            return fmt.tprintf("it has %d kinds of objects. The limit is 255.",n-1)
+        }
+    }
+    if strings.contains(reason,"BSP patch limit") do return "its curved surfaces are too detailed."
+    if p.display==nil do return ""
+    s:=&p.display.scene.scene
+    // These counts stop at the surface that went over, so they say "more than".
+    switch reason {
+    case "Map geometry budget exceeded":
+        if len(s.vertices)>2_000_000 {
+            return fmt.tprintf("too many corners, %d in the file. The limit is 2000000.",max(len(p.display.scene.bsp.vertices),len(s.vertices)))
+        }
+        if s.max_vertices>4_000_000 do return "its materials draw more than 4000000 corners, the limit."
+        return "it has more than 4000000 triangles, the limit."
+    case "Map exceeds pipeline or shader limit":
+        if len(s.groups)>4096 do return "it has more than 4096 kinds of surface, the limit."
+        return "its materials need more than 256 ways of drawing, the limit."
+    }
+    return ""
+}
+
 own_map :: proc(p:^Program,name:string)->core.Kind {
     path:=fmt.aprintf("maps/%s.bsp",name)
     defer delete(path)
@@ -160,20 +201,23 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     s:=&p.own.session
     s.path=strings.clone(name)
     w:=&p.modules.collision
-    {
-        defer {
-            e:=&p.engine.errors
-            if e.pending==.Drop && strings.contains(string(e.message[:e.length]),"BSP ") {
-                c.say(&p.shell.console,"%s: %s\n",path,string(e.message[:e.length]))
-                msg:=fmt.tprintf("Cannot load %.28s: the map file is damaged. Choose another map.",name)
+    defer {
+        e:=&p.engine.errors
+        text:=string(e.message[:e.length])
+        if e.pending==.Drop {
+            why:=over_limit(p,path,text)
+            if why=="" && strings.contains(text,"BSP ") do why="the map file is damaged. Choose another map."
+            if why!="" {
+                c.say(&p.shell.console,"%s: %s\n",path,text)
+                msg:=fmt.tprintf("Cannot load %.28s: %s",name,why)
                 e.length=copy(e.message[:],msg)
                 e.message[e.length]=0
             }
         }
-        r.load_world(r.data,path) or_return
-        if p.display!=nil { w=&p.display.scene.bsp; p.display.scene.scene.reverse_depth=true }
-        else { sh.load_world(&p.modules,path) or_return }
     }
+    r.load_world(r.data,path) or_return
+    if p.display!=nil { w=&p.display.scene.bsp; p.display.scene.scene.reverse_depth=true }
+    else { sh.load_world(&p.modules,path) or_return }
     own.start(s,w,r,&p.engine.errors) or_return
     own_assets(p) or_return
     c.set(&p.shell.console,"mapname",name,.Engine) or_return

@@ -85,9 +85,17 @@ run :: proc(p:^play.Program)->core.Kind {
     if os.args[3]=="main" do shot(p,"maps") or_return
     press(p,13)
     play.frame(p,16) or_return
-    if os.args[3]=="bad" || os.args[3]=="nostart" {
+    reason:string
+    switch os.args[3] {
+    case "bad": reason="the map file is damaged. Choose another map."
+    case "nostart": reason="the map has no player start."
+    case "big": reason="the file is too big, 129 MB. The limit is 128 MB."
+    case "many": reason="it has 299 kinds of objects. The limit is 255."
+    case "corners": reason="too many corners, 2000001 in the file. The limit is 2000000."
+    case "triangles": reason="it has more than 4000000 triangles, the limit."
+    }
+    if reason!="" {
         assert(s.page==.Main)
-        reason:=os.args[3]=="bad" ? "the map file is damaged. Choose another map." : "the map has no player start."
         assert(s.message==fmt.tprintf("Cannot load %s: %s",s.maps[0].name,reason))
         fmt.println("map error",s.message)
         return shot(p,"error")
