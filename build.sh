@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 mkdir -p build
 export SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy
 # The compiler distribution has this decoder as C source only on Linux.
-${CC:-cc} -O2 -w -c "$(odin root)/vendor/stb/src/stb_vorbis.c" -o build/stb_vorbis.o
+# Its checks print the file name: keep the folder of this computer out of it.
+${CC:-cc} -O2 -w -c -ffile-prefix-map="$(odin root)/=" "$(odin root)/vendor/stb/src/stb_vorbis.c" -o build/stb_vorbis.o
 case "${1:-build}" in
   build) odin build src -o:speed -source-code-locations:filename -out:build/iodinquake3 -thread-count:2 ;;
   test)
