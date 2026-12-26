@@ -10,7 +10,7 @@ and listen server share one executable. The following features are outside this 
 | Games | Quake III Arena data, QVM modules translated to x86-64 code or interpreted (`vm_game`, `vm_cgame`, `vm_ui`), prebuilt BSP and AAS maps | Support for Team Arena and mods. Several start and run, without a guarantee. Also native game libraries, and map or navigation compilation |
 | Graphics | Vulkan 1.2, MD3 models and Quake III shader scripts | OpenGL, runtime renderer plug-ins, MDR and IQM models. Stencil shadows require a stencil attachment. |
 | Sound | SDL3 output, PCM WAV and Ogg Vorbis music and effects, RoQ audio. When a name has no extension, or its file is missing or damaged, a .wav is tried before an .ogg | OpenAL, voice capture and voice chat, Mumble and Opus files. Ogg files with more than one stream, or the old floor 0 format, do not play. An Ogg effect is limited to 16 million frames, over six minutes at 44 kHz |
-| Video and demos | RoQ playback, manual recording of protocol 68 and 71 demos, playback of protocols 66, 67, 68 and 71 | Protocol 48 demos, AVI or other video capture, automatic demo recording, demo name completion and timedemo log files. RoQ JPEG and hang chunks are skipped. |
+| Video and demos | RoQ playback, manual recording of protocol 68 and 71 demos, playback of protocols 66, 67, 68 and 71, Tab completion for demo filenames | Protocol 48 demos, AVI or other video capture, automatic demo recording and timedemo log files. RoQ JPEG and hang chunks are skipped. |
 | Multiplayer | Protocols 68 and 71, pure package checks, direct connections, IPv4 LAN and master-list queries, public dedicated server listing, IPv4 bans and exceptions, opt-in package transfers over UDP and HTTP | IPv6 browser lists and HTTPS transfers. Install original game archives locally. |
 | Packages | Stored and Deflate ZIP members, loose files under game roots | ZIP64 and encrypted archives. See [file limits](../tools/reference-world/README.md#deliberate-restrictions) for sizes and path rules. |
 | Bot tools | Runtime decisions, routing, movement and bot chat | Developer visualization, diagnostic dumps and training-file output |
@@ -21,9 +21,12 @@ and listen server share one executable. The following features are outside this 
 - Use `banaddr` for IPv4 address and range bans. The old authorization
   service for `banUser` and `banClient` is offline.
 - A dedicated server listens on loopback unless `net_ip` is set. A game
-  hosted from the client listens on all addresses. Choose the bind address
-  and port at startup and restart the program to change them. There is no `net_restart`, SOCKS proxy setup or
-  built-in packet delay and loss simulator.
+  hosted from the client listens on all addresses. Use `net_restart` after
+  changing `net_ip` or `net_port`. SOCKS proxies and simulated packet
+  delay and loss are unavailable.
+- `kickall` leaves the host connected. `kickbots` removes only bots.
+  `kicknum` and `clientkick` take a slot from `status`. On a dedicated
+  server, `tell 2 hello` sends a private console message to slot 2.
 - Use `fs_basepath` to point at the installation. Automatic store discovery
   and separate configuration, state and data roots are unavailable.
   Server operators should check the reported bind address, server name
@@ -53,7 +56,11 @@ lights. Brightness affects the game window only. Anisotropic filtering
 requires device support. The OpenGL extensions toggle and the texture,
 colour, depth and stencil bit selectors cannot change Vulkan formats.
 Textures use RGBA8. The window and depth/stencil formats depend on the
-device. Stereo, driver gamma, refresh-rate selection and most GL1 debug
+device. In fullscreen, set `r_displayRefresh` to a rate in Hz (1–200)
+and run `vid_restart` to request the closest SDL mode at the selected
+resolution. Zero leaves the rate to SDL.
+
+Stereo, driver gamma and most GL1 debug
 and tuning variables (including r_fullbright, r_lightmap and r_nocurves)
 are outside the target.
 

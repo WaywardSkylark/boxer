@@ -38,6 +38,8 @@ mode_list :: proc(con:^c.Console,_:[]string)->core.Kind {
 
 mode_settings :: proc(con:^c.Console)->core.Kind {
     graphics_settings(con) or_return
+    refresh:=c.get(con,"r_displayRefresh","0",c.LATCH) or_return
+    c.check_range(con,refresh,0,200,true)
     for pair in ([][2]string{{"r_mode","-2"},{"r_customwidth","1600"},{"r_customheight","1024"},{"r_customPixelAspect","1"}}) {
         c.get(con,pair[0],pair[1],c.ARCHIVE|c.LATCH) or_return
     }
@@ -76,16 +78,25 @@ select_resolution :: proc(p:^Program,wanted,actual:bool) {
     d:=p.display
     id:=sdl.GetDisplayForWindow(d.window)
     mode:=requested_mode(p,id)
-    if d.mode==mode && wanted==actual && (wanted || d.windowed==mode) do return
+    refresh:=wanted ? number(p,"r_displayRefresh") : 0
+    if d.mode==mode && d.requested_refresh==refresh && wanted==actual && (wanted || d.windowed==mode) do return
+    d.requested_refresh=refresh
     if wanted {
         closest:sdl.DisplayMode
-        if !mode.desktop && sdl.GetClosestFullscreenDisplayMode(id,mode.width,mode.height,0,false,&closest) &&
+        if (!mode.desktop || refresh>0) && sdl.GetClosestFullscreenDisplayMode(id,mode.width,mode.height,f32(refresh),false,&closest) &&
            closest.w==mode.width && closest.h==mode.height {
-            _=sdl.SetWindowFullscreenMode(d.window,closest)
-        } else if sdl.GetWindowFullscreenMode(d.window)!=nil {
-            // SDL uses a null mode for borderless desktop fullscreen.
-            clear:=cast(proc "c" (^sdl.Window,^sdl.DisplayMode)->bool)sdl.SetWindowFullscreenMode
-            _=clear(d.window,nil)
+            if !sdl.SetWindowFullscreenMode(d.window,closest) {
+                c.say(&p.shell.console,"SDL_SetWindowFullscreenMode failed: %s\n",string(sdl.GetError()))
+            }
+        } else {
+            if refresh>0 {
+                c.say(&p.shell.console,"No fullscreen mode for %dx%d at %d Hz. Using desktop mode.\n",mode.width,mode.height,refresh)
+            }
+            if sdl.GetWindowFullscreenMode(d.window)!=nil {
+                // SDL uses a null mode for borderless desktop fullscreen.
+                clear:=cast(proc "c" (^sdl.Window,^sdl.DisplayMode)->bool)sdl.SetWindowFullscreenMode
+                _=clear(d.window,nil)
+            }
         }
     } else if !actual && d.windowed!=mode {
         d.windowed=mode
