@@ -71,16 +71,25 @@ loop :: proc(p:^Program)->core.Kind {
     start:=time.tick_now()
     last:=start
     previous:=0
+    when BENCH {
+        frame_record.step=number(p,"bench_step")
+    }
     for !p.quit && sync.atomic_load(&sv.interrupted)==0 {
         free_all(context.temp_allocator)
-        err:=wait_for_frame(p,time.tick_add(last,frame_period(p)))
+        deadline:=time.tick_add(last,frame_period(p))
+        when BENCH do deadline=last
+        err:=wait_for_frame(p,deadline)
         last=time.tick_now()
         now:=int(time.tick_diff(start,last)/time.Millisecond)
         when FRAME_RECORD>0 do mark(.Wait)
         if err!=.None {
             finish_frame(p,err) or_return
         } else {
-            frame(p,now-previous) or_return
+            elapsed:=now-previous
+            when BENCH {
+                if frame_record.step>0 do elapsed=frame_record.step
+            }
+            frame(p,elapsed) or_return
         }
         when FRAME_RECORD>0 do finish_sample(p)
         previous=now
@@ -106,6 +115,7 @@ run :: proc(args:[]string)->bool {
     defer sdl.Quit()
     p.log=proc(msg:string){fmt.print(msg)}
     media:=sh.Media{config={width=640,height=480,window_aspect=640.0/480}}
+    when BENCH do frame_record.launch=time.tick_now()
     err:=display(p,true)
     if err==.None do err=init(p,args,home,media)
     if err==.None do err=loop(p)

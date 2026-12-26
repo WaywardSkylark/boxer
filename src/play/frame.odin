@@ -79,6 +79,9 @@ send_client :: proc(host:rawptr,to:net.Address,data:[]byte) {
 }
 send_server :: proc(host:rawptr,to:net.Address,data:[]byte) {
     p:=cast(^Program)host
+    when BENCH {
+        if to.address==nil && !net.connectionless(data) do frame_record.bytes+=len(data)
+    }
     if to.address==nil { net.enqueue(&p.to_client,data) }
     else { net.send(&p.socket,to,data) }
 }
@@ -322,8 +325,10 @@ screen :: proc(p:^Program)->core.Kind {
     } else if full==0 {
         if h.cg.started {
             when FRAME_RECORD>0 do mark(.Draw)
+            when BENCH do sh.picture_time=0
             sh.invoke_frame(&h.cg.image,3,p.clock.time,0,i32(x.playback)) or_return
             when FRAME_RECORD>0 do mark(.Cgame)
+            when BENCH do frame_record.current[.Cgame]-=sh.picture_time
         }
         if x.state!=.Offline && x.state<.Active {
             sh.invoke_frame(ui,5,s.realtime) or_return

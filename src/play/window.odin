@@ -309,7 +309,9 @@ present :: proc(p:^Program)->core.Kind {
     d:=p.display
     if d!=nil && d.window!=nil {
         d.gpu.capture=d.shot.pending
+        when BENCH do mark(.Draw)
         drawn:=render.game_frame(&d.gpu,&d.scene) or_return
+        when BENCH do mark(.Submit)
         if drawn do graphics_stats(p)
         if drawn && d.shot.pending do save_shot(p)
         if !drawn do sdl.Delay(8)
