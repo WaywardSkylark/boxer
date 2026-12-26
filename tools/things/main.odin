@@ -13,6 +13,7 @@ import "core:time"
 import "../../src/lib/cells"
 import "../../src/lib/ecs"
 import "../../src/lib/physics"
+import "../../src/own"
 import "../../src/things"
 import "../../src/things/flat"
 
@@ -22,7 +23,7 @@ STEPS :: 1800
 
 Game :: struct {
 	w:        things.World,
-	player:   physics.Handle,
+	check:    bool,
 	in_, out: [dynamic]f64,        // milliseconds for one cell
 }
 
@@ -50,6 +51,7 @@ finish :: proc(data: rawptr, work: ^cells.Work) -> cells.Answer {
 	start := time.tick_now()
 	err := things.enter(&g.w, work.cell, l.ground, l.starts)
 	append(&g.in_, since(start))
+	if g.check do audit(&g.w)
 	return .Done if err == .None else .Failed
 }
 free_cell :: proc(data: rawptr, work: ^cells.Work, reached: cells.Reached) -> cells.Answer {
@@ -58,6 +60,7 @@ free_cell :: proc(data: rawptr, work: ^cells.Work, reached: cells.Reached) -> ce
 	start := time.tick_now()
 	err := things.leave(&g.w, work.cell)
 	append(&g.out, since(start))
+	if g.check do audit(&g.w)
 	return .Done if err == .None else .Failed
 }
 
@@ -73,13 +76,19 @@ show :: proc(name: string, t: []f64, more := "") {
 
 main :: proc() {
 	want := 50
-	if len(os.args) > 1 {
+	if len(os.args) > 1 && (os.args[1] == "drive" || os.args[1] == "memory") {
+		drive(os.args[1] == "memory")
+		return
+	}
+	if len(os.args) > 1 && os.args[1] != "full" {
 		n, ok := strconv.parse_int(os.args[1])
-		if !ok || n < 0 || n > 2000 do fail("usage: things [BODIES AWAKE, 50]")
+		if !ok || n < 0 || n > 2000 do fail("usage: things [full|drive|memory|BODIES AWAKE]")
 		want = n
 	}
 
 	g: Game
+	defer delete(g.in_)
+	defer delete(g.out)
 	start := time.tick_now()
 	if err := things.init(&g.w, {size = flat.SIZE, low = {-ROW / 2, -ROW / 2}, high = {ROW / 2 - 1, ROW / 2 - 1}, floor = -2048, room = ROW * ROW * (flat.OBJECTS + 1)}); err != .None do fail("init", err)
 	ready := since(start)
@@ -97,6 +106,7 @@ main :: proc() {
 		return {f32(math.cos(a) * RADIUS), f32(math.sin(a) * RADIUS), 32}
 	}
 	active: [dynamic]cells.Cell
+	defer delete(active)
 	look :: proc(g: ^Game, grid: ^cells.Grid, active: ^[dynamic]cells.Cell, at: [3]f32) -> (report: cells.Report) {
 		err: cells.Error
 		report, err = cells.update(grid, cells.from_world({}, at, flat.SIZE), 0, 0)
@@ -128,7 +138,12 @@ main :: proc() {
 	body, oops := physics.create(&g.w.bodies, {number = 1, kind = .Driven, place = {at = at_time(0), turn = 1}, shapes = shapes[:]})
 	if oops != .None do fail("player", oops)
 	awake, most, near := 0, 0, 0
-	counts: [STEPS]f64
+	look_list: own.Things_Look
+	defer delete(look_list.places)
+	defer delete(look_list.groups)
+	for &model, i in look_list.models do model = i32(i+1)
+	view := own.Things{world = &g.w, left = 500}
+	picture, counts: [STEPS]f64
 	next := u32(0)
 	for &x, i in times {
 		report := look(&g, &grid, &active, at_time(i))
@@ -156,13 +171,20 @@ main :: proc() {
 		err := things.step(&g.w)
 		x = since(start)
 		if err != .None do fail("step", err)
+		start = time.tick_now()
+		own.list_things(&view, &look_list)
+		picture[i] = since(start)
+		if len(look_list.places) != ROW*ROW*flat.OBJECTS do fail("picture")
 		counts[i] = f64(awake)
 		most = max(most, awake)
 	}
 	slice.sort(counts[:])
 	show(fmt.tprintf("a step, %v awake", want), times[:], fmt.tprintf("awake: middle %v, most %v. Up to %v cells active", counts[STEPS / 2], most, near))
 
-	data, _ := ecs.save(&g.w.objects)
+	show("picture list", picture[:])
+	data, save_err := ecs.save(&g.w.objects)
+	if save_err != .None do fail("save", save_err)
+	defer delete(data)
 	total := hash.fnv64a(data)
 	lost := g.w.lost
 	cells.destroy(&grid)

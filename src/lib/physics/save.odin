@@ -7,10 +7,11 @@ import "base:runtime"
 import "core:slice"
 
 // A saved world: 8 bytes of name and version, the settings, the hulls and meshes it needs, the bodies by number, and the
-// contacts between them. Version 2 has the joints after those, and is only written when there are any. All little endian, floats by their bits.
+// contacts between them. Version 2 has the joints after those, and is only written when there are any. Version 3 also has
+// sleepers that touched something which isn't in the save: `asleep` is 2 for them. All little endian, floats by their bits.
 
 MAGIC :: "SkyPhys"
-FORMAT :: 2
+FORMAT :: 3
 
 // ---- Writing
 
@@ -74,12 +75,23 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 		if (places[l.a] != 0) != (places[l.b] != 0) do return nil, .Torn
 		if places[l.a] != 0 do links += 1
 	}
+	// Who touched something that isn't saved.
+	lost, e2 := make([]bool, len(s.slots), allocator)
+	defer delete(lost, allocator)
+	if e2 != nil do return nil, .Out_Of_Memory
+	torn := false
+	for k in s.resting do if (places[k.owner] != 0) != (places[k.other] != 0) {
+		slot := k.owner if places[k.owner] != 0 else k.other
+		if !s.slots[slot].asleep do continue
+		lost[slot], torn = true, true
+	}
 	upwards :: proc(s: ^State, a, b: ^u32) -> bool {return a^ < b^}
 	sort_by(hulls[:], s, upwards)
 	sort_by(meshes[:], s, upwards)
 
 	for c in transmute([]byte)string(MAGIC) do write(&w, c)
-	write(&w, u8(1 if links == 0 else FORMAT))
+	version := u8(3 if torn else 2 if links > 0 else 1)
+	write(&w, version)
 	write_v(&w, s.def.gravity)
 	write(&w, s.def.metre)
 	write(&w, u32(s.def.sub_steps))
@@ -101,7 +113,7 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 		b := &s.slots[slot]
 		write(&w, b.number)
 		write(&w, u8(b.kind))
-		write(&w, u8(b.asleep))
+		write(&w, u8(2) if lost[slot] else u8(b.asleep))
 		write_place(&w, b.place)
 		write_v(&w, b.centre)
 		write_v(&w, b.speed)
@@ -159,7 +171,7 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 			write_v(&w, k.rub[i])
 		}
 	}
-	if links > 0 do write(&w, u32(links))
+	if version >= 2 do write(&w, u32(links))
 	for &l in s.links do if places[l.a] != 0 {
 		write(&w, l.number)
 		write(&w, u8(l.kind))
@@ -262,9 +274,13 @@ do_load :: proc(s: ^State, data: []byte, replace: bool) -> (solid: u32, err: Err
 	news: [dynamic]Handle
 	news.allocator = s.allocator
 	defer delete(news)
-	err = read_bodies(s, &r, &news)
+	lost: [dynamic]u32
+	lost.allocator = s.allocator
+	defer delete(lost)
+	err = read_bodies(s, &r, &news, &lost, version)
 	if err == .None && version >= 2 do err = read_links(s, &r, news[:])
 	if err == .None && (r.bad || len(r.data) > 0) do err = .Damaged
+	if err == .None && len(lost) > 0 do err = find_support(s, news[:], lost[:])
 
 	if err != .None {
 		w := World{s}
@@ -285,8 +301,57 @@ do_load :: proc(s: ^State, data: []byte, replace: bool) -> (solid: u32, err: Err
 	return 0, .None
 }
 
+// Of the new bodies those in `lost` slept on something that isn't in the save. What they touch in this world holds them
+// now, and wakes them when it goes. Where there is nothing the group wakes. Only the last part can't fail, so it comes last.
 @(private = "file")
-read_bodies :: proc(s: ^State, r: ^Reader, news: ^[dynamic]Handle) -> Error {
+find_support :: proc(s: ^State, news: []Handle, lost: []u32) -> Error {
+	for h in news do s.slots[u32(h)].leaving = true         // to tell them from the others
+	defer for h in news do s.slots[u32(h)].leaving = false
+	near := s.def.metre * NEAR
+	falls := 0
+	for slot in lost {
+		b := &s.slots[slot]
+		held := false
+		for &p, i in b.pieces do for tree in ([2]^Tree{&s.fixed, &s.loose}) {
+			w := walk(tree, p.lo, p.hi)
+			for leaf in next(&w) {
+				o := &s.slots[leaf.a]
+				if o.leaving || !boxes_meet(&p, &o.pieces[leaf.b]) do continue
+				pair := Pair{slot, u32(leaf.a), i32(i), leaf.b}
+				if o.kind == .Free && o.number < b.number do pair = {u32(leaf.a), slot, leaf.b, i32(i)}
+				m: Meeting = ---
+				meeting(&m, s, pair, near)
+				for found, triangle in meeting_next(&m) {
+					found := found
+					k := Kept{owner = pair.owner, other = pair.other, piece = pair.piece, on = pair.on, triangle = triangle, n = i32(found.n)}
+					pressed := false
+					for t, j in found.touches[:found.n] {
+						k.at[j] = t.at - s.slots[pair.owner].centre
+						pressed |= t.gap <= 0
+					}
+					if !pressed do continue
+					held = true
+					if o.kind == .Free && !o.asleep do continue        // the next step sees to these
+					total := len(s.kept) + len(s.resting) + 1
+					if room(&s.kept, total) != nil || room(&s.next_kept, total) != nil || room(&s.resting, total) != nil do return .Out_Of_Memory
+					append(&s.resting, k)
+				}
+			}
+		}
+		if held do continue
+		lost[falls] = slot
+		falls += 1
+	}
+	if falls == 0 do return .None
+	for slot in lost[:falls] do wake(s, slot)
+	by_number(s)
+	for slot in s.awake do refresh(s, &s.slots[slot])
+	return .None
+}
+
+// `lost` gets the slots of sleepers that touched something which isn't in the save.
+@(private = "file")
+read_bodies :: proc(s: ^State, r: ^Reader, news: ^[dynamic]Handle, lost: ^[dynamic]u32, version: u8) -> Error {
 	shapes: [dynamic]Shape
 	shapes.allocator = s.allocator
 	defer delete(shapes)
@@ -296,10 +361,10 @@ read_bodies :: proc(s: ^State, r: ^Reader, news: ^[dynamic]Handle) -> Error {
 		b: Body
 		b.number = read(r, u64)
 		kind, asleep := read(r, u8), read(r, u8)
-		if r.bad || b.number <= last || kind > u8(max(Kind)) || asleep > 1 || (asleep == 1 && Kind(kind) != .Free) do return .Damaged
+		if r.bad || b.number <= last || kind > u8(max(Kind)) || asleep > (2 if version >= 3 else 1) || (asleep > 0 && Kind(kind) != .Free) do return .Damaged
 		last = b.number
 		if b.number in s.numbers do return .Number_Taken
-		b.kind, b.asleep = Kind(kind), asleep == 1
+		b.kind, b.asleep = Kind(kind), asleep > 0
 		b.place, b.centre, b.speed, b.spin = read_place(r), read_v(r), read_v(r), read_v(r)
 		b.factor, b.still = read(r, f32), read(r, f32)
 		if b.still < 0 || ((b.asleep || b.kind == .Fixed) && (b.speed != 0 || b.spin != 0)) do return .Damaged
@@ -330,6 +395,7 @@ read_bodies :: proc(s: ^State, r: ^Reader, news: ^[dynamic]Handle) -> Error {
 		if err == .Out_Of_Memory || err == .Too_Many do return err
 		if err != .None do return .Damaged
 		append(news, h)
+		if asleep == 2 do if _, e := append(lost, u32(h)); e != nil do return .Out_Of_Memory
 		if group != i {
 			slot, first := u32(h), u32(news[group])
 			if !b.asleep || !s.slots[first].asleep do return .Damaged

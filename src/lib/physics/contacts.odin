@@ -265,18 +265,12 @@ part_them :: proc(a, b: ^Convex, margin: f32) -> (axis: Axis) {
 // ---- Touching faces
 
 @(private = "file")
-Corner :: struct {
-	at:  V3,
-	gap: f32,
-}
-
-@(private = "file")
-solid_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32) -> (m: Manifold) {
+solid_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32, all: ^[dynamic]Touch = nil) -> (m: Manifold) {
 	switch axis.kind {
 	case .A_Face:
-		m = face_touches(a, b, axis, margin)
+		m = face_touches(a, b, axis, margin, all)
 	case .B_Face:
-		m = face_touches(b, a, axis, margin)
+		m = face_touches(b, a, axis, margin, all)
 		m.normal = -m.normal
 	case .Edges:
 		ea, eb := a.edges[axis.i], b.edges[axis.j]
@@ -289,15 +283,16 @@ solid_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32) -> (m: Manifold) {
 	return
 }
 
-// Cuts the face of b that looks most against a's face to the outline of that face.
+// Cuts the face of b that looks most against a's face to the outline of that face. With `all` every corner goes there, and
+// none into the manifold. It has to have room for 2 * MAX_HULL_CORNERS more.
 @(private = "file")
-face_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32) -> (m: Manifold) {
+face_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32, all: ^[dynamic]Touch) -> (m: Manifold) {
 	face := axis.i
 	n := a.normals[face]
 	other, against := 0, max(f32)
 	for normal, i in b.normals[:len(b.faces)] do if d := dot(normal, n); d < against do other, against = i, d
 
-	store: [2][2 * MAX_HULL_CORNERS]Corner = ---
+	store: [2][2 * MAX_HULL_CORNERS]Touch = ---
 	count := int(b.faces[other].count)
 	for corner, i in b.loops[b.faces[other].first:][:count] do store[0][i].at = b.points[corner]
 	from := 0
@@ -345,6 +340,10 @@ face_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32) -> (m: Manifold) {
 	}
 	if kept == 0 do return
 	m.normal = n
+	if all != nil {
+		for c in store[from][:kept] do append(all, Touch{c.at - n * (c.gap / 2), c.gap})
+		return
+	}
 	for k in pick_four(store[from][:kept], n) {
 		if k < 0 do continue
 		c := store[from][k]
@@ -353,11 +352,11 @@ face_touches :: proc(a, b: ^Convex, axis: Axis, margin: f32) -> (m: Manifold) {
 	return
 }
 
-// The deepest, the one furthest from it, and one to each side as far out as possible.
-@(private = "file")
-pick_four :: proc(c: []Corner, n: V3) -> (out: [4]int) {
+// The deepest, the one furthest from it, and one to each side as far out as possible. Of a patch, where many are equally
+// deep and some are in the middle, it begins with the outermost of the deepest, and leaves out what adds nothing.
+pick_four :: proc(c: []Touch, n: V3, patch := false) -> (out: [4]int) {
 	out = -1
-	if len(c) <= 4 {
+	if len(c) <= 4 && !patch {
 		for i in 0 ..< len(c) do out[i] = i
 		return
 	}
@@ -367,6 +366,12 @@ pick_four :: proc(c: []Corner, n: V3) -> (out: [4]int) {
 	hair := root(size) * 1e-3
 	first := 0
 	for x, i in c do if x.gap < c[first].gap - hair do first = i
+	if patch {
+		middle: V3
+		for x in c do middle += x.at / f32(len(c))
+		deepest, out_most := c[first].gap + hair, f32(-1)
+		for x, i in c do if d := dot(x.at - middle, x.at - middle); x.gap <= deepest && d > out_most * 1.001 do out_most, first = d, i
+	}
 	second, best := -1, f32(0)
 	for x, i in c do if d := dot(x.at - c[first].at, x.at - c[first].at); d > best * 1.001 do second, best = i, d
 	out[0] = first
@@ -404,8 +409,7 @@ allowed :: proc(mesh: ^Mesh_Data, triangle: int, t: ^Convex, n: V3) -> bool {
 	return true
 }
 
-@(private = "file")
-triangle_touches :: proc(mesh: ^Mesh_Data, triangle: int, t, b: ^Convex, margin: f32) -> (m: Manifold) {
+triangle_touches :: proc(mesh: ^Mesh_Data, triangle: int, t, b: ^Convex, margin: f32, all: ^[dynamic]Touch = nil) -> (m: Manifold) {
 	// Solid from the front only: what has its middle behind it isn't stopped.
 	up := t.normals[0]
 	middle: V3
@@ -422,5 +426,5 @@ triangle_touches :: proc(mesh: ^Mesh_Data, triangle: int, t, b: ^Convex, margin:
 	if axis.kind != .A_Face && !(dot(axis.normal, up) > 0 && allowed(mesh, triangle, t, axis.normal)) {
 		axis = {kind = .A_Face}
 	}
-	return solid_touches(t, b, axis, margin)
+	return solid_touches(t, b, axis, margin, all)
 }

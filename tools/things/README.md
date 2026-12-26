@@ -1,26 +1,21 @@
 # Objects of a large world, timed
 
-Runs `src/things` without a window: 100 made-up cells of 128 m with 100 objects each, posts, lifts and heaps of crates.
-A player goes round at 30 m/s and pushes what is in the way, and heaps near them are nudged until the wanted number of
-bodies is awake.
+Run on a quiet machine with one simulation thread. No game files or window are needed.
 
 ```sh
 mkdir -p build
 odin build tools/things -o:speed -out:build/things
-build/things          # 50 bodies awake
-build/things 100
+build/things full
+build/things drive
+build/things memory
 ```
 
-It takes about 10 seconds and prints middle, 99th percentile and worst in milliseconds, and a checksum of all objects at the end. The
-checksum is the same on Linux and Windows. The 99th percentile only means something on a computer that does nothing else.
+- `full` (also the default) keeps 100 cells of 128 m loaded. Each contains 45 posts, five lifts and 50 crates. The first 1,800 steps run with the crates asleep. In the next 1,800 a player circles at 30 m/s and nudges nearby heaps to keep about 50 bodies awake. A number in place of `full` changes that target. The picture list uses the game's interpolation and grouping with one model per kind.
+- `drive` begins with 256 real cell records. It samples four parallel tracks at one stop per cell with 30 m/s lookahead, using the valley's loading distances. At each stop the synchronous loader catches up and the simulation advances one tick. Each of five rounds ends by unloading all cells. After every entry and exit, every original ID must occur exactly once among the live objects and the saved records. The checksum includes the records in row order.
+- `memory` repeats the drive with allocation tracking. Compare live bytes after unloading at the end of rounds one and five. It also checks for leaks on shutdown. Use the untracked run for speed.
 
-| | Goal, 99th percentile |
-|---|---:|
-| A step, 50 awake | 2.5 ms |
-| A step, everything at rest | 0.6 ms |
-| A cell in or out | 1.0 ms |
+Times in milliseconds cover the step, picture list and object entry and exit separately. Parsing the map, building the collision mesh and auditing IDs are outside those timings. The 99th percentile targets are 2.0 ms awake, 0.4 ms at rest, 0.4 ms for the list and 1.0 ms per cell operation.
 
-- Awake bodies are what costs, not objects.
 - `Def.room` asks for the memory of all objects at the start, about 0.1 s for 10,000. Without it a cell takes 2 to 3 ms whenever
   a list has to grow.
 - Lifts in cells that aren't near move four times a second, unless a loose thing is on them.
