@@ -64,9 +64,9 @@ no animation. Colours come from the vertices, a lightmap in a cell is ignored.
 **Things:** every 32 m along the road two crates and a barrel lie beside it, or in every sixth place a lift goes up and down.
 They are in the entity text of their cell (src/things/text.odin says how) and settle on the ground when it loads. You can
 push them, stand on them and ride the lift. Their models are written to `models/things/NAME.md3`; a kind without one stays
-invisible (src/own/things_draw.odin). For physics only the ground is solid: things roll
-through houses, trees and posts. The counts `ground`, `rim` and `things` at the end of a line of the list say how much memory
-they need. A list without them has no things.
+invisible (src/own/things_draw.odin). For physics the ground, the walls of houses, posts, lamps, the aqueduct and the mast
+are solid: the second model of a cell. Things still roll through trees and fall through roofs. The counts `ground` (the whole
+second model), `rim` and `things` at the end of a line of the list say how much memory they need. A list without them has no things.
 
 ## Checking and measuring
 
@@ -83,7 +83,8 @@ With drawing it also fails if a cell was ever shown as none or both of its piece
 It also prints how long reading one file took, and fails if a thing got lost.
 
 `build/valley-rest base small` (from tools/valley/rest) loads all cells, lets every thing settle for 20 seconds, compares its height
-with the ground of the walk, and pushes each one. It fails if a thing got lost or under 95% could be pushed.
+with the ground of the walk, and pushes each one. It also asks at every upright face whether things stop where the walk stops, and
+throws crates at 300 of them. It fails if a thing got lost or into a wall, or under 95% could be pushed.
 
 `build/valley-same base small` (from tools/valley/same) compares the valley in one map, written with 0 objects, with its
 cells: every triangle, and every step of a walk along the road and of 1,500 jumps over borders and corners of cells.

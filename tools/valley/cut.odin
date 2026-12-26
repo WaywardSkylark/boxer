@@ -250,6 +250,7 @@ cell_file :: proc(v:^Valley,ci,cj:int,clip:i32)->^Map {
         only.vertices,only.indices=g[0],g[1]
         append(&m.surfaces,only)
     }
+    _,_=flush(m,&v.walls[cj*(v.side/CUT)+ci])
 
     ids:Copies
     lo,hi:=extent(m,first,count)

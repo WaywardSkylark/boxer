@@ -45,6 +45,81 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
 }
 contents :: proc(data:rawptr,p:move.Vec)->i32 { return own.contents_cells(&(cast(^Walk)data).cells,p) }
 
+// Every upright face of a cell's ground, and every wall and post the walk knows, stops a thing where it stops the walk,
+// and no thrown crate gets in.
+walls :: proc(world:^things.World,k:^Walk) {
+    Face :: struct { at,out:[3]f32 }
+    faces:[dynamic]Face
+    for cell in k.cells.worlds {
+        m:=cell.models[1]
+        for s in cell.surfaces[m.first_surface:][:m.surfaces] {
+            corners,ids:=cell.vertices[s.first_vertex:][:s.vertices],cell.indices[s.first_index:][:s.indices]
+            for i:=0;i<len(ids);i+=3 {
+                a,b,c:=corners[ids[i]],corners[ids[i+1]],corners[ids[i+2]]
+                if abs(a.normal.z)<0.01 do append(&faces,Face{(a.xyz+b.xyz+c.xyz)/3,a.normal})
+            }
+        }
+    }
+    // The walk's own blocks, so that one missing for things is noticed: the four sides near the top.
+    blocks,trees:=0,0
+    for cell in k.cells.worlds do for b in cell.brushes {
+        if len(b.sides)==0 || w.name(cell.shaders[b.sides[0].shader].name[:])!="textures/boxer/wall" do continue
+        size:=b.bounds[1]-b.bounds[0]
+        // Trees are square and 14, 20 or 22 wide, posts and lamps 12 and 10.
+        if size.x==size.y && (size.x==14 || size.x==20 || size.x==22) { trees+=1; continue }
+        blocks+=1
+        middle:=(b.bounds[0]+b.bounds[1])/2
+        middle.z=b.bounds[1].z-8
+        for axis in 0..<2 do for side in 0..<2 {
+            f:=Face{at=middle}
+            f.at[axis]=b.bounds[side][axis]
+            f.out[axis]=f32(2*side-1)
+            append(&faces,f)
+        }
+    }
+    asked,open:=0,0
+    good:[dynamic]Face
+    SMALL :: 4.0
+    for f in faces {
+        from,way:=f.at+f.out*40,f.out*-60
+        t:=own.trace_cells(&k.cells,from,from+way,-SMALL,SMALL,MASK)
+        // Behind another wall, or the face of a step that lies under the ground.
+        if t.startsolid || t.fraction*60<30 || t.fraction==1 do continue
+        asked+=1
+        hit,met:=physics.sweep(&world.bodies,physics.Box{SMALL},{at=from,turn=1},way)
+        // A slope beside it can stop the walk a little earlier, but at the face itself things have to stop.
+        if !met || hit.part*60>max(t.fraction*60+2,40-SMALL+0.5) {
+            open+=1
+            if open<=5 do fmt.println("open to things:",f.at,t.fraction*60,hit.part*60,met)
+        } else { append(&good,f) }
+    }
+    fmt.printf("%v upright faces that stop the walk, %v of them don't stop things; %v walls and posts among them, %v trees left out\n",asked,open,blocks,trees)
+    if asked==0 || blocks==0 || open>0 do stop("things get through walls")
+
+    thrown:[dynamic]struct { handle:physics.Handle, face:Face }
+    for i:=0;i<len(good);i+=max(1,len(good)/300) {
+        f:=good[i]
+        from:=f.at+f.out*48
+        if t:=own.trace_cells(&k.cells,from,from,-18,18,MASK);t.startsolid do continue
+        shapes:=[1]physics.Shape{{solid=physics.Box{16},place={turn=1},density=1,friction=0.5}}
+        handle,err:=physics.create(&world.bodies,{number=1<<60+u64(i),kind=.Free,gravity=1,place={at=from,turn=1},speed=f.out*-300,shapes=shapes[:]})
+        if err!=.None do stop("a crate to throw",err)
+        append(&thrown,type_of(thrown[0]){handle,f})
+    }
+    for _ in 0..<2*things.STEPS_A_SECOND do if things.step(world)!=.None do stop("step")
+    inside:=0
+    for t in thrown {
+        place,_:=physics.place_of(&world.bodies,t.handle)
+        if move.dot(place.at-t.face.at,t.face.out)< -2 && own.contents_cells(&k.cells,place.at)&1!=0 {
+            inside+=1
+            if inside<=5 do fmt.println("in a wall:",t.face,place.at)
+        }
+        physics.remove(&world.bodies,t.handle)
+    }
+    fmt.printf("%v crates thrown at them with 300 units a second, %v ended inside\n",len(thrown),inside)
+    if len(thrown)==0 || inside>0 do stop("things get through walls")
+}
+
 main :: proc() {
     if len(os.args)!=3 do stop("usage: valley-rest FOLDER small|medium|large, FOLDER holds maps and models")
     folder,size:=os.args[1],os.args[2]
@@ -81,7 +156,6 @@ main :: proc() {
     for y in low.y..=high.y do for x in low.x..=high.x {
         cell:=load(fmt.tprintf("%s/%d_%d.bsp",name,x,y))
         k.cells.worlds[int(y-low.y)*count+int(x-low.x)]=cell
-        start:=time.tick_now()
         // In a block of the size the list promises, as the program loads it.
         counts:=strings.fields(lines[1+int(y-low.y)*count+int(x-low.x)])
         if counts[12]!="ground" || counts[14]!="rim" || counts[16]!="things" do stop("the list has no counts for physics")
@@ -90,8 +164,18 @@ main :: proc() {
         mem.arena_init(&block,make([]byte,room))
         temp:mem.Arena
         mem.arena_init(&temp,scratch)
-        ready,reason:=own.things_load(cell,{x,y},f32(side),mem.arena_allocator(&block),mem.arena_allocator(&temp))
-        append(&grounds,time.duration_milliseconds(time.tick_since(start)))
+        // The fastest of five, so that other programs don't count.
+        ready:^own.Cell_Things
+        reason:string
+        fastest:=max(f64)
+        for _ in 0..<5 {
+            mem.arena_free_all(&block)
+            mem.arena_free_all(&temp)
+            start:=time.tick_now()
+            ready,reason=own.things_load(cell,{x,y},f32(side),mem.arena_allocator(&block),mem.arena_allocator(&temp))
+            fastest=min(fastest,time.duration_milliseconds(time.tick_since(start)))
+        }
+        append(&grounds,fastest)
         if ready==nil do stop("cell",x,y,reason)
         largest_room,most_used,largest_temp=max(largest_room,room),max(most_used,f64(block.offset)/f64(room)),max(largest_temp,temp.peak_used)
         starts:=ready.starts
@@ -116,11 +200,13 @@ main :: proc() {
     }
     loose:=len(ecs.owners(&world.objects,world.loose))
     slice.sort(grounds[:])
-    fmt.printf("%v cells, %v ground triangles, %v things, %v of them loose; ground for physics: middle %.2f ms, most %.2f\n",
-        count*count,triangles,total,loose,grounds[len(grounds)/2],grounds[len(grounds)-1])
+    fmt.printf("%v cells, %v triangles for physics, %v things, %v of them loose; made in: middle %.2f ms, 99th %.2f, most %.2f\n",
+        count*count,triangles,total,loose,grounds[len(grounds)/2],grounds[(99*len(grounds)-1)/100],grounds[len(grounds)-1])
     fmt.printf("in a cell's block at most %v bytes, up to %.0f%% of it used; temporary at most %v bytes\n",largest_room,most_used*100,largest_temp)
     fmt.printf("after 20 s: %v awake, %v lost, the middle of the highest %.1f over the walk's ground, of the lowest %.1f\n",awake,world.lost,highest,deepest+10)
     if world.lost>0 || deepest+10<10 do stop("something fell through the ground")
+
+    walls(&world,&k)
 
     // To every loose thing: the player stands beside it on the ground and walks at it, from up to four sides.
     k.things.world=&world

@@ -113,6 +113,7 @@ Valley :: struct {
     side:int, // blocks along one side
     blocks:[]Cell_Block,
     far:[]Mesh, // for each cell of 128 m what stands there, seen from afar
+    walls:[]Mesh, // and what stops things that roll
 }
 
 block_at :: proc(v:^Valley,p:Point)->^Cell_Block {
@@ -132,16 +133,20 @@ insert :: proc(v:^Valley,id:i32,lo,hi:Point) {
     for j in a.y..=b.y do for i in a.x..=b.x do append(&v.blocks[j*v.side+i].brushes,id)
 }
 
-far_at :: proc(v:^Valley,p:Point)->^Mesh {
+cell_at :: proc(v:^Valley,p:Point)->int {
     size,side:=f64(SPAN*CELL),v.side/CUT
-    return &v.far[clamp(int((p.y+v.land.half)/size),0,side-1)*side+clamp(int((p.x+v.land.half)/size),0,side-1)]
+    return clamp(int((p.y+v.land.half)/size),0,side-1)*side+clamp(int((p.x+v.land.half)/size),0,side-1)
 }
+
+far_at :: proc(v:^Valley,p:Point)->^Mesh { return &v.far[cell_at(v,p)] }
 
 place :: proc(v:^Valley,mesh:^Mesh,at:Point) { merge(&block_at(v,at).mesh,mesh) }
 
-obstacle :: proc(v:^Valley,b:Block) {
+// Things roll against its sides too, whole in the cell its middle lies in. Not against trees and roofs.
+obstacle :: proc(v:^Valley,b:Block,tree:=false) {
     id,lo,hi:=solid(v,b)
     insert(v,id,lo,hi)
+    if !tree && b.slope==0 do box(&v.walls[cell_at(v,(lo+hi)/2)],.Wall,lo,hi,GREY,true)
 }
 
 GRASS :: Tint{0.42,0.55,0.26}
@@ -429,6 +434,7 @@ main :: proc() {
     v.side=size.cells/BLOCK
     v.blocks=make([]Cell_Block,v.side*v.side)
     v.far=make([]Mesh,v.side*v.side/(CUT*CUT))
+    v.walls=make([]Mesh,len(v.far))
     state:=u64(seed)
     // Names, flags and contents as Quake III's own compiler would write them.
     names:=[Material]string{.Ground="textures/boxer/floor",.Wall="textures/boxer/wall",.Trim="textures/boxer/trim",
@@ -470,7 +476,7 @@ main :: proc() {
     for t,i in things {
         if i<taken || (i>=posts && len(separate)<objects) { append(&separate,t); continue }
         half,height:=model(&mesh,t.kind,t.at)
-        obstacle(v,{t.at+{-half,-half,-16},t.at+{half,half,height},0})
+        obstacle(v,{t.at+{-half,-half,-16},t.at+{half,half,height},0},t.kind<3)
         place(v,&mesh,t.at)
         far_tree(far_at(v,t.at),t.kind,t.at)
     }
