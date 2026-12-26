@@ -1,0 +1,5 @@
+{
+map "test_move"
+longname "Movement test"
+type "ffa"
+}
