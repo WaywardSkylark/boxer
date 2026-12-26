@@ -113,7 +113,7 @@ read :: proc(bytes:[]byte, allocator:=context.allocator) -> (level:Map, err:stri
 		return {},"BSP header"
 	}
 	widths := [17]int{1,72,16,36,48,4,4,40,12,8,44,4,72,104,49152,8,1}
-	w.data = make([]byte,len(bytes))
+	w.data = make_aligned([]byte,len(bytes),align_of(Header))
 	copy(w.data,bytes)
 	b: [17][]byte
 	for l,i in header.lumps {

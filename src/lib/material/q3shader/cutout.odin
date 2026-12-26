@@ -29,11 +29,12 @@ same_path :: proc(a,b:string) -> bool {
 
 // Mesh import only. Find the first matching section with an alpha test,
 // using the last recognized test within that section. Accept compact braces
-// and unknown directives. Compare ASCII paths without image extensions.
-// Returns GT0, LT128, GE128 or zero. Neither argument is retained.
-cutout :: proc(text,image:string) -> u32 {
+// and unknown directives. Match any supplied
+// path against the full script name or its stem, ignoring ASCII case and
+// slash direction. Pass both the image path and its stem when applicable.
+// Returns GT0, LT128, GE128 or zero. No arguments are retained.
+cutout :: proc(text:string, names:..string) -> u32 {
 	c:=Cursor{rest=text,split_braces=true}
-	want:=stem(image)
 	for c.rest!="" {
 		name:=word(&c,true)
 		if name=="{" || name=="}" do continue
@@ -59,7 +60,12 @@ cutout :: proc(text,image:string) -> u32 {
 				}
 			}
 		}
-		if result!=0 && same_path(stem(name),want) do return result
+		if result!=0 {
+			base:=stem(name)
+			for want in names {
+				if same_path(name,want) || same_path(base,want) do return result
+			}
+		}
 	}
 	return 0
 }
