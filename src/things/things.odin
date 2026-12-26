@@ -178,9 +178,11 @@ number_of :: proc(id: ecs.ID) -> u64 {return u64(id.room) << 32 | u64(id.number)
 step :: proc(w: ^World) -> Error {
 	if w.bodies.impl == nil do return .Not_Ready
 	movers := ecs.walk(&w.objects, w.mover, w.body)
+	// Lifts usually arrive in cell order. A cell cannot change state during a step.
+	last, active := u32(0), false
 	for m, body in ecs.next(&movers) {
 		room, _ := ecs.room_of(&w.objects, movers.object)
-		active := w.cells[room].active
+		if room != last do last, active = room, w.cells[room].active
 		if !active && (w.clock + u64(room)) % SLOW == 0 do move_slow(w, movers.object)
 		if active || body.loaded do drive(w, m, body.handle)
 	}
@@ -378,10 +380,12 @@ leaning :: proc(w: ^World, cell: cells.Cell) {
 		if _, ok = ecs.get(&w.objects, object, w.loose); !ok do return
 		if room, _ := ecs.room_of(&w.objects, object); room != number do append(&w.list, object)
 	}
-	it := ecs.walk(&w.objects, w.loose, w.place, w.body)
-	for _, place, body in ecs.next(&it) {
+	// Keep loose-object order, but fetch a body only near the departing cell.
+	for object in ecs.owners(&w.objects, w.loose) {
+		place, _ := ecs.get(&w.objects, object, w.place)
 		if place.at.x < lo.x || place.at.y < lo.y || place.at.x > hi.x || place.at.y > hi.y do continue
-		if room, _ := ecs.room_of(&w.objects, it.object); room == number do continue
+		if room, _ := ecs.room_of(&w.objects, object); room == number do continue
+		body, _ := ecs.get(&w.objects, object, w.body)
 		touches: [256]physics.Touching
 		count := physics.touching(&w.bodies, body.handle, touches[:])
 		for t in touches[:min(count, len(touches))] {
