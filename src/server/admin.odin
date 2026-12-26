@@ -91,6 +91,8 @@ admin :: proc(con: ^c.Console,args: []string) -> core.Kind {
         defer delete(info)
         c.say(con,system ? "System info settings:\n" : "Server info settings:\n")
         print_info(con,info)
+    } else if !c.same(cmd,"kick") && !c.same(cmd,"clientkick") && !c.same(cmd,"dumpuser") {
+        ban_command(s,args)
     } else if len(args) != 2 {
         if c.same(cmd,"dumpuser") { c.say(con,"Usage: dumpuser <userid>\n") }
         else if c.same(cmd,"kick") { c.say(con,"Usage: kick <player name>\nkick all = kick everyone\nkick allbots = kick all bots\n") }

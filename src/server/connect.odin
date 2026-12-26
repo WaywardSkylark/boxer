@@ -81,6 +81,10 @@ notice :: proc(s: ^Server,to: net.Address,text: string) {
 }
 
 connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
+    if banned(s,from) {
+        notice(s,from,"You are banned from this server.\n")
+        return .None
+    }
     ver := c.integer(field(info,"protocol"))
     token := c.integer(field(info,"challenge"))
     qport := u16(c.integer(field(info,"qport")))

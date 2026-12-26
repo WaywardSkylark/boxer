@@ -134,6 +134,7 @@ spawn :: proc(s: ^Server,map_name: string,dev := false,reloading := false) -> co
         return .None
     }
     files.close(&f)
+    if !s.bans_loaded do rehash_bans(s)
     c.say(&s.console,"Loading map %s\n",name)
     stop_game(s) or_return
     apply_settings(s) or_return
@@ -174,6 +175,7 @@ shutdown :: proc(s: ^Server) -> core.Kind {
     if s.program != nil { free(s.program); s.program = nil }
     s.now,s.clock,s.serial = 0,0,0
     s.frame_number,s.last_reset,s.flags = 0,0,0
+    s.bans_loaded=false
     s.challenges,s.limits = {},{}
     c.change(&s.console,c.find(&s.console,"sv_running"),"0",true)
     return err

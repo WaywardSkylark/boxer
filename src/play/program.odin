@@ -130,6 +130,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},{"protocol","68",c.ROM},{"sv_running","0",c.ROM},
         {"r_fullscreen","1",c.ARCHIVE},{"in_nograb","0",c.ARCHIVE},
         {"r_swapInterval","0",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
+        {"sv_banFile","serverbans.dat",c.ARCHIVE|c.PROTECTED},
         {"sv_master1","master.quake3arena.com",0},{"s_volume","0.8",c.ARCHIVE},{"s_musicvolume","0.25",c.ARCHIVE},
         {"s_muteWhenMinimized","0",c.ARCHIVE},{"s_muteWhenUnfocused","0",c.ARCHIVE},
         {"s_muted","0",c.ROM},

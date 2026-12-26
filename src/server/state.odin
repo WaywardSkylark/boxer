@@ -72,6 +72,9 @@ Server :: struct {
     limits: net.Limits,
     scratch: net.Scratch,
     now: int,
+    bans: [1024]Ban,
+    ban_count: int,
+    bans_loaded: bool,
     flags: i32,
     host: rawptr,
     send: proc(host: rawptr, to: net.Address, data: []byte),
@@ -144,7 +147,8 @@ forward :: proc(host: rawptr,line: string,args: []string) {
     if handled == 0 && err == .None do c.say(&s.console,"Unknown command %s\n",args[0])
 }
 
-admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}
+admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo",
+    "banaddr","exceptaddr","bandel","exceptdel","listbans","flushbans","rehashbans","banUser","banClient"}
 
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
@@ -162,6 +166,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_hostname","UnnamedPlayer",c.SERVERINFO},{"mapname","",c.SERVERINFO|c.ROM},
         {"protocol","71",c.SERVERINFO|c.ROM},{"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},
         {"sv_serverid","0",c.SYSTEMINFO|c.ROM},{"sv_pure","1",c.SYSTEMINFO|c.LATCH},
+        {"sv_banFile","serverbans.dat",c.ARCHIVE|c.PROTECTED},
         {"g_gametype","0",c.SERVERINFO|c.LATCH},{"sv_fps","20",0},{"sv_timeout","200",0},
         {"sv_zombietime","2",0},{"sv_reconnectlimit","3",0},{"sv_floodProtect","1",c.SERVERINFO},
         {"sv_minRate","0",c.ARCHIVE|c.SERVERINFO},{"sv_maxRate","0",c.ARCHIVE|c.SERVERINFO},
