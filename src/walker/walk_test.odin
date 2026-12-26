@@ -369,3 +369,51 @@ walks_on_grades :: proc(t: ^testing.T) {
 		testing.expectf(t, f.at.x >= 12 && abs(f.at.y) < 2 && f.axes[2].z > 0.9, "grade direction %v at %v", direction, f.at)
 	}
 }
+
+// A lift continues moving while a foot is in the air. Re-read it on
+// reversal. Both pads must end up on one side of the lip.
+@(test)
+landing_on_a_lift :: proc(t: ^testing.T) {
+	y := Yard{d = HARE}
+	y.m.first = 100
+	testing.expect_value(t, physics.init(&y.w, {metre = METRE}), physics.Error.None)
+	defer physics.destroy(&y.w)
+	block := [1]physics.Shape{{solid = physics.Box{{METRE, METRE, METRE}}, place = physics.HERE, density = 1}}
+	_, err := physics.create(&y.w, {number = 1, kind = .Free, place = {{-METRE, 0, -METRE}, 1}, shapes = block[:]})
+	testing.expect_value(t, err, physics.Error.None)
+	lift, e := physics.create(&y.w, {number = 2, kind = .Driven, place = {{METRE, 0, -0.9 * METRE}, 1}, speed = {0, 0, 0.1 * METRE}, shapes = block[:]})
+	testing.expect_value(t, e, physics.Error.None)
+	foot := [3]f64{-0.6, 0, 0.12}
+	target := [3]f64{0.15, 0, 0.12}
+	testing.expect(t, step_around_edge(&y.m, &y.w, &target, foot, {1,0,0}, 0.5, METRE))
+	testing.expect(t, target.x > 0.3 && abs(target.z - 0.27) < 1e-5)
+	testing.expect_value(t, physics.set_motion(&y.w, lift, {0,0,-0.1 * METRE}, {}), physics.Error.None)
+	testing.expect(t, step_around_edge(&y.m, &y.w, &target, foot, {1,0,0}, 0.5, METRE))
+	testing.expect(t, abs(target.z - 0.17) < 1e-5)
+	_, found := ledge(&y.m, &y.w, {3,0,0}, 0, METRE)
+	testing.expect(t, !found)
+}
+
+@(test)
+clears_a_riser :: proc(t: ^testing.T) {
+	y := Yard{d = HARE}
+	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+	defer physics.destroy(&y.w)
+	points: [8][3]f32
+	xs := [4]f32{-5, 6, 6, 18}
+	for &p, i in points do p = {xs[i/2], f32(i%2)*10 - 5, 0.15 if i >= 4 else 0} * METRE
+	faces := [6][3]u32{{0,2,3}, {0,3,1}, {2,4,5}, {2,5,3}, {4,6,7}, {4,7,5}}
+	testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
+	floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
+	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
+	testing.expect_value(t, err, physics.Error.None)
+	z := f32(height_over_ground(&y.d, 0.5))
+	testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {{0, 0, z * METRE}, 1}, METRE, 0.5), physics.Error.None)
+	for _ in 0 ..< 960 {
+		f := feel(&y.m, &y.w, &y.d, METRE)
+		if f.at.x >= 12 do return
+		r := go(t, &y, {move = {1, 0}, look = {clamp(-f.at.y - 3*f.forward.y, -1, 1), 0}}, 1)
+		if r.tilt > 12 do break
+	}
+	testing.expectf(t, false, "did not clear the 15 cm step upright")
+}
