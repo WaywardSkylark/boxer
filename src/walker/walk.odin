@@ -134,12 +134,14 @@ tips :: proc "contextless" (d: ^Design, f: ^Feel, going: [3]f64) -> (stance: int
 @(private = "file")
 walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 11300, 4100           // the chassis over the standing leg: newton metres for each radian, and for each radian a second
-	TWIST, TWIST_BACK :: 250, 1560         // the same around the upright
+	TWIST, TWIST_BACK :: 250, 1500         // the same around the upright
+	PIVOT :: 90                            // against a foot that spins on the ground: newton metres for each radian a second
 	OVER :: 1.13                           // how much faster it is at the end of a step than in its middle
 	STEP :: 0.55                           // seconds, about
 	BESIDE :: 0.21                         // metres between the feet, at least
 	LAG :: 0.045                          // seconds a joint's motor is behind where it is sent
 	EARLY :: 0.038                         // seconds the foot is down before the weight comes
+	// shortcut: on wet ground (0.25) about 1 stop in 200 still ends in a fall while it treads in place, better footholds sideways when that matters
 	QUIET :: 0.28                          // the sway that puts the feet as far apart as the hips,
 	CALMS :: 1.5                           // and the seconds it takes to get there
 	SETTLED :: 0.9                         // how much of that has to be over: braking still shakes it
@@ -245,7 +247,9 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 		tips := linalg.dot(f.middle - under, f.forward) - linalg.dot(f.at - under, f.forward) * (f.middle.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
 		pose.torque[.Forward] = (LEVEL * f.pitch + STEADY * f.pitching) * share - tips * load
 		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * share + lever * load
-		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * share
+		// How fast the foot itself spins on the ground. It may stand on little more than a point: then this gives way.
+		turns, _ := physics.state_of(w, joint_number(m, leg, .Turn))
+		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * share - PIVOT * (f.turning + f64(turns.speed))
 		pose.torque[.Ankle] = press * load
 		pose.free += {.Slide}
 		pose.torque[.Slide] = helps(d, m.power.legs[leg].rod, g.speed.x)[int(slides.speed > 0)]
