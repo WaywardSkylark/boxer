@@ -11,6 +11,7 @@ import fs "../files"
 import engine "../core"
 
 Map_State :: struct {
+	cells:Cell_Store,
 	scene: ^ms.Scene,
 	loading:bool,
 	camera: ms.Camera,
@@ -27,6 +28,7 @@ Map_State :: struct {
 }
 
 free_map :: proc(r: ^Renderer) {
+	free_cells(r)
 	free_buffer(r.device,&r.level.packed)
 	free_buffer(r.device,&r.level.fixed)
 	for &b in r.level.vertices do free_buffer(r.device,&b)
@@ -194,6 +196,12 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 					color.clearValue.color.float32={grey,grey,grey,1}
 					vk.CmdClearAttachments(cmd,1,&color,1,&area)
 				}
+			}
+			if view.world_view && len(l.cells.slots)>0 {
+				draw_cells(r,cmd,camera)
+				bound=0
+				last= -1
+				index_buffer=0
 			}
 		}
 		if i==len(s.batches) {break}

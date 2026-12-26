@@ -132,6 +132,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		mapped_buffer(r,&t.readback,vk.DeviceSize(t.size.width)*vk.DeviceSize(t.size.height)*4,{.TRANSFER_DST}) or_return
 	}
 	begin(r, f) or_return
+	if len(r.level.cells.slots)>0 do upload_cells(r,f.cmd) or_return
 	record(r, f.cmd, a, draws)
 	submit(r, f, a.finished, t.ready[r.next]) or_return
 	r.next = (r.next+1)%FRAME_COUNT

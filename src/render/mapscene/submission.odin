@@ -14,6 +14,7 @@ Span :: struct {
 	camera:Camera,
 	x,y,width,height:i32,
 	clear_depth:bool,
+	world_view:bool,
 	flash:int, // zero means no colour clear, 1..256 encode grey 0..255
 }
 
