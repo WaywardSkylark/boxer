@@ -27,6 +27,8 @@ draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> e
 		if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 		c:Camera
 		c.transform={2/f32(g.config.width),0,0,-1,0,2/f32(g.config.height),0,-1,0,0,1,0,0,0,0,1}
+		// Put 2D on the near plane even for scripts which depth-test their text.
+		if s.reverse_depth do c.transform[2,3]=1
 		append(&s.spans,Span{len(s.batches),c,0,0,g.config.width,g.config.height,false,false,0})
 	}
 	clear(&s.scratch)
