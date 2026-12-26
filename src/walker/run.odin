@@ -20,6 +20,8 @@ Run_Def :: struct {
 	rod:     f64,        // how far the rods are out when a foot comes down
 	lift:    f64,        // how much shorter a leg is while it swings
 	changes: f64,        // metres a second it gains or loses in one step at most
+	enough:  f64,        // and gains nothing when it leaves the ground slower than wished by so much
+	lean:    [2]f64,     // radians the chassis leans forward, at the same speeds as `air`: so the hips push it on
 	sway:    f64,        // metres a second from side to side
 	beside:  f64,        // how far a foot stays on its own side of the middle, metres
 	matches: f64,        // the part of the ground's speed the foot has when it comes down
@@ -40,6 +42,7 @@ Run :: struct {
 	ground:  f64,        // height of the last foot's ankle
 	to:      [LEGS][2]f64, // forward and left, from the middle of all weight: where each foot comes down
 	help:    f64,        // -1 to 1: how much the leg's motor adds to the bounce
+	short:   f64,        // metres a second it is too slow upwards when it leaves the ground
 	speed:   f64,        // the wished one, after `gaining`
 }
 
@@ -52,21 +55,24 @@ Leap :: struct {
 @(private = "file")
 STEP :: 1.0 / 240
 
-// While it stands: `foot` is the ankle, `rest` the length from there to the weight at which the leg is loose.
+// While it stands. `foot` is the ankle, `rest` the length from there to the hip at which the leg is loose, `hip` where that is
+// from the weight. The leg pushes along itself, and its hip turns so that all the ground's push goes through the weight.
 @(private = "file")
-carried :: proc "contextless" (d: ^Design, mass: f64, l: ^Leap, foot: [3]f64, rest, help: f64, pressed := false) {
+carried :: proc "contextless" (d: ^Design, mass: f64, l: ^Leap, foot, hip: [3]f64, rest, help: f64, pressed := false) {
 	most := d.joints[.Slide].motor.torque
 	fastest := d.joints[.Slide].motor.fastest
 	pressed := pressed
 	for t := 0.0; t < 1; t += STEP {
-		way := l.at - foot
-		long := max(linalg.length(way), 0.1)
-		way /= long
-		stretches := linalg.dot(way, l.speed)
+		leg := l.at + hip - foot
+		long := max(linalg.length(leg), 0.1)
+		leg /= long
+		stretches := linalg.dot(leg, l.speed)
 		pressed |= long < rest - 0.01
 		if long >= rest && pressed && stretches > 0 || l.at.z - foot.z < 0.6 do return
 		motor := help * most * clamp(2 - 2 * abs(stretches) / fastest, 0, 1)
 		load := max(d.power.spring * (rest - long) - d.damping * stretches + (motor if stretches > 0 else -motor), 0) if long < rest else 0
+		way := linalg.normalize(l.at - foot)
+		load /= max(linalg.dot(way, leg), 0.5)
 		l.speed += (way * load / mass - {0, 0, GRAVITY}) * STEP
 		l.at += l.speed * STEP
 		l.time += STEP
@@ -113,6 +119,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	want = max(want, d.run.until - 0.1)
 	r.speed += clamp(want - r.speed, -d.run.braking * dt, d.run.gaining * dt)
 	part := clamp((r.speed - d.run.from) / max(d.run.fastest - d.run.from, 0.1), 0, 1)
+	lean := math.lerp(d.run.lean[0], d.run.lean[1], part)
 	air := math.lerp(d.run.air[0], d.run.air[1], part)
 
 	r.time += dt
@@ -138,12 +145,15 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	// What comes: this leg's time on the ground, the next flight, and the time on the other leg.
 	next := r.leg
 	now := Leap{at = f.at, speed = f.settles}
+	hips: [LEGS][3]f64
+	for &hip, i in hips do hip = f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart) - f.at
 	if r.on {
 		foot := f.ankles[r.leg]
-		rest := linalg.length(f.at - foot) + spring / d.power.spring
+		rest := linalg.length(hips[r.leg] + f.at - foot) + spring / d.power.spring
 		l := now
-		carried(d, f.mass, &l, foot, rest, r.help, true)
+		carried(d, f.mass, &l, foot, hips[r.leg], rest, r.help, true)
 		r.help = clamp(r.help + 0.5 * (GRAVITY * air / 2 - l.speed.z), -1, 1)
+		r.short = max(GRAVITY * air / 2 - l.speed.z, 0)
 		now = l
 		next = other
 	}
@@ -151,7 +161,9 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	// After standing on that leg it should go forward as fast as wished, and to the side of the other.
 	// Only a little more or less than it has: a foot far behind the weight throws it forward, but not up again.
 	is := linalg.dot(now.speed, ahead)
-	wants := [2]f64{clamp(r.speed, is - d.run.changes, is + d.run.changes), -side * d.run.sway}
+	// And only what is left of the leg's work after the leap itself.
+	gains := d.run.changes * clamp(1 - r.short / d.run.enough, -1, 1)
+	wants := [2]f64{clamp(r.speed, is - d.run.changes, is + gains), -side * d.run.sway}
 	A_BIT :: 0.02
 	ends: [3][2]f64
 	touch: Leap
@@ -167,7 +179,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		falls(&l, r.ground + high)
 		if i == 0 do touch = l
 		foot := l.at + ahead * to.x + left * to.y - {0, 0, high}
-		carried(d, f.mass, &l, foot, linalg.length(l.at - foot), 0.5)
+		carried(d, f.mass, &l, foot, hips[next], linalg.length(l.at + hips[next] - foot), 1)
 		end = {linalg.dot(l.speed, ahead), linalg.dot(l.speed, left)}
 	}
 	for &x, i in r.to[next] {
@@ -195,7 +207,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 			under := ankle + ahead * press
 			tips := linalg.dot(f.middle - under, f.forward) - linalg.dot(f.at - under, f.forward) * (f.middle.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
 			share := clamp(load / (f.mass * GRAVITY), 0, 1)
-			pose.torque[.Forward] = (d.run.level * f.pitch + d.run.steady * f.pitching) * share - tips * load
+			pose.torque[.Forward] = (d.run.level * (f.pitch - lean) + d.run.steady * f.pitching) * share - tips * load
 			pose.torque[.Sideways] = (d.run.level * f.roll + d.run.steady * f.rolling) * share + lever * load
 			turns, _ := physics.state_of(w, joint_number(m, i, .Turn))
 			pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * share - PIVOT * (f.turning + f64(turns.speed))
