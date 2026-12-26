@@ -2,6 +2,7 @@
 // Derived from ioquake3 be_aas_route.c, Copyright (C) 1999-2005 Id Software, Inc.
 package bots
 
+TFL_ROCKETJUMP :: 0x1000
 TFL_DEFAULT :: 0x011c0fbe
 TFL_DONOTENTER :: 0x800000
 TRAVEL_MASK :: 0xffffff
@@ -65,12 +66,16 @@ Routing :: struct {
     cache: map[Route_Key]Cache,
     stamp: u64,
     entries: int,
+    has_rocket: bool,
+    pending: [256]Route_Key,
+    count: int,
 }
 
 clear_routes :: proc(r: ^Routing) {
     for _,c in r.cache do delete(c.values)
     clear(&r.cache)
     r.entries = 0
+    r.count = 0
 }
 
 free_routing :: proc(r: ^Routing) {
@@ -100,6 +105,7 @@ init_routing :: proc(w: ^Navigation) {
     for s,i in w.settings {
         if i==0 do continue
         for j in int(s.first_reach)..<int(s.first_reach)+min(int(s.num_reach),128) {
+            if travel_flag(w.reaches[j].travel)&TFL_ROCKETJUMP!=0 do r.has_rocket = true
             append(&r.incoming[w.reaches[j].area],Reverse{i,j})
         }
     }
@@ -173,7 +179,21 @@ dequeue :: proc(q: ^Queue) -> (int,Update) {
     return id,q.updates[id]
 }
 
-area_table :: proc(w: ^Navigation,c,goal,flags: int) -> []Cost {
+// Picking up a rocket launcher can make all item routes cold at once.
+// Prepare one previously requested area at a time. Never evict useful
+// results to do this, and abandon expensive searches. A real request
+// always uses the normal budget and the same FIFO order.
+warm_route :: proc(w: ^Navigation) {
+    r := &w.routing
+    if r.count==0 do return
+    r.count -= 1
+    key := r.pending[r.count]
+    n := int(w.clusters[key.cluster].num_reach)
+    if n>2048 || len(r.cache)>=512 || r.entries+n>1<<20 do return
+    area_table(w,key.cluster,key.goal,key.flags|TFL_ROCKETJUMP,true)
+}
+
+area_table :: proc(w: ^Navigation,c,goal,flags: int,warming := false) -> []Cost {
     r := &w.routing
     key := Route_Key{c,goal,flags}
     if v:=cached(r,key); v!=nil do return v
@@ -188,6 +208,7 @@ area_table :: proc(w: ^Navigation,c,goal,flags: int) -> []Cost {
     // Preserve C's FIFO relaxation and head-inserted reverse link order.
     // Compute internal travel on demand to avoid quadratic tables on bad maps.
     budget := 256*(len(w.reaches)+1)
+    if warming do budget = min(budget,65536)
     for q.count>0 {
         id,u := dequeue(&q)
         dst := w.settings[u.area]
@@ -211,6 +232,10 @@ area_table :: proc(w: ^Navigation,c,goal,flags: int) -> []Cost {
             values[next_id] = Cost{u16(t),u16(edge.index)}
             enqueue(&q,next_id,edge.area,c,t)
         }
+    }
+    if r.has_rocket && flags==TFL_DEFAULT && r.count<len(r.pending) {
+        r.pending[r.count] = key
+        r.count += 1
     }
     store_table(r,key,values)
     return values

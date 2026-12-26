@@ -36,6 +36,7 @@ bot_frame :: proc(s: ^Server,residual := 0) -> core.Kind {
     // servers and the initial settling frames use the last game tick.
     now := int(s.level.time)
     if number(s,"dedicated")==0 do now += residual
+    b.warm_route(&s.bots.lib.nav)
     _,err := invoke(s,.Bot_Frame,now)
     return err
 }

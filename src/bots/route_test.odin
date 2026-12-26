@@ -88,3 +88,34 @@ air_control_vertical_remainder :: proc(t: ^testing.T) {
     testing.expect(t,dir.z<0 && abs(dir.z+5.197873e-7)<1e-11)
     testing.expect(t,abs(speed-95.40643)<0.0001)
 }
+
+@(test)
+rocket_routes :: proc(t: ^testing.T) {
+    lib: Library
+    defer shutdown(&lib)
+    m := test_map(5)
+    if !testing.expect(t,load_aas(&lib,map_bytes(&m),77)=="") do return
+    w := &lib.nav
+    links := [3]Reach{{},m.reaches[1],{1,1,2,{-1,0,0},{1,0,0},12,19}}
+    w.reaches = links[:]
+    w.settings[1].cluster = 2
+    w.settings[2].num_reach = 1
+    w.clusters[2].num_reach = 2
+    normal,_ := route(w,2,nil,1)
+    route(w,1,nil,2)
+    r := &w.routing
+    testing.expect(t,normal==0 && r.count==2)
+    warm_route(w)
+    testing.expect(t,r.count==1)
+    warm_route(w)
+    before := len(r.cache)
+    jump,link := route(w,2,nil,1,TFL_DEFAULT|TFL_ROCKETJUMP)
+    testing.expect(t,r.count==0 && len(r.cache)==before && jump==20 && link==2)
+    clear_routes(r)
+    cold,other := route(w,2,nil,1,TFL_DEFAULT|TFL_ROCKETJUMP)
+    testing.expect(t,cold==jump && other==link)
+    route(w,1,nil,2)
+    enable_area(w,2,0)
+    warm_route(w)
+    testing.expect(t,r.count==0 && len(r.cache)==0)
+}
