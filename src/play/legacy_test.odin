@@ -5,7 +5,6 @@ import "core:testing"
 
 @(test)
 demo_protocol :: proc(t:^testing.T) {
-    testing.expect(t,server_setting("com_protocol") && server_setting("com_legacyprotocol"))
     for legacy in ([2]bool{true,false}) {
         path:=demo_path("arena",legacy)
         defer delete(path)

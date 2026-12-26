@@ -81,7 +81,6 @@ restart_game :: proc(p:^Program,game:string)->core.Kind {
     mount_games(p,mod) or_return
     c.set(con,"fs_game",mod,.Engine) or_return
     c.restart(con,true)
-    c.restart(&p.server.console,true)
     p.server.console.used,p.server.console.wait=0,0
     // Keep commands following game_restart behind the new game's config.
     tail:=strings.clone(string(con.queue[:con.used]))

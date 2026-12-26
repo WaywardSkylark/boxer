@@ -188,3 +188,12 @@ with a fresh test home. This headless q3dm1 run uses the stock VM modules
 and CPU renderer scene. It checks the loaded asset lists, profiling and
 memory reports, filesystem lookup, channel traffic, timings and trace
 counts. The log commands append to HOME/baseq3/qconsole.log.
+
+## Local host settings
+
+Run `sh tools/reference-play/host.sh "$GAME" "$IOQUAKE3"` with a built
+`build/play-test` and a reference client supporting offscreen SDL. It compares
+q3dm1 console output with cheats off and on, including the default, latched
+and protected values. The Odin run also checks command-line settings, a
+mod variable, completion, set/reset/toggle/vstr, a server-side change across
+a map load, and the saved q3config.cfg.

@@ -177,7 +177,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     files.close(&ui)
     bind_socket(p) or_return
-    sv.init(&p.server,&p.local,&p.mounts,8) or_return
+    sv.init(&p.server,&p.local,&p.mounts,8,con) or_return
     sv.dedicated(&p.server) or_return
     p.server.observer=con
     c.register(&p.server.console,"postgame",postgame)
@@ -271,6 +271,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 }
 
 leave :: proc(p:^Program,keep_ui:=false)->core.Kind {
+    p.shell.console.remote=false
     stop_downloads(p)
     stop_record(p)
     cl.disconnect(&p.client,"")
@@ -294,8 +295,8 @@ destroy :: proc(p:^Program) {
     if p.modules.shell!=nil do sh.shutdown(&p.modules)
     close_display(p)
     close_audio(&p.audio)
-    sh.destroy(&p.shell)
     sv.destroy(&p.server)
+    sh.destroy(&p.shell)
     net.close(&p.socket)
     files.destroy(&p.fs)
     files.destroy(&p.mounts)

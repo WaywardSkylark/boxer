@@ -16,6 +16,11 @@ A game you host from the menu or with `+map` accepts players from your
 network on UDP port 27960. They join with `+connect` and your address. Your
 firewall must allow it.
 
+While hosting, type `timelimit 7` in the console to set a seven-minute
+match, or `timelimit` to see the current value. The same works for
+`fraglimit`, `capturelimit` and `g_gravity`. The game saves the three
+limits in `q3config.cfg`. Use `seta g_gravity 700` to save gravity too.
+
 A dedicated server listens on loopback (127.0.0.1) by default, so only the
 same machine can connect. Add `+set net_ip 0.0.0.0` to accept other
 players. Mode 1 keeps the server unlisted. Dedicated startup reads

@@ -57,7 +57,7 @@ execute_line :: proc(c: ^Console, line: string) -> engine.Kind {
 		if cmd.call != nil do return cmd.call(c,args)
 		break
 	}
-	if v := find(c,args[0]); v != nil {
+	if v := find(c,args[0]); v != nil && !(c.remote && v.host_only) {
 		if len(args) == 1 {
 			show(c,v)
 		} else {

@@ -25,30 +25,11 @@ game_command :: proc(h:^sh.Modules,args:[]string)->bool {
     return err!=.None || handled!=0
 }
 
-server_setting :: proc(name:string)->bool {
-    for prefix in ([]string{"g_","sv_","bot_"}) {
-        if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do return true
-    }
-    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale","vm_game","com_protocol","com_legacyprotocol","ui_singlePlayerActive"}) {
-        if c.same(name,key) do return true
-    }
-    return false
-}
-
-sync_server :: proc(p:^Program)->core.Kind {
-    con:=&p.server.console
-    for v:=p.shell.console.first;v!=nil;v=v.next {
-        if !server_setting(v.name) && !c.same(v.name,"fs_game") do continue
-        if old:=c.find(con,v.name); old!=nil && old.flags&c.ROM!=0 do continue
-        c.set(con,v.name,v.latched ? v.pending : v.value,.Engine) or_return
-    }
-    return .None
-}
-
 connect :: proc(p:^Program,address:string,peer:net.Address)->core.Kind {
     s,h:=&p.shell,&p.modules
     c.replace(&p.address,address)
     h.server_name=p.address
+    s.console.remote=peer.address!=nil
     if peer.address!=nil {
         addr:[96]byte
         update_guid(p,net.format(peer,addr[:])) or_return
@@ -240,13 +221,11 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         }
         c.set(con,"sv_killserver","0",.Engine) or_return
         c.get(con,"bot_enable","1",c.LATCH) or_return
-        sync_server(p) or_return
         sv.spawn(srv,arg,c.same(cmd,"devmap") || c.same(cmd,"spdevmap"),single) or_return
         if srv.game==nil do return menu(p)
         c.set(con,"sv_running","1",.Engine) or_return
         return connect(p,"localhost",{})
     case c.same(cmd,"map_restart"):
-        sync_server(p) or_return
         return sv.restart_map(srv,arg=="" ? 5 : c.integer(arg))
     case c.same(cmd,"connect"),c.same(cmd,"reconnect"):
         if c.same(cmd,"reconnect") do arg=p.address

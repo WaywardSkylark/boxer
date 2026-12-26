@@ -137,3 +137,31 @@ lookup_after_removal :: proc(t:^testing.T) {
 	testing.expect(t,find(c,"var121")==nil && find(c,"VAR202")==nil)
 	testing.expect(t,c.buckets[80]==a && c.first==a && find(c,"var96")==a)
 }
+
+@(test)
+listen_server :: proc(t:^testing.T) {
+	e:engine.Errors
+	local,server:=new(Console),new(Console)
+	defer free(local)
+	defer free(server)
+	init(local,&e)
+	defer destroy(local)
+	init(server,&e,local)
+	defer destroy(server)
+	for name in ([]string{"com_protocol","com_legacyprotocol","pmove_fixed"}) {
+		v,err:=set(local,name,"1")
+		testing.expect(t,err==.None && find(server,name)==v)
+	}
+	vm:VM_Var
+	testing.expect(t,vm_register(server,&vm,"pmove_fixed","0",SYSTEMINFO)==.None && vm.integer==1)
+	testing.expect(t,vm_register(server,&vm,"mod_limit","5",ARCHIVE)==.None)
+	add(local,"mod_limit 7")
+	testing.expect(t,server.used==0 && execute(local)==.None)
+	testing.expect(t,vm_update(server,&vm)==.None && vm.integer==7)
+	forwarded:=false
+	local.remote,local.host=true,&forwarded
+	local.forward=proc(host:rawptr,line:string,args:[]string) {
+		(cast(^bool)host)^=line=="mod_limit 8"
+	}
+	testing.expect(t,execute_line(local,"mod_limit 8")==.None && forwarded && find(local,"mod_limit").integer==7)
+}
