@@ -27,6 +27,8 @@ crouches or swims down. Escape or Start pauses the walk. The console
 accepts `noclip`, `showmove 1` for position, speed and frame time,
 `showmove 0`, `map_restart 0` and `disconnect`.
 
+As in Quake III, you can start with a circle jump and gain speed in the air by strafe jumping.
+
 ## Movement boundary
 
 The client owns the map, view, menu and clock. `own/move.advance`
