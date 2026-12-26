@@ -45,6 +45,37 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
 }
 contents :: proc(data:rawptr,p:move.Vec)->i32 { return own.contents_cells(&(cast(^Walk)data).cells,p) }
 
+Thrown :: struct { from,speed,at,out:[3]f32 } // towards a face there
+
+// Throws 300 to 600 of them, or all, and gives them two seconds. None may get into anything the walk knows, not for one step.
+throw :: proc(world:^things.World,k:^Walk,all:[]Thrown,what:string) {
+    Crate :: struct { handle:physics.Handle, using t:Thrown }
+    list:[dynamic]Thrown
+    defer delete(list)
+    for i:=0;i<len(all);i+=max(1,len(all)/300) do append(&list,all[i])
+    crates:[dynamic]Crate
+    defer delete(crates)
+    for t,i in list {
+        if own.trace_cells(&k.cells,t.from,t.from,-18,18,MASK).startsolid do continue
+        shapes:=[1]physics.Shape{{solid=physics.Box{16},place={turn=1},density=1,friction=0.5}}
+        handle,err:=physics.create(&world.bodies,{number=1<<60+u64(i),kind=.Free,gravity=1,place={at=t.from,turn=1},speed=t.speed,shapes=shapes[:]})
+        if err!=.None do stop("a crate to throw",err)
+        append(&crates,Crate{handle,t})
+    }
+    for tick in 0..<2*things.STEPS_A_SECOND {
+        if things.step(world)!=.None do stop("step")
+        // The eight-unit core stays inside the crate at any orientation.
+        // Test it against the independent walk brushes throughout flight.
+        for c in crates {
+            p,ok:=physics.place_of(&world.bodies,c.handle)
+            if !ok || own.trace_cells(&k.cells,p.at,p.at,-8,8,MASK).startsolid do stop("crate inside",what,tick,c.t,p.at)
+        }
+    }
+    for c in crates do physics.remove(&world.bodies,c.handle)
+    fmt.printf("%v of %v crates thrown at %s with 300 units a second, none got inside\n",len(crates),len(list),what)
+    if len(crates)*3<len(list) || len(crates)==0 do stop("too few places to throw from")
+}
+
 // Every upright face of a cell's ground, and every wall and post the walk knows, stops a thing where it stops the walk,
 // and no thrown crate gets in.
 walls :: proc(world:^things.World,k:^Walk,yard:=false) {
@@ -61,20 +92,38 @@ walls :: proc(world:^things.World,k:^Walk,yard:=false) {
         }
     }
     // The walk's own blocks, so that one missing for things is noticed: the four sides near the top.
-    blocks,trees:=0,0
-    for cell in k.cells.worlds do for b in cell.brushes {
-        if len(b.sides)==0 || w.name(cell.shaders[b.sides[0].shader].name[:])!="textures/boxer/wall" do continue
+    blocks:=0
+    trees,roofs:[dynamic]Thrown
+    for cell,number in k.cells.worlds do for b in cell.brushes {
+        if len(b.sides)==0 do continue
+        material:=w.name(cell.shaders[b.sides[0].shader].name[:])
+        // A block is in every cell it touches. These two count once, where their middle is.
+        at:=(b.bounds[0]+b.bounds[1])/2
+        home:=int(math.floor(at.x/k.cells.size))-k.cells.from+(int(math.floor(at.y/k.cells.size))-k.cells.from)*k.cells.count==number
+        if material=="textures/boxer/metal" && home {
+            // A roof. Down on both slopes, and up under the edges of both eaves, 20 units from the walls.
+            for side in 0..<2 {
+                edge:=b.bounds[side].y
+                x:=(b.bounds[side].x+at.x)/2
+                append(&roofs,Thrown{{x,(edge+at.y)/2,b.bounds[1].z+24},{0,0,-300},{x,(edge+at.y)/2,at.z},{0,0,1}})
+                append(&roofs,Thrown{{at.x,edge,b.bounds[0].z-60},{0,0,300},{at.x,edge,b.bounds[0].z},{0,0,-1}})
+            }
+        }
+        if material!="textures/boxer/wall" do continue
         size:=b.bounds[1]-b.bounds[0]
         // Trees are square and 14, 20 or 22 wide, posts and lamps 12 and 10.
-        if size.x==size.y && (size.x==14 || size.x==20 || size.x==22) { trees+=1; continue }
-        blocks+=1
+        tree:=size.x==size.y && (size.x==14 || size.x==20 || size.x==22)
+        if !tree do blocks+=1
         middle:=(b.bounds[0]+b.bounds[1])/2
-        middle.z=b.bounds[1].z-8
+        // Near the top, but a tree where a crate from the ground meets it.
+        middle.z=tree ? b.bounds[0].z+48 : b.bounds[1].z-8
+        turn:=len(trees)%4 // each tree from another side
         for axis in 0..<2 do for side in 0..<2 {
             f:=Face{at=middle}
             f.at[axis]=b.bounds[side][axis]
             f.out[axis]=f32(2*side-1)
             append(&faces,f)
+            if tree && home && turn==axis*2+side do append(&trees,Thrown{f.at+f.out*48,f.out*-300,f.at,f.out})
         }
     }
     asked,open:=0,0
@@ -93,39 +142,25 @@ walls :: proc(world:^things.World,k:^Walk,yard:=false) {
             if open<=5 do fmt.println("open to things:",f.at,t.fraction*60,hit.part*60,met)
         } else { append(&good,f) }
     }
-    fmt.printf("%v upright faces that stop the walk, %v of them don't stop things; %v walls and posts among them, %v trees left out\n",asked,open,blocks,trees)
+    fmt.printf("%v upright faces that stop the walk, %v of them don't stop things; %v walls and posts, %v trees and %v roofs among them\n",asked,open,blocks,len(trees),len(roofs)/4)
     if asked==0 || (!yard && blocks==0) || open>0 do stop("things get through walls")
 
-    thrown:[dynamic]struct { handle:physics.Handle, face:Face }
-    for i:=0;i<len(good);i+=max(1,len(good)/300) {
-        f:=good[i]
-        from:=f.at+f.out*48
-        if t:=own.trace_cells(&k.cells,from,from,-18,18,MASK);t.startsolid do continue
-        shapes:=[1]physics.Shape{{solid=physics.Box{16},place={turn=1},density=1,friction=0.5}}
-        handle,err:=physics.create(&world.bodies,{number=1<<60+u64(i),kind=.Free,gravity=1,place={at=from,turn=1},speed=f.out*-300,shapes=shapes[:]})
-        if err!=.None do stop("a crate to throw",err)
-        append(&thrown,type_of(thrown[0]){handle,f})
+    // The walk and things land on the same roof, and bump against the same one from below.
+    for r in roofs {
+        way:=r.speed*0.5
+        a:=own.trace_cells(&k.cells,r.from,r.from+way,-SMALL,SMALL,MASK)
+        b,met:=physics.sweep(&world.bodies,physics.Box{SMALL},{at=r.from,turn=1},way)
+        if a.startsolid || a.fraction==1 do continue
+        if !met || abs(b.part-a.fraction)*150>1 do stop("a roof isn't where the walk has it",r,a.fraction,b.part,met)
     }
-    for tick in 0..<2*things.STEPS_A_SECOND {
-        if things.step(world)!=.None do stop("step")
-        // The eight-unit core stays inside the crate at any orientation.
-        // Test it against the independent walk brushes throughout flight.
-        if yard do for t in thrown {
-            p,ok:=physics.place_of(&world.bodies,t.handle)
-            if !ok || own.trace_cells(&k.cells,p.at,p.at,-8,8,MASK).startsolid do stop("crate inside",tick,p.at)
-        }
-    }
-    inside:=0
-    for t in thrown {
-        place,_:=physics.place_of(&world.bodies,t.handle)
-        if move.dot(place.at-t.face.at,t.face.out)< -2 && own.contents_cells(&k.cells,place.at)&1!=0 {
-            inside+=1
-            if inside<=5 do fmt.println("in a wall:",t.face,place.at)
-        }
-        physics.remove(&world.bodies,t.handle)
-    }
-    fmt.printf("%v crates thrown at them with 300 units a second, %v ended inside\n",len(thrown),inside)
-    if len(thrown)==0 || inside>0 do stop("things get through walls")
+
+    thrown:[dynamic]Thrown
+    for f in good do append(&thrown,Thrown{f.at+f.out*48,f.out*-300,f.at,f.out})
+    throw(world,k,thrown[:],"walls and posts")
+    if yard do return
+    if len(trees)==0 || len(roofs)==0 do stop("no trees or no roofs")
+    throw(world,k,trees[:],"trees")
+    throw(world,k,roofs[:],"roofs")
 }
 
 main :: proc() {

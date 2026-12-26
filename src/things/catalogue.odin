@@ -24,6 +24,25 @@ CATALOGUE := [?]Entry{
 	{"lift", .Driven, 1, {0 = {solid = physics.Box{{48, 48, 4}}, place = {turn = 1}, friction = 0.8}}},
 }
 
+// What is rooted in a cell's ground: more shapes of the ground's own body, no object, no record, nothing to draw. Not saved, so
+// the order is free. Trunks only, as wide and high as what stops the walk. The origin is where they leave the ground.
+Rooted :: struct {
+	name:  string,
+	shape: physics.Shape,
+}
+
+@(rodata)
+ROOTED := [?]Rooted{
+	{"cedar", {solid = physics.Box{{10, 10, 108}}, place = {at = {0, 0, 92}, turn = 1}, friction = 0.6}},
+	{"broad_tree", {solid = physics.Box{{11, 11, 78}}, place = {at = {0, 0, 62}, turn = 1}, friction = 0.6}},
+	{"fruit_tree", {solid = physics.Box{{7, 7, 38}}, place = {at = {0, 0, 22}, turn = 1}, friction = 0.6}},
+}
+
+find_rooted :: proc(name: string) -> (number: u32, ok: bool) {
+	for e, i in ROOTED do if e.name == name do return u32(i), true
+	return 0, false
+}
+
 find_entry :: proc(name: string) -> (number: u32, ok: bool) {
 	for e, i in CATALOGUE do if e.name == name do return u32(i), true
 	return 0, false

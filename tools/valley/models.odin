@@ -48,6 +48,7 @@ write_models :: proc(folder:string) {
         for j in 0..<sides {
             a:=math.TAU*f32(j)/f32(sides)+turn
             x,y:=math.cos(a)*reach,math.sin(a)*reach
+            if !l.round do x,y=math.round(x),math.round(y) // systems differ in the last digit
             k:=sides-1-j // clockwise from above
             top[k],bottom[j]={x*l.half.x,y*l.half.y,l.half.z},{x*l.half.x,y*l.half.y,-l.half.z}
             flat[j]={(x+1)/2,(y+1)/2}
