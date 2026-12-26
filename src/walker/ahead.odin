@@ -67,7 +67,7 @@ pressed :: proc "contextless" (d: ^Design, b: ^Weight, leg: Prop) -> (way: [3]f6
 // The foothold from which the weight has the wished speed at the end of the next step. `first` is a guess, best the last
 // answer; `b` is the weight when the foot comes down. Nearer by one round each time it is asked. `ahead` and `left` are level;
 // `wanted` is along them. The foot stays at least `beside` metres to that side of the old one.
-foothold :: proc "contextless" (d: ^Design, b: Weight, old: Prop, for_long: f64, first, ahead, left: [3]f64, wanted: [2]f64, beside: f64) -> [3]f64 {
+foothold :: proc "contextless" (d: ^Design, b: Weight, old: Prop, for_long: f64, first, ahead, left: [3]f64, wanted: [2]f64, beside: f64, grade: [3]f64 = {}) -> [3]f64 {
 	A_BIT :: 0.02
 	REACH :: 0.8         // metres from under the weight
 	ends: [3][2]f64
@@ -76,6 +76,7 @@ foothold :: proc "contextless" (d: ^Design, b: Weight, old: Prop, for_long: f64,
 		foot := first
 		if i == 1 do foot += ahead * A_BIT
 		if i == 2 do foot += left * A_BIT
+		foot.z += linalg.dot(grade, foot - first)
 		bounce(d, &b, {foot = foot}, old, for_long, false)
 		end = {linalg.dot(b.speed, ahead), linalg.dot(b.speed, left)}
 	}
@@ -88,5 +89,5 @@ foothold :: proc "contextless" (d: ^Design, b: Weight, old: Prop, for_long: f64,
 	near := linalg.dot(old.foot - b.at, left) + beside
 	y = max(y, near) if beside > 0 else min(y, near)
 	to := b.at + ahead * x + left * y
-	return {to.x, to.y, first.z}
+	return {to.x, to.y, first.z + linalg.dot(grade, to - first)}
 }

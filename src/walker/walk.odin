@@ -50,6 +50,7 @@ Gait :: struct {
 	aims:    bool,
 	to:      [3]f64,           // where it should press on the ground again
 	down:    bool,             // and is back on it
+	prime:   bool,             // one more tick of air under a short uphill landing
 	calm:    f64,              // 0 to 1: grows while it treads in place to stand
 	last:    bool,             // this step ends in standing
 	over:    f64,              // how far to the left of the middle the weight was then, metres. From there it goes there slowly
@@ -111,6 +112,31 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
+	// Slow before the grade changes. At two metres a second it takes
+	// just over two metres to slow to 1.4 at the ordinary braking rate.
+	if want.x > 1.35 {
+		// Descending needs a stride in reserve for the longer drop.
+		// Shorten it a little more than uphill. At 1.4 m/s the
+		// downhill landing can pitch the chassis nearly 30 degrees.
+		for distance in ([3]f64{0.5, 1.6, 4.0}) {
+			sample := f.ankles[g.stance] + f.forward * distance
+			sample.z -= 0.21
+			grade, _ := incline(m, w, sample, 0, metre)
+			if linalg.dot(grade, f.forward) < -max(0.05, abs(linalg.dot(grade, f.left))) {
+				want.x = 1.35
+				break
+			}
+		}
+		for distance in ([3]f64{0.5, 1.6, 2.8}) {
+			sample := f.ankles[g.stance] + f.forward * distance
+			sample.z += 0.25
+			grade, _ := incline(m, w, sample, 0, metre)
+			if linalg.dot(grade, f.forward) > 0.07 {
+				want.x = min(want.x, 1.4)
+				break
+			}
+		}
+	}
 	// At 2 m/s the ordinary 0.5 m/s² takes four metres before the last step.
 	// Only brake harder straight ahead, with enough grip under the stance foot.
 	// Ease back as the steps shorten so a long braking stride cannot tip us
@@ -237,11 +263,17 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 	then := turned(g.heading, g.turning * (rest + STEP))
 	on, over := [3]f64{then.x, then.y, 0}, [3]f64{-then.y, then.x, 0}
 	g.to.z = foot.z
+	grade, height := incline(m, w, g.to, rest, metre)
+	// On a descent keep the swing level until the heel has cleared
+	// the crest. The usual late extension then finds the lower ground.
+	if linalg.dot(grade, ahead) < -abs(linalg.dot(grade, left)) do grade = {}
+	if grade != 0 do g.to.z = height + d.parts[.Foot].half.z - d.parts[.Foot].middle.z - d.ankle
 	slow := still && abs(linalg.dot(b.speed, ahead)) < SLOW
 	g.calm = min(g.calm + dt / CALMS, 1) if slow else 0
 	sway := side * math.lerp(sways(d, g.speed.x), QUIET, g.calm)
-	g.to = foothold(d, b, stands, LATE, g.to, on, over, {OVER * g.speed.x, g.speed.y + sway}, -side * BESIDE)
+	g.to = foothold(d, b, stands, LATE, g.to, on, over, {OVER * g.speed.x, g.speed.y + sway}, -side * BESIDE, grade)
 	to := g.to - ahead * middle
+	to.z -= middle * linalg.dot(grade, ahead)
 	// It can stand when the weight comes to rest in the middle between both feet, about as far apart as the hips are. Until
 	// that is so it steps on, in place.
 	going := b.at - foot + b.speed * math.sqrt(max(b.at.z - foot.z, 0.5) / GRAVITY)
@@ -264,21 +296,32 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 			at := g.from + (to - g.from) * smooth
 			// Up at once, or the toes drag along the ground, and down only at the end.
 			half := (2 * part - 1) * (2 * part - 1)
-			at.z = foot.z + (g.from.z - foot.z) * (1 - smooth) + d.gait.lift * (1 - half * half)
+			at.z = to.z + (g.from.z - to.z) * (1 - smooth) + d.gait.lift * (1 - half * half)
 			// Too early on the ground is a step too short, too late one that falls: then it reaches down.
 			at.z -= g.late * 2
 			pose.speed = 12
 			pose.at = reaching(d, f, leg, at, off + g.turning * (rest + STEP / 2))
+			if grade != 0 do pose.at[.Ankle] -= math.atan(linalg.dot(grade, ahead))
 			// Locked when the weight comes down on it: longer than at the first touch, and that is the height of the next step.
 			g.down = part > 0.8 && (f.speed.z <= 0 || g.late > 0.1) && touches(m, w, leg, metre)
 			pose.lift = !g.down
 			pose.order = {lock = g.down, empty = 1}
+			g.prime = false
+			// Climbing steals spring travel on each transfer. Put air
+			// behind the piston only once the new foot has support.
+			if g.down && linalg.dot(grade, ahead) > 0.10 && to.z - foot.z > 0.03 && m.power.legs[leg].rod < 0.57 {
+				g.prime = true
+				pose.order = {fill = 1}
+			}
 			continue
 		}
 		// A leg on the ground: its hip holds the chassis, its ankle shifts the weight along the foot.
 		slides := physics.state_of(w, joint_number(m, leg, .Slide)) or_else {}
 		pose.speed = 3
 		pose.order.lock = true
+		if g.prime && leg == g.stance && g.time == 0 && foot.z > f.ankles[other].z + 0.04 && m.power.legs[leg].rod < 0.52 {
+			pose.order = {fill = 1}
+		}
 		pose.free = {.Forward, .Ankle, .Sideways, .Turn}
 		// The push of the ground should go through the middle of all mass. The hips lie lower, and on one leg the rest of the
 		// machine hangs on this hip from the side.
@@ -358,3 +401,28 @@ turned :: proc "contextless" (v: [2]f64, left: f64) -> [2]f64 {return linalg.nor
 // Of small angles, up to about 0.6.
 @(private = "file")
 tangent :: proc "contextless" (x: f64) -> f64 {return x * (1 + x * x / 3 + 2 * x * x * x * x / 15)}
+
+// Local plane at the pad centre. A moving support advects the plane
+// until the predicted landing. Re-sample each tick as the target moves.
+// Retry past our own leg and sole without stepping through other bodies.
+@(private = "file")
+incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (grade: [3]f64, height: f64) {
+	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
+	skip: physics.Handle
+	for _ in 0 ..< 3 {
+		hit, found := physics.ray(w, from, {0, 0, -metre}, skip)
+		if !found do return
+		id, _ := physics.number_of(w, hit.body)
+		if id >= m.first && id < m.first + BODIES {
+			skip = hit.body
+			from.z = hit.at.z
+			continue
+		}
+		if hit.normal.z < 0.8 || hit.normal.z >= 0.999999 do return
+		grade = {-f64(hit.normal.x / hit.normal.z), -f64(hit.normal.y / hit.normal.z), 0}
+		v, _ := physics.speed_at(w, hit.body, hit.at)
+		height = (f64(hit.at.z) + (f64(v.z) - grade.x * f64(v.x) - grade.y * f64(v.y)) * rest) / f64(metre)
+		return
+	}
+	return
+}

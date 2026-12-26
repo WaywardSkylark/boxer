@@ -334,3 +334,38 @@ brakes_on_the_strip :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+// The ramp starts six metres into the run. The cross slope starts
+// immediately, so the two legs must first settle at different heights.
+@(test)
+walks_on_grades :: proc(t: ^testing.T) {
+	for direction in ([3]int{1, -1, 0}) {
+		cross := direction == 0
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		slope := f32(0.176326980708465)
+		points: [6][3]f32
+		for &p, i in points {
+			xs := [3]f32{-5, 6, 18}
+			x := xs[i/2]
+			side := f32(i%2)*10 - 5
+			p = {x, side, slope * (side if cross else f32(direction) * max(0, x-6))} * METRE
+		}
+		faces := [4][3]u32{{0,2,3}, {0,3,1}, {2,4,5}, {2,5,3}}
+		testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
+		floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		z := f32(height_over_ground(&y.d, 0.5))
+		if cross do z += slope/2
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {{0, 0, z * METRE}, 1}, METRE, 0.5), physics.Error.None)
+		f := feel(&y.m, &y.w, &y.d, METRE)
+		for _ in 0 ..< 960 {
+			r := go(t, &y, {move = {1, 0}, look = {clamp(-f.at.y - 3*f.forward.y, -1, 1), 0}}, 1)
+			f = feel(&y.m, &y.w, &y.d, METRE)
+			if r.tilt > 12 || f.at.x >= 12 do break
+		}
+		testing.expectf(t, f.at.x >= 12 && abs(f.at.y) < 2 && f.axes[2].z > 0.9, "grade direction %v at %v", direction, f.at)
+	}
+}
