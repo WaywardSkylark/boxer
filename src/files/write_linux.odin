@@ -6,7 +6,7 @@ import l "core:sys/linux"
 
 // Resolve one component at a time relative to an already-open directory.
 // Never truncate a user-supplied inode, even if the final name is a hard link.
-replace_home :: proc(home, path: string, data: []byte) -> bool {
+replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) -> bool {
 	dir,rest,ok_dir := parent(home,path)
 	if !ok_dir { return false }
 	defer l.close(dir)
@@ -15,6 +15,7 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	info: l.Stat
 	stat := l.fstatat(dir, name, &info, {.SYMLINK_NOFOLLOW})
 	if stat == .NONE {
+		if download_sum!=nil do return false
 		if info.mode & l.S_IFMT != l.S_IFREG { return false }
 	} else if stat != .ENOENT { return false }
 	tmp := save_sibling()
@@ -32,7 +33,14 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 		n += written
 	}
 	if l.close(f) != .NONE || n != len(data) { return false }
-	ok = l.renameat(dir, temp, dir, name) == .NONE
+	if download_sum!=nil {
+        sibling:=strings.concatenate({home,"/",path[:len(path)-len(rest)],tmp})
+        defer delete(sibling)
+        if !verify_download(sibling,download_sum^) do return false
+        ok=l.renameat2(dir,temp,dir,name,{.NOREPLACE})==.NONE
+    } else {
+        ok = l.renameat(dir, temp, dir, name) == .NONE
+    }
 	return ok
 }
 

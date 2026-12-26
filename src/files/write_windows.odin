@@ -32,7 +32,7 @@ release :: proc(h: w.HANDLE) {
 }
 
 // Every ancestor stays held until the replacement completes.
-replace_home :: proc(home, path: string, data: []byte) -> bool {
+replace_home :: proc(home, path: string, data: []byte, download_sum:^i32=nil) -> bool {
 	h, held := hold(home)
 	if !held { return false }
 	defer release(h)
@@ -40,7 +40,7 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 		child := strings.join([]string{home, path[:slash]},"\\")
 		defer delete(child)
 		_ = os.make_directory(child)
-		return replace_home(child, path[slash+1:], data)
+		return replace_home(child, path[slash+1:], data,download_sum)
 	}
 	name := strings.join([]string{home, path},"\\")
 	defer delete(name)
@@ -57,7 +57,14 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	if err != nil { return false }
 	n, write_err := os.write(f, data)
 	closed := os.close(f)
-	if write_err != nil || n != len(data) || closed != nil || os.rename(tmp, name) != nil {
+	if download_sum!=nil {
+        defer os.remove(tmp)
+        if write_err!=nil || n!=len(data) || closed!=nil || !verify_download(tmp,download_sum^) do return false
+        src:=w.utf8_to_utf16(tmp,context.allocator)
+        defer delete(src)
+        return len(src)>0 && bool(w.MoveFileExW(w.wstring(raw_data(src)),w.wstring(raw_data(dest)),0))
+    }
+    if write_err != nil || n != len(data) || closed != nil || os.rename(tmp, name) != nil {
 		_ = os.remove(tmp)
 		return false
 	}

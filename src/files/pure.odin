@@ -54,12 +54,7 @@ check_client :: proc(fs: ^System, current_id, id, cgame, ui: i32, sums: []i32, c
 // allowlist. Only a safe, non-stock name can become a download candidate.
 needs_pak :: proc(fs: ^System, name: string, sum: i32) -> bool {
 	if !safe_path(name) || strings.contains(name, "@") { return false }
-	for base, i in ([]string{"baseq3/pak","missionpack/pak"}) {
-		if len(name) == len(base)+1 && same(name[:len(base)], base) {
-			n := name[len(base)]
-			if n >= '0' && n <= (i == 0 ? '8' : '3') { return false }
-		}
-	}
+	if stock_pak(name) do return false
 	for m in fs.order {
 		if m.pak != nil && m.pak.sum == sum { return false }
 	}

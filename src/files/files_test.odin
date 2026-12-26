@@ -340,3 +340,33 @@ when ODIN_OS==.Linux {
 		if ok do close(&f)
 	}
 }
+
+@(test)
+download_install :: proc(t:^testing.T) {
+    for bad in ([]string{"file.pk3","../a.pk3","mod/path/a.pk3","baseq3/pak0.pk3","MISSIONPACK/PAK3.PK3","baseq3/a.cfg","mod/file;.pk3","mod/.pk3","a/b c.pk3"}) {
+        testing.expect(t,!download_name(bad),bad)
+    }
+    root,err:=os.make_directory_temp("","pk3-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(root)
+    defer os.remove_all(root)
+    s:System
+    e:engine.Errors
+    init(&s,&e,root)
+    defer destroy(&s)
+    data:=fixture("file.cfg",[]byte{1},[]byte{1},0)
+    defer delete(data)
+    crc:[4]byte
+    endian.unchecked_put_u32le(crc[:],hash.crc32([]byte{1}))
+    sum:=i32(block_checksum(crc[:]))
+    path:="mod/map.pk3"
+    testing.expect(t,!install_download(&s,path,data,sum~1))
+    testing.expect(t,!install_download(&s,path,data[:len(data)-1],sum))
+    testing.expect(t,install_download(&s,path,data,sum))
+    testing.expect(t,!install_download(&s,path,data,sum))
+    testing.expect(t,add_game(&s,root,"mod")==.None)
+    list,readerr:=os.read_all_directory_by_path(strings.concatenate({root,"/mod"},context.temp_allocator),context.allocator)
+    defer os.file_info_slice_delete(list,context.allocator)
+    testing.expect(t,readerr==nil && len(list)==1)
+}
