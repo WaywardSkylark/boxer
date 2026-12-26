@@ -5,12 +5,11 @@ import "core:math"
 import "core:math/linalg"
 import "../lib/physics"
 
-// What the pilot gives: two sticks and two triggers.
+// What the pilot gives: two sticks and a load button.
 Wish :: struct {
 	move:    [2]f64,      // forward and left, -1 to 1 each: speed over the ground
 	look:    [2]f64,      // turning left, and nose down, -1 to 1 each
-	crouch:  f64,         // 0 to 1. Not used yet
-	release: f64,         // 0 to 1. Not used yet
+	load:    f64,         // hold to load the legs, let go to jump
 }
 
 Gait_Def :: struct {
@@ -81,6 +80,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		load = d.power.spring * (leg.rod - leg.length) + f64(slide.motor / metre)
 		m.record.stands[i] = load > CARRIES
 	}
+	if loading(m, w, d, wish, dt, metre, &f, &poses) do return
 	if !g.walks {
 		still := wish.move == 0 && wish.look.x == 0
 		// Nor while it still bounces from a landing.
@@ -311,7 +311,6 @@ helps :: proc "contextless" (d: ^Design, rod, speed: f64) -> [2]f64 {
 @(private = "file")
 sways :: proc "contextless" (d: ^Design, speed: f64) -> f64 {return d.gait.sway * (1 - d.gait.slim * min(abs(speed) / d.gait.forward, 1))}
 
-@(private = "file")
 touches :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> bool {
 	found: [8]physics.Touching
 	foot, _ := physics.find(w, body_number(m, leg, .Foot))

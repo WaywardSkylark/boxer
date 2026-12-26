@@ -18,6 +18,7 @@ Report :: struct {
 	at, speed:    [3]f64,              // of the middle between the hips
 	ahead, up:    [3]f64,              // the chassis' own
 	turning:      f64,                 // to the left, radians a second
+	load:         f64,                 // fraction of spring travel loaded above standing, 0 to 1
 	stands:       bool,                // on both feet, not walking
 	fallen:       bool,                // the chassis leans more than 60 degrees
 
@@ -42,6 +43,7 @@ Leg_Report :: struct {
 	flow:     f64,        // watts of air through the valves: above 0 in from the tank, below 0 out into the open
 	pressed:  f64,        // the spring, 0 to 1 at its end. Below 0 it is pulled
 	locked:   bool,
+	caught:   bool,       // slider catch engaged, including while slipping. Heat in lost[.Catch]
 }
 
 // The slider in metres and newton, the others in radians and newton metres.
@@ -101,10 +103,13 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 
 	for &leg, i in r.legs {
 		has := p.legs[i]
-		leg.rod, leg.locked = has.rod, has.locked
+		leg.rod, leg.locked, leg.caught = has.rod, has.locked, has.caught
 		leg.pressure = pressure_in_leg(&d.power, has)
 		leg.flow = (has.air - was.power.legs[i].air) / dt
 		leg.pressed = (has.rod - has.length) / d.power.travel
+		if m.charge.held > 0 {
+			r.load += clamp((leg.pressed - 0.2) / 0.8, 0, 1) / LEGS
+		}
 		for &j, joint in leg.joints {
 			state, _ := physics.state_of(w, joint_number(m, i, joint))
 			motor, unit := d.joints[joint].motor, f64(metre) * f64(metre)
@@ -113,7 +118,8 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 				j.at, j.speed, unit = j.at / f64(metre), j.speed / f64(metre), f64(metre)
 				if m.fast[i] do motor = d.swings
 			}
-			j.motor = f64(state.motor) / unit
+			// A closed catch uses the motor constraint but draws no motor power.
+			if joint != .Slide || !has.caught do j.motor = f64(state.motor) / unit
 			j.effort = abs(j.motor) / motor.torque
 			j.stopped = state.low || state.high
 		}

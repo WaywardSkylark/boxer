@@ -44,6 +44,7 @@ Machine :: struct {
 	gait:  Gait,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
+	charge: Charge,
 }
 
 // What the motors of one leg should do, and its air. The slider's motor is the leg lift: newton and metres, only with `lift`.
@@ -132,6 +133,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		if joint == .Slide {
 			speeds[i] /= f64(metre)
 			m.fast[leg] = poses[leg].lift
+			if poses[leg].order.catch do continue
 			if m.fast[leg] do motors[i] = d.swings
 			if .Slide in poses[leg].free do asked[i] = poses[leg].torque[.Slide]
 			if poses[leg].lift do asked[i] = math.copy_sign(motors[i].torque, poses[leg].at[joint] - f64(state.position / metre))
@@ -167,6 +169,10 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 				i := leg * len(Joint) + int(joint)
 				drive.motor = {mode = .Position, wish = f32(poses[leg].at[joint]) * metre, fastest = f32(motors[i].fastest) * metre, most = f32(most[i]) * metre}
 			}
+			// A friction brake asks for zero speed up to its rated force.
+			if orders[leg].catch {
+				drive.motor = {mode = .Speed, most = CATCH_FORCE * metre}
+			}
 		} else {
 			pose := &poses[leg]
 			drive.motor = {mode = .Position, wish = f32(pose.at[joint]), fastest = f32(pose.speed)}
@@ -191,6 +197,10 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 		m.power.book.lost[.Damping] -= damped
 		if joint == .Slide {
 			lengths[leg], work[leg] = f64(state.position) / f64(metre), f64(state.work.spring) * joules
+			if m.power.legs[leg].caught {
+				catch_work(&m.power, f64(state.work.motor) * joules)
+				continue
+			}
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
 			motor_step(&m.power, &d.power, d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
