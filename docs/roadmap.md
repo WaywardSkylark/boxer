@@ -1,7 +1,7 @@
 # Design and roadmap
 
-Version 0.9 plays Quake III Arena from start to finish on Linux and
-Windows. This page explains the main choices and lists what comes next.
+The engine runs Quake III Arena and Team Arena on Linux and Windows.
+This page explains the main choices and lists what comes next.
 [Scope](scope.md) says what is left out.
 
 ## Main choices

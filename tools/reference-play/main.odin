@@ -71,6 +71,7 @@ run :: proc(p:^play.Program)->core.Kind {
     if len(os.args)>5 && os.args[4]=="modes" do return graphics_menu(p,media,os.args[5])
     if len(os.args)>5 && os.args[4]=="configs" do return configs(p,media)
     if len(os.args)>4 && os.args[4]=="campaign" { p.trace=nil; return campaign(p,media) }
+    if len(os.args)>4 && os.args[4]=="mission" do return mission(p,media)
     if len(os.args)>4 && os.args[4]=="bots" { p.trace=nil; return bots(p,media) }
     if len(os.args)>4 && os.args[4]=="full" { p.trace=nil; return full_arena(p,media) }
     if len(os.args)>5 && os.args[4]=="startup" do return startup(p,media)
