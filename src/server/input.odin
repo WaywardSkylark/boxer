@@ -87,9 +87,8 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
     case "donedl":
         if cl.state==.Primed { cl.download={}; return prime(s,cl) }
     case:
-        // The local skirmish UI sends "team Red" after the gamestate,
-        // before the first movement command enters the world.
-        if cl.state != .Active && !(cl.state == .Primed && cl.address.address == nil) do return .None
+        // Team selection can arrive after the gamestate but before the first move.
+        if cl.state != .Active && cl.state != .Primed do return .None
         if cl.address.address != nil && s.now < cl.next_command && number(s,"sv_floodProtect") != 0 do return .None
         cl.next_command = s.now+1000
         before := s.args
