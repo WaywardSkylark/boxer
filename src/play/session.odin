@@ -29,7 +29,7 @@ server_setting :: proc(name:string)->bool {
     for prefix in ([]string{"g_","sv_","bot_"}) {
         if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do return true
     }
-    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale","vm_game","com_protocol","com_legacyprotocol"}) {
+    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale","vm_game","com_protocol","com_legacyprotocol","ui_singlePlayerActive"}) {
         if c.same(name,key) do return true
     }
     return false
@@ -238,6 +238,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         } else if number(p,"g_gametype")==2 {
             c.set(con,"g_gametype","0",.Engine) or_return
         }
+        c.set(con,"sv_killserver","0",.Engine) or_return
         c.get(con,"bot_enable","1",c.LATCH) or_return
         sync_server(p) or_return
         sv.spawn(srv,arg,c.same(cmd,"devmap") || c.same(cmd,"spdevmap"),single) or_return
@@ -324,5 +325,20 @@ postgame :: proc(con:^c.Console,args:[]string)->core.Kind {
     line:=strings.join(args," ")
     defer delete(line)
     if !c.insert(&p.shell.console,line) do return fail(p,"Postgame command overflow")
+    return .None
+}
+
+// The missionpack game requests a victory orbit or a loss announcement,
+// then centres the view during intermission. Only forward the fixed names.
+skirmish_command :: proc(con:^c.Console,args:[]string)->core.Kind {
+    srv:=cast(^sv.Server)con.host
+    if srv.game==nil || len(args)!=1 do return .None
+    p:=cast(^Program)srv.host
+    for name in ([]string{"spWin","spLose","centerview"}) {
+        if c.same(args[0],name) {
+            if !c.insert(&p.shell.console,name) do return fail(p,"Skirmish command overflow")
+            break
+        }
+    }
     return .None
 }

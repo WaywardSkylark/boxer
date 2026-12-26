@@ -98,3 +98,25 @@ limiter_udp :: proc(t:^testing.T) {
     _,data,ok:=net.receive(&a,buf[:])
     testing.expect(t,ok && string(data)=="ping" && !readable(&a,0))
 }
+
+@(test)
+skirmish_settings :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    local,server:=&p.shell.console,&p.server.console
+    c.init(local,&p.engine.errors)
+    defer c.destroy(local)
+    c.init(server,&p.local.errors)
+    defer c.destroy(server)
+    c.get(local,"ui_singlePlayerActive","1",0)
+    c.get(local,"ui_scoreTime","123",0)
+    testing.expect(t,sync_server(p)==.None)
+    testing.expect(t,c.find(server,"ui_singlePlayerActive").integer==1)
+    testing.expect(t,c.find(server,"ui_scoreTime")==nil)
+    server.host=&p.server
+    p.server.host,p.server.game=p,p
+    for cmd in ([]string{"spwin","spLose","centerview","quit"}) {
+        testing.expect(t,skirmish_command(server,[]string{cmd})==.None)
+    }
+    testing.expect(t,string(local.queue[:local.used])=="centerview\nspLose\nspWin\n")
+}

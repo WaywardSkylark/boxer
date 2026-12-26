@@ -55,7 +55,7 @@ reach_index :: proc(w: ^Navigation,id: int) -> int {
 box_list :: proc(w: ^Navigation,lo,hi: Vec) -> []int {
     clear(&w.scratch)
     if len(w.nodes)==0 || !bounds(lo,hi) do return nil
-    stack: [128]i32
+    stack: [TREE_DEPTH+1]i32 = ---
     stack[0] = 1
     top := 1
     for top>0 {
@@ -106,7 +106,7 @@ Trace :: struct {
     entity, last_area, area, plane: int,
 }
 Segment :: struct { a,b: Vec, node, plane: i32 }
-Walk :: struct { stack: [128]Segment, top: int }
+Walk :: struct { stack: [TREE_DEPTH]Segment, top: int }
 
 begin_walk :: proc(w: ^Navigation,walk: ^Walk,a,b: Vec) -> bool {
     if len(w.nodes)==0 || !finite(a) || !finite(b) do return false
@@ -152,7 +152,7 @@ leaf :: proc(w: ^Navigation,walk: ^Walk,client: bool) -> (Segment,bool) {
 }
 
 trace_areas :: proc(w: ^Navigation,a,b: Vec,areas: []int,points: []Vec=nil) -> int {
-    walk: Walk
+    walk: Walk = ---
     if len(areas)==0 || !begin_walk(w,&walk,a,b) do return 0
     count := 0
     areas[0] = 0
@@ -169,7 +169,7 @@ trace_areas :: proc(w: ^Navigation,a,b: Vec,areas: []int,points: []Vec=nil) -> i
 
 trace_client :: proc(lib: ^Library,start,end: Vec,presence: i32,pass := -1) -> Trace {
     w := &lib.nav
-    walk: Walk
+    walk: Walk = ---
     if !begin_walk(w,&walk,start,end) do return {}
     result: Trace
     delta := end-start

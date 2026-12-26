@@ -156,10 +156,14 @@ bounds :: proc(lo,hi: Vec) -> bool {
     return true
 }
 
+// mpteam8 has 350 internal nodes on its deepest path. Traversal can
+// keep one pending sibling per level in addition to the current node.
+TREE_DEPTH :: 512
+
 // One path to each internal node. Sharing an area leaf is normal.
 tree :: proc(w: ^Navigation,seen: []bool,id: i32,depth: int) -> bool {
     if id<=0 do return -int(id)<len(w.areas)
-    if depth>=125 || !valid(id,len(seen)) || seen[id] do return false
+    if depth>=TREE_DEPTH || !valid(id,len(seen)) || seen[id] do return false
     seen[id] = true
     n := w.nodes[id]
     if !valid(n.plane,len(w.planes)) do return false

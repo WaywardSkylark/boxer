@@ -11,6 +11,7 @@ import net "../net"
 import sv "../server"
 import sh "../shell"
 import "../world"
+import "../sound"
 
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
@@ -131,6 +132,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",c.ROM|c.NORESTART},
         {"com_protocol","71",c.SERVERINFO|c.INIT},{"com_legacyprotocol","68",c.INIT},
         {"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},{"protocol","68",c.ROM},{"sv_running","0",c.ROM},
+        {"sv_killserver","0",0},
         {"r_fullscreen","1",c.ARCHIVE},{"in_nograb","0",c.ARCHIVE},
         {"r_swapInterval","0",c.ARCHIVE},{"r_validation","0",c.INIT},{"cl_maxPing","800",c.ARCHIVE},{"cl_serverStatusResendTime","750",0},
         {"sv_banFile","serverbans.dat",c.ARCHIVE|c.PROTECTED},
@@ -167,6 +169,9 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     sv.init(&p.server,&p.local,&p.mounts,8) or_return
     sv.dedicated(&p.server) or_return
     c.register(&p.server.console,"postgame",postgame)
+    for name in ([]string{"spWin","spLose","centerview"}) {
+        c.register(&p.server.console,name,skirmish_command)
+    }
     c.register(&p.server.console,"play",proc(con:^c.Console,args:[]string)->core.Kind {
         program:=cast(^Program)(cast(^sv.Server)con.host).host
         return media_command(&program.shell.console,args)
@@ -222,16 +227,23 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     return .None
 }
 
-unload :: proc(p:^Program) {
+unload :: proc(p:^Program,keep_ui:=false) {
     h:=&p.modules
     sh.stop_module(h,false)
-    release_audio(&p.audio)
-    for _,i in p.movies do close_movie(p,i)
+    if keep_ui {
+        stop_music(&p.audio)
+        sound.stop_all(&p.audio.mixer)
+    } else {
+        release_audio(&p.audio)
+        for _,i in p.movies do close_movie(p,i)
+    }
     world.destroy(&h.collision)
     h.entities=""
     core.restore(&p.engine.hunk)
-    sh.stop_module(h,true)
-    core.clear_hunk(&p.engine.hunk)
+    if !keep_ui {
+        sh.stop_module(h,true)
+        core.clear_hunk(&p.engine.hunk)
+    }
     h.ping_history={}
     p.ready=false
 }
@@ -246,12 +258,12 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
     return end_level(p)
 }
 
-leave :: proc(p:^Program)->core.Kind {
+leave :: proc(p:^Program,keep_ui:=false)->core.Kind {
     stop_downloads(p)
     stop_record(p)
     cl.disconnect(&p.client,"")
     if p.initialized do update_guid(p)
-    unload(p)
+    unload(p,keep_ui)
     sh.restore_settings(&p.shell)
     server_err:=sv.shutdown(&p.server)
     p.to_client,p.to_server={},{}

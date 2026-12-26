@@ -205,6 +205,16 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     if p.quit do return .None
     ms:=sv.simulation_msec(&s.console,elapsed,p.server.game!=nil ? 200 : 5000)
     when FRAME_RECORD>0 do mark(.Other)
+    // The Team Arena UI requests shutdown when it opens the result page.
+    // Keep its VM, registered assets and menu stack across the disconnect.
+    if number(p,"sv_killserver")!=0 {
+        c.set(&s.console,"sv_killserver","0",.Engine) or_return
+        if p.server.game!=nil {
+            leave(p,true) or_return
+            s.disconnected=true
+            c.set(&s.console,"ui_singlePlayerActive","0",.Engine) or_return
+        }
+    }
     paused:=pause_local(p) or_return
     if !paused do sv.step(&p.server,nil,ms) or_return
     when FRAME_RECORD>0 do mark(.Server)

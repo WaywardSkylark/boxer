@@ -568,3 +568,48 @@ legacy_connect :: proc(t:^testing.T) {
     c.set(&s.console,"com_legacyprotocol","68",.Engine)
     testing.expect(t,connect(s,peer,info)==.None && s.clients[0].channel.legacy)
 }
+
+@(test)
+private_skirmish :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    cap:Capture
+    s.send,s.host=capture,&cap
+    buf:[256]byte
+    c.set(&s.console,"g_gametype","5",.Engine)
+    c.set(&s.console,"ui_singlePlayerActive","1",.Engine)
+    for cmd in ([]string{"getstatus test","getinfo test","getchallenge 1 Quake3Arena"}) {
+        query(s,{},net.packet(buf[:],cmd))
+        testing.expect(t,cap.n==0)
+    }
+    c.set(&s.console,"ui_singlePlayerActive","0",.Engine)
+    query(s,{},net.packet(buf[:],"getstatus test"))
+    testing.expect(t,cap.n>0)
+}
+
+@(test)
+skirmish_team_before_first_move :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    init(s,&e,nil,1)
+    defer destroy(s)
+    team_commands:=0
+    s.host=&team_commands
+    s.event=proc(s:^Server,event:Event,n:int)->(i32,core.Kind) {
+        if event==.Command && n==0 && len(s.args)==2 && s.args[0]=="team" && s.args[1]=="Red" {
+            (cast(^int)s.host)^+=1
+        }
+        return 0,.None
+    }
+    cl:=&s.clients[0]
+    cl.state=.Connected
+    client_command(s,cl,"team Red")
+    testing.expect(t,team_commands==0)
+    cl.state=.Primed
+    client_command(s,cl,"team Red")
+    testing.expect(t,team_commands==1)
+}
