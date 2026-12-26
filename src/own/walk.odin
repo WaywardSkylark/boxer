@@ -13,7 +13,7 @@ import w "../world"
 import "move"
 
 Brush :: struct { index:int, entity:api.Entity, bounds:w.Bounds }
-Space :: struct { world:^w.World, brushes:[]Brush }
+Space :: struct { world:^w.World, brushes:[]Brush, cells:^Cells }
 
 // Where an object can stop anything. The engine checks a curve's bounds only for a moving box, so
 // an object with curves is always asked.
@@ -42,7 +42,7 @@ near :: proc(b:^Brush,lo,hi:move.Vec)->bool {
 trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
     space:=cast(^Space)data
     mask :: 0x2010001 // solid, player clip, body
-    t:=w.trace(space.world,start,end,{mins,maxs},0,mask)
+    t:=ask(space,start,end,mins,maxs,mask)
     lo,hi:move.Vec
     for i in 0..<3 do lo[i],hi[i]=min(start[i],end[i])+mins[i],max(start[i],end[i])+maxs[i]
     for &b in space.brushes {
@@ -55,7 +55,7 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
 
 contents :: proc(data:rawptr,point:move.Vec)->i32 {
     space:=cast(^Space)data
-    bits:=w.point_contents(space.world,point)
+    bits:=space.cells!=nil ? contents_cells(space.cells,point) : w.point_contents(space.world,point)
     for &b in space.brushes do if near(&b,point,point) do bits|=w.point_contents(space.world,point-b.entity.origin,b.index)
     return bits
 }
@@ -98,7 +98,7 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
         }
     }
     if !found do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: the map has no player start.",s.path))
-    s.space={world,s.models[:]}
+    s.space={world=world,brushes=s.models[:]}
     page(s,.Walk)
     return .None
 }
@@ -112,6 +112,7 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     s.pitch=f32(pitch)*(360.0/65536)
     s.yaw=f32(i16(cmd.angles.y))*(360.0/65536)
     if pitch!=i16(cmd.angles.x) do h.angles.x=s.pitch
+    if hold(s) do return
     input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
         axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
     s.player=move.advance(s.player,input,collision(&s.space))

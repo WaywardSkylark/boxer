@@ -9,6 +9,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import "../../../src/core"
+import "../../../src/files"
 import "../../../src/own"
 import "../../../src/own/move"
 import w "../../../src/world"
@@ -127,6 +128,50 @@ road :: proc(p:^Pair,path:[]Vec,up:f32)->bool {
         }
     }
     return true
+}
+
+// The road once more with the program's own loading, without a thread and one step for each picture, so
+// that every run is the same. The walk must do what it does in one map, and never wait on the way.
+loaded :: proc(p:^Pair,folder,name:string,path:[]Vec)->bool {
+    fs:files.System
+    errors:core.Errors
+    files.init(&fs,&errors,"")
+    cut:=strings.last_index_any(folder,"/\\")
+    root,game:=cut<0 ? "." : folder[:cut],folder[cut+1:]
+    if files.add_game(&fs,root,game)!=.None do stop("cannot open",folder)
+    s:own.Session
+    s.path=strings.clone(name)
+    s.space.world=p.cells.base
+    s.player=move.State{pos=path[0]+{0,0,40}}
+    if own.start_cells(&s,&fs,&errors,true)!=.None do stop(string(errors.message[:errors.length]))
+    if s.valley==nil do stop("no list for",name)
+    first,steps,different,most,loads:=0,0,0,0,0
+    for goal in path {
+        for tries:=0;tries<20000;tries+=1 {
+            d:=goal-s.player.pos
+            if d.x*d.x+d.y*d.y<48*48 do break
+            if own.move_cells(&s,&errors,0)!=.None do stop(string(errors.message[:errors.length]))
+            most=max(most,s.valley.report.bytes)
+            if own.hold(&s) {
+                if !s.valley.begun do first+=1
+                continue
+            }
+            input:=move.Input{ms=16,yaw=math.atan2(d.y,d.x)*(180/math.PI),axes={127,0,tries%60<4 ? 127 : 0}}
+            a:=move.advance(s.player,input,{p.whole,whole_trace,whole_contents})
+            b:=move.advance(s.player,input,own.collision(&s.space))
+            steps+=1
+            if a!=b do different+=1
+            s.player=a
+        }
+    }
+    for e in s.valley.entries do loads+=e.loads
+    fmt.printf("road, loading: %d pictures until the start, %d steps, %d pictures waiting on the way, %d cells loaded, at most %.1f MB; %d different\n",
+        first,steps,s.valley.held,loads,f64(most)/(1<<20),different)
+    d:=path[len(path)-1]-s.player.pos
+    ok:=different==0 && s.valley.held==0 && d.x*d.x+d.y*d.y<64*64
+    own.clear(&s)
+    files.destroy(&fs)
+    return ok
 }
 
 report :: proc(p:^Pair,name:string)->bool {
@@ -278,6 +323,7 @@ main :: proc() {
     ok=report(&p,"road, walking") && ok
     ok=road(&p,path[:],127) && ok
     ok=report(&p,"road, jumping") && ok
+    ok=loaded(&p,os.args[1],fmt.tprintf("valley_%s_cells",size),path[:]) && ok
     jumps(&p,1500)
     ok=p.corners>0 && p.crossed_air>0 && ok
     ok=report(&p,"jumps") && ok

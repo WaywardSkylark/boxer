@@ -53,10 +53,10 @@ near_objects :: proc(t:^testing.T) {
             b.entity.origin={offset+between(-600,600),between(-600,600),between(-200,200)}
             b.bounds=reach(&world,b.index,b.entity.origin)
         }
-        space:=Space{&world,objects[:]}
+        space:=Space{world=&world,brushes=objects[:]}
         all:=objects
         for &b in all do b.bounds={min(f32),max(f32)}
-        every:=Space{&world,all[:]}
+        every:=Space{world=&world,brushes=all[:]}
         hits,wet:=0,0
         for i in 0..<20000 {
             start:=move.Vec{offset+between(-700,700),between(-700,700),between(-300,300)}
