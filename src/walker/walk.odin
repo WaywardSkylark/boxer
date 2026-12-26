@@ -11,6 +11,7 @@ Wish :: struct {
 	look:    [2]f64,      // turning left, and nose down, -1 to 1 each
 	crouch:  f64,         // 0 to 1. Not used yet
 	release: f64,         // 0 to 1. Not used yet
+	run:     f64,         // 0 to 1: from walking as fast as it can to running as fast as it can
 }
 
 Gait_Def :: struct {
@@ -105,6 +106,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		if is < over - 0.02 do return stand(m, w, d, metre, over * side * eased(g.time / LEAN))
 		begin(g, &f, g.stance)
 	}
+	if m.run.runs || starts_to_run(m, d, &f, wish) do return run(m, w, d, &f, wish, dt, metre)
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
@@ -311,7 +313,7 @@ helps :: proc "contextless" (d: ^Design, rod, speed: f64) -> [2]f64 {
 @(private = "file")
 sways :: proc "contextless" (d: ^Design, speed: f64) -> f64 {return d.gait.sway * (1 - d.gait.slim * min(abs(speed) / d.gait.forward, 1))}
 
-@(private = "file")
+@(private)
 touches :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> bool {
 	found: [8]physics.Touching
 	foot, _ := physics.find(w, body_number(m, leg, .Foot))
