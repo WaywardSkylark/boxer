@@ -91,11 +91,12 @@ triangles :: proc(p:^play.Program)->(count:int) {
     return
 }
 
-report :: proc(name:string,rows:[][Phase]f64,draws,tris:int) {
+report :: proc(name:string,rows:[][Phase]f64,draws,tris:int,picture_only:=false) {
     fmt.printf("%-9s %5d draws %8d triangles",name,draws,tris)
     values:=make([]f64,len(rows))
     defer delete(values)
     for phase in Phase {
+        if picture_only && phase!=.Picture && phase!=.Total do continue
         for row,i in rows do values[i]=row[phase]
         slice.sort(values)
         n:=len(values)
@@ -229,6 +230,14 @@ run :: proc(p:^play.Program)->core.Kind {
     play.set_pixels(p.display,WIDTH,HEIGHT)
     play.init(p,{"+set","fs_basepath",root,"+set","s_initsound","0","+set","r_fullscreen","0","+set","r_mode","-1",
         "+set","r_customwidth","1600","+set","r_customheight","900"},home,{}) or_return
+    if mode=="entities" || mode=="copies" {
+        views:=read_views(fmt.tprintf("%s/base/maps/%s.cameras",root,name))
+        defer delete(views)
+        defer {for v in views do delete(v.name)}
+        if len(views)<3 do return play.fail(p,"Missing test cameras")
+        folder:=len(os.args)==6 ? os.args[5] : ""
+        return towers(p,name,views[:],folder,mode=="copies")
+    }
     from:=time.tick_now()
     c.execute_line(&p.shell.console,fmt.tprintf("devmap %s",name)) or_return
     play.frame(p,16) or_return
@@ -280,12 +289,12 @@ tracker:mem.Tracking_Allocator
 
 main :: proc() {
     ok:=false
-    if len(os.args)==5 do ok=os.args[4]=="check" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
+    if len(os.args)==5 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="check" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
         os.args[4]=="drive" || os.args[4]=="drive-all" || os.args[4]=="drive-cold" ||
         os.args[4]=="drive-draw" || os.args[4]=="drive-draw-cold"
-    if len(os.args)==6 do ok=os.args[4]=="pictures" || os.args[4]=="cells"
+    if len(os.args)==6 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="pictures" || os.args[4]=="cells"
     if !ok {
-        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells FOLDER")
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]")
         os.exit(2)
     }
     original:=context.allocator

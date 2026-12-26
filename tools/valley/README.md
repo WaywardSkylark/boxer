@@ -133,3 +133,56 @@ as greater. Floating-point depth keeps precision at long distances. Fixed-point
 depth on older hardware has coarser spacing at the far end. A map with no PVS
 can also keep its opaque triangle indices resident. Curves, remaps, animation,
 projected lights and debug geometry retain the existing paths when needed.
+
+### Rigid copies
+
+The test needs a generated valley_large and its cameras, a new test home
+and the ordinary standalone packages. Run in the repository root.
+The generator refuses to replace existing models.
+
+```sh
+mkdir -p "$TEST_HOME/base/models" build/entities build/copies
+odin build tools/valley/fixtures -thread-count:2 -out:build/fixtures
+build/fixtures "$TEST_HOME/base/models"
+odin build tools/valley/measure -thread-count:2 -o:speed -out:build/valley-measure
+for mode in entities copies; do
+    build/valley-measure "$ROOT" "$TEST_HOME" valley_large "$mode" "build/$mode"
+done
+for pair in 1 2 3 4 5; do
+    for mode in entities copies; do
+        build/valley-measure "$ROOT" "$TEST_HOME" valley_large "$mode"
+    done
+done
+```
+
+With an output folder the tool renders 384 copies around the village
+from three cameras. Without it the same eight two-surface models occupy
+a fixed 100 by 100 grid across the valley. Each has a simpler _1 file.
+The control raises the test scene's entity and batch capacities to fit the
+list. Production limits and ordinary Quake III submissions are unchanged.
+The comparison includes terrain and towers, ten warm-up frames followed
+by 60 synchronized offscreen frames per camera. Check for zero drops and
+matching visibility and triangle checksums before comparing launch medians.
+The checksum counts triangles and visible objects. Also compare the pictures
+to catch differences in transforms, lighting and depth.
+
+For a standalone scene, register each model and call
+`mapscene.prepare_copies(game, handle)` before end_level. Use single-frame
+MD3 files or triangle-only inline models with opaque, static, single-pass
+materials. The detail files use the same projected-size selection as entities.
+Materials and geometry stay fixed through level teardown.
+
+After begin_frame and clear_scene, before each main render_scene, call
+`mapscene.draw_copies(game, places, groups)` once. Places are world-space
+`physics.Place` values with unit quaternions (identity is 1). Groups are
+`mapscene.Copies{model, first, count}`, in strictly increasing handle order.
+The zero-based ranges must partition places with no gaps or empty ranges.
+Both slices stay valid and unchanged through render_scene. Positions and
+turns may change every picture. Allow at most 65,536 submitted places per
+picture, including previous views' visible copies. Both calls return false
+on rejection and report the reason once per model and error.
+
+Copies draw once per visible model, detail and material. The main view
+receives diffuse lighting where requested. Mirrors, portals, per-copy fog,
+projected light passes, shadows, skins, material remaps and animation are
+outside this path. Use ordinary entities for those features.
