@@ -34,20 +34,21 @@ same_path :: proc(a,b:string) -> bool {
 cutout :: proc(text,image:string) -> u32 {
 	c:=Cursor{rest=text,split_braces=true}
 	want:=stem(image)
-	for {
+	for c.rest!="" {
 		name:=word(&c,true)
-		if name=="" do return 0
 		if name=="{" || name=="}" do continue
 		for {
 			v:=word(&c,true)
-			if v=="" do return 0
+			if v=="" && c.rest=="" do return 0
 			if v=="{" do break
 		}
 		depth:=1
 		result:u32
-		for depth>0 {
+		// In multiline mode an empty token can be a quoted string.
+		// Only exhausting the input ends the scan. A missing closing
+		// brace still leaves the last recognized alpha test in effect.
+		for depth>0 && c.rest!="" {
 			switch key(&c,true) {
-			case "":return 0
 			case "{":depth+=1
 			case "}":depth-=1
 			case "alphafunc":
@@ -60,4 +61,5 @@ cutout :: proc(text,image:string) -> u32 {
 		}
 		if result!=0 && same_path(stem(name),want) do return result
 	}
+	return 0
 }
