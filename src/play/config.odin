@@ -42,7 +42,7 @@ mount_games :: proc(p:^Program,mod:string)->core.Kind {
     defer { for &fs in next do files.destroy(&fs) }
     for &fs,i in next {
         files.init(&fs,i==0 ? &p.engine.errors : &p.local.errors,path)
-        for game in ([2]string{"baseq3",mod}) {
+        for game in ([2]string{base_game(p),mod}) {
             if game=="" do continue
             files.add_game(&fs,base,game) or_return
             if path!="" && path!=base do files.add_game(&fs,path,game) or_return
@@ -55,6 +55,7 @@ mount_games :: proc(p:^Program,mod:string)->core.Kind {
     p.fs.console,p.mounts.console=&p.shell.console,&p.shell.console
     next={}
     c.replace(&p.mounted,mod)
+    check_modules(p)
     return .None
 }
 
@@ -126,7 +127,7 @@ write_config :: proc(p:^Program,name:string)->core.Kind {
     // Save the current settings under the still-mounted game.
     dir:=p.mounted
     if p.shell.server.active do dir=get(p,"fs_game")
-    if dir=="" do dir="baseq3"
+    if dir=="" do dir=base_game(p)
     path:=strings.concatenate({dir,"/",name})
     defer delete(path)
     if !files.try_write_home(&p.fs,path,transmute([]byte)text) {

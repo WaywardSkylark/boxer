@@ -211,16 +211,18 @@ window_events :: proc(p:^Program)->core.Kind {
             d.gpu.dirty=true
             size(d)
             // The modules cache glconfig. Re-register once the resize settles.
-            if ev.type==.WINDOW_PIXEL_SIZE_CHANGED && p.modules.ui.started &&
+            if ev.type==.WINDOW_PIXEL_SIZE_CHANGED && (p.modules.ui.started || local_game(p)) &&
                (p.modules.media.config.width!=d.scene.config.width || p.modules.media.config.height!=d.scene.config.height) {
                 d.resize_at=p.wall+200
             }
         }
+        if local_game(p) do own_pointer(p,&ev)
         input.event(&p.shell,&ev,i32(p.wall)) or_return
     }
     if rescan do scan_pads(p) or_return
     poll_pad(p)
     relative:=p.audio.focused && p.shell.catcher&1==0 && number(p,"in_nograb")==0
+    if local_game(p) do relative=relative && walking(p)
     if relative!=d.relative && sdl.SetWindowRelativeMouseMode(d.window,relative) do d.relative=relative
     return .None
 }

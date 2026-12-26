@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import sdl "vendor:sdl3"
+import c "../console"
+import "../core"
+import "../files"
+import "../own"
+import sh "../shell"
+import "../sound"
+
+Local :: struct {
+    menu,walking,missing_game:bool,
+    session:own.Session,
+    key:proc(^sh.Shell,int,bool),
+    mouse:proc(^sh.Shell,i32,i32),
+}
+
+base_game :: proc(p:^Program)->string {
+    game:=get(p,"com_basegame")
+    return game=="" ? "baseq3" : game
+}
+
+choose_base :: proc(p:^Program)->core.Kind {
+    con:=&p.shell.console
+    root:=get(p,"fs_basepath")
+    name:=get(p,"com_basegame")
+    if name=="" {
+        name="baseq3"
+        if os.is_directory(fmt.tprintf("%s/base",root)) {
+            name="base"
+        } else if dir,err:=os.get_executable_directory(context.temp_allocator); err==nil && os.is_directory(fmt.tprintf("%s/base",dir)) {
+            name="base"
+            c.set(con,"fs_basepath",dir,.Engine) or_return
+        }
+    }
+    if !files.safe_path(name) || strings.contains_any(name,"/\\") do return fail(p,"Invalid com_basegame directory")
+    c.get(con,"com_basegame","baseq3",c.INIT|c.PROTECTED) or_return
+    c.set(con,"com_basegame",name,.Engine) or_return
+    return .None
+}
+
+local_game :: proc(p:^Program)->bool {
+    return p.own.walking || (p.own.menu && p.server.game==nil && p.client.state==.Offline)
+}
+
+check_modules :: proc(p:^Program) {
+    p.own.menu=!own.has(&p.fs,"vm/ui.qvm")
+    p.own.missing_game=files.which(&p.fs,"vm/qagame.qvm")=="" && files.which(&p.fs,"vm/cgame.qvm")==""
+}
+
+own_settings :: proc(p:^Program)->core.Kind {
+    con:=&p.shell.console
+    c.get(con,"cg_fov","90",c.ARCHIVE) or_return
+    c.get(con,"showmove","0",0) or_return
+    if p.own.menu do c.set(con,"in_joystick","1",.Engine) or_return
+    if !p.own.missing_game do return .None
+    c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
+        p:=owner(con.host)
+        if p.own.walking { p.own.session.noclip=!p.own.session.noclip }
+        else { c.say(con,"Load a map first.\n") }
+        return .None
+    })
+    return .None
+}
+
+own_input :: proc(p:^Program) {
+    h:=&p.shell
+    h.disconnected=false
+    sh.set_catcher(h,2)
+    h.module_key=proc(h:^sh.Shell,k:int,down:bool) {
+        if !down do return
+        if h.catcher&1!=0 {
+            if k==27 do sh.toggle(h)
+            return
+        }
+        own.key(&owner(h).own.session,&h.console,k)
+    }
+    h.module_mouse=proc(h:^sh.Shell,dx,dy:i32) {
+        if h.catcher&1!=0 do return
+        s:=&owner(h).own.session
+        if s.page!=.Walk do return
+        rate:=sh.value(h,"sensitivity")
+        s.yaw-=f32(dx)*rate*sh.value(h,"m_yaw")
+        s.pitch=clamp(s.pitch+f32(dy)*rate*sh.value(h,"m_pitch"),-89,89)
+    }
+}
+
+own_assets :: proc(p:^Program)->core.Kind {
+    s,r:=&p.own.session,&p.modules.media.render
+    s.font=p.overlay.font
+    if r.register_shader_no_mip!=nil {
+        s.white=r.register_shader_no_mip(r.data,"$whiteimage") or_return
+        if own.has(&p.fs,"menu/background.tga") do s.background=r.register_shader_no_mip(r.data,"menu/background") or_return
+        if own.has(&p.fs,"menu/cursor.tga") do s.cursor=r.register_shader_no_mip(r.data,"menu/cursor") or_return
+        if p.upload!=nil && !own.has(&p.fs,"gfx/2d/bigchars.tga") {
+            s.font=p.upload(p,15,"fallback",256,256,own.emergency_font()) or_return
+            p.overlay.font=s.font
+            p.overlay.background,p.overlay.white=s.white,s.white
+        }
+    }
+    if s.background==0 do s.background=s.white
+    for path,i in ([2]string{"menu/move.wav","menu/select.wav"}) {
+        if own.has(&p.fs,path) do s.sounds[i]=register_sound(p,path)
+    }
+    own_input(p)
+    return .None
+}
+
+own_menu :: proc(p:^Program)->core.Kind {
+    own.clear(&p.own.session)
+    own_assets(p) or_return
+    s:=&p.own.session
+    own.catalog(s,&p.fs,&p.modules.media.render) or_return
+    if msg:=get(p,"com_errorMessage"); msg!="" {
+        c.replace(&s.message,msg)
+        c.set(&p.shell.console,"com_errorMessage","",.Engine) or_return
+    }
+    if s.message!="" do c.say(&p.shell.console,"%s\n",s.message)
+    return end_level(p)
+}
+
+own_map :: proc(p:^Program,name:string)->core.Kind {
+    path:=fmt.aprintf("maps/%s.bsp",name)
+    defer delete(path)
+    if !files.safe_path(name) || !own.has(&p.fs,path) do return fail(p,fmt.tprintf("Map not found: %s",name))
+    defer {
+        e:=&p.engine.errors
+        if e.pending==.Drop {
+            msg:=fmt.tprintf("Cannot load %.28s. %.56s. Choose another map.",name,string(e.message[:e.length]))
+            e.length=copy(e.message[:],msg)
+            e.message[e.length]=0
+        }
+    }
+    p.own.walking=true
+    begin_level(p) or_return
+    r:=&p.modules.media.render
+    if r.load_world==nil do return fail(p,"Map display unavailable")
+    r.load_world(r.data,path) or_return
+    s:=&p.own.session
+    s.path=strings.clone(name)
+    w:=&p.modules.collision
+    if p.display!=nil { w=&p.display.scene.bsp }
+    else { sh.load_world(&p.modules,path) or_return }
+    own.start(s,w,r,&p.engine.errors) or_return
+    own_assets(p) or_return
+    c.set(&p.shell.console,"mapname",name,.Engine) or_return
+    return end_level(p)
+}
+
+own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
+    s,h,m:=&p.own.session,&p.shell,&p.modules.media
+    p.real+=elapsed
+    h.realtime=i32(p.real)
+    if d:=p.display; d!=nil && d.resize_at!=0 {
+        sync_dimensions(p)
+    }
+    if s.cue!=0 {
+        id:=s.sounds[s.cue-1]
+        if id>0 do sound.start(&p.audio.mixer,effect(&p.audio,id),0,1,p.real,nil,true)
+        s.cue=0
+    }
+    animate_console(p,elapsed)
+    begin_frame(p) or_return
+    if p.own.walking {
+        own.tick(s,h,elapsed)
+        own.view(s,&m.render,&m.config,h) or_return
+    }
+    own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
+    present(p) or_return
+    pump(p)
+    return .None
+}
+
+own_pointer :: proc(p:^Program,ev:^sdl.Event) {
+    s:=&p.own.session
+    if s.page==.Walk || p.shell.catcher&1!=0 do return
+    x,y:f32
+    if ev.type==.MOUSE_MOTION { x,y=ev.motion.x,ev.motion.y }
+    else if ev.type==.MOUSE_BUTTON_DOWN { x,y=ev.button.x,ev.button.y }
+    else { return }
+    w,h:i32
+    if !sdl.GetWindowSize(p.display.window,&w,&h) || w<=0 || h<=0 do return
+    d:=own.canvas(nil,s,w,h)
+    own.pointer(s,(x-d.left)/d.scale,(y-d.top)/d.scale)
+}
+
+walking :: proc(p:^Program)->bool { return p.own.session.page==.Walk }
+
+end_own :: proc(p:^Program) {
+    if !p.own.menu && !p.own.walking do return
+    p.shell.module_key,p.shell.module_mouse=p.own.key,p.own.mouse
+    own.clear(&p.own.session)
+    p.own.walking=false
+}

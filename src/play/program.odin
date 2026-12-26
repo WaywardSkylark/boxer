@@ -15,6 +15,7 @@ import "../sound"
 
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
+    own:Local,
     monitor:Monitor,
     display:^Display,
     overlay:Overlay,
@@ -169,15 +170,12 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     c.get(con,"password","",c.USERINFO) or_return
     settings(con,args,false) or_return
+    choose_base(p) or_return
     c.developer_commands(con)
     mount_games(p,get(p,"fs_game")) or_return
     print(s,core.BUILD+"\n")
-    ui,found:=files.open(&p.fs,"vm/ui.qvm")
-    if !found {
-        return core.raise_error(&p.engine.errors,.Fatal,fmt.tprintf("Quake III Arena was not found in \"%s\".\nCopy this program into the folder which holds baseq3, or start it with +set fs_basepath and that folder.",get(p,"fs_basepath")))
-    }
-    files.close(&ui)
-    bind_socket(p) or_return
+    if p.own.menu || p.own.missing_game do own_settings(p) or_return
+    if !p.own.missing_game do bind_socket(p) or_return
     sv.init(&p.server,&p.local,&p.mounts,8,con) or_return
     sv.dedicated(&p.server) or_return
     p.server.observer=con
@@ -202,6 +200,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     }
     actual.host,actual.cinematic=p,movie_call
     sh.attach(h,s,&p.engine,&p.fs,actual)
+    p.own.key,p.own.mouse=s.module_key,s.module_mouse
     h.product_key,h.save_product_key,h.check_product_key=product_key,save_product_key,check_product_key
     h.game_command=game_command
     h.browser=sh.Browser{host=p,update=update_pings,status=status,cache=cache}
@@ -229,7 +228,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     con.modified &~= c.ARCHIVE
     // Com_AddStartupCommands excludes +set assignments. An explicit
     // action takes precedence and leaves the first-run flag untouched.
-    if con.used==queued {
+    if !p.own.menu && con.used==queued {
         c.add(con,"cinematic idlogo.RoQ\n")
         if number(p,"com_introplayed")==0 {
             c.set(con,"com_introplayed","1",.Engine) or_return
@@ -267,6 +266,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
     p.shell.disconnected=p.client.state==.Offline
     if !p.shell.disconnected do sh.set_catcher(&p.shell,0)
     begin_level(p) or_return
+    if p.own.menu do return own_menu(p)
     sh.start_ui(&p.modules,false) or_return
     core.mark(&p.engine.hunk)
     if activate do sh.invoke(&p.modules.ui.image,7,1) or_return
@@ -274,6 +274,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 }
 
 leave :: proc(p:^Program,keep_ui:=false)->core.Kind {
+    end_own(p)
     p.shell.console.remote=false
     stop_downloads(p)
     stop_record(p)
@@ -318,5 +319,5 @@ fail :: proc(p:^Program,msg:string)->core.Kind {
 
 current_game :: proc(p:^Program)->string {
     game:=get(p,"fs_game")
-    return game=="" ? "baseq3" : game
+    return game=="" ? base_game(p) : game
 }
