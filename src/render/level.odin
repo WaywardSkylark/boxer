@@ -11,11 +11,12 @@ import fs "../files"
 import engine "../core"
 
 Map_State :: struct {
+	cells:Cell_Store,
 	scene: ^ms.Scene,
 	loading:bool,
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
-	fixed:Buffer,
+	fixed,packed:Buffer,
 	pipelines:[dynamic]vk.Pipeline,
 	format:vk.Format,
 	white,fog,dlight:int,
@@ -27,6 +28,8 @@ Map_State :: struct {
 }
 
 free_map :: proc(r: ^Renderer) {
+	free_cells(r)
+	free_buffer(r.device,&r.level.packed)
 	free_buffer(r.device,&r.level.fixed)
 	for &b in r.level.vertices do free_buffer(r.device,&b)
 	free_pipelines(r)
@@ -53,6 +56,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		check(r,vk.QueueWaitIdle(r.queue),"Finish loading views") or_return
 		for &b in l.vertices do free_buffer(r.device,&b)
 		for &b in l.indices do free_buffer(r.device,&b)
+		if level.reverse_depth do free_pipelines(r)
 		l.loading=false
 	} else {
 		l.scene=level
@@ -62,6 +66,11 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		vertices:=ms.pack_world(level)
 		defer delete(vertices)
 		if len(vertices)>0 do upload_vertices(r,&l.fixed,mem.slice_to_bytes(vertices)) or_return
+	}
+	{
+		indices:=ms.pack_indices(level)
+		defer delete(indices)
+		if len(indices)>0 do upload_vertices(r,&l.packed,mem.slice_to_bytes(indices),true) or_return
 	}
 	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
@@ -161,7 +170,8 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	}
 	offset:vk.DeviceSize
 	bound:vk.Buffer
-	vk.CmdBindIndexBuffer(cmd,b.handle,0,.UINT32)
+	index_buffer:=b.handle
+	vk.CmdBindIndexBuffer(cmd,index_buffer,0,.UINT32)
 	last:=-1
 	camera:=&l.camera
 	span:=0
@@ -178,7 +188,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			if view.clear_depth && rect.extent.width!=0 && rect.extent.height!=0 {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
 				if has_stencil(r) && !r.target.measure do clear.aspectMask+={.STENCIL}
-				clear.clearValue.depthStencil={1,0}
+				clear.clearValue.depthStencil={s.reverse_depth ? 0 : 1,0}
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
 				if view.flash!=0 {
@@ -188,16 +198,25 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 					vk.CmdClearAttachments(cmd,1,&color,1,&area)
 				}
 			}
+			if view.world_view && len(l.cells.slots)>0 {
+				draw_cells(r,cmd,camera)
+				bound=0
+				last= -1
+				index_buffer=0
+			}
 		}
 		if i==len(s.batches) {break}
 		batch:=s.batches[i]
 		if s.settings.debug_sort>0 && batch.sort>s.settings.debug_sort {continue}
-		if set_depth_range(&vp,batch.sky,batch.weapon) {
+		if set_depth_range(&vp,batch.sky,batch.weapon,s.reverse_depth) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
-			if s.modes[batch.mode].offset do vk.CmdSetDepthBias(cmd,s.settings.units,0,s.settings.factor)
+			if s.modes[batch.mode].offset {
+				sign:=f32(s.reverse_depth ? -1 : 1)
+				vk.CmdSetDepthBias(cmd,sign*s.settings.units,0,sign*s.settings.factor)
+			}
 			last=batch.mode
 		}
 		mvp:=batch.sky ? camera.sky : camera.transform
@@ -217,15 +236,21 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			vk.CmdBindVertexBuffers(cmd,0,1,&buffer,&offset)
 			bound=buffer
 		}
+		ib:=batch.resident ? l.packed.handle : b.handle
+		if index_buffer!=ib {
+			vk.CmdBindIndexBuffer(cmd,ib,0,.UINT32)
+			index_buffer=ib
+		}
 		vk.CmdDrawIndexed(cmd,batch.count,1,batch.first,batch.base,0)
 	}
 }
 
 // As in RB_StageIteratorSky, collapse depth after perspective division.
 // Setting clip z to w can still leave different depths across triangles.
-set_depth_range :: proc(vp:^vk.Viewport,sky,weapon:bool) -> bool {
+set_depth_range :: proc(vp:^vk.Viewport,sky,weapon:bool,reverse:=false) -> bool {
 	lo:=f32(sky ? 1 : 0)
 	hi:=f32(weapon && !sky ? 0.3 : 1)
+	if reverse do lo,hi=1-hi,1-lo
 	if vp.minDepth==lo && vp.maxDepth==hi {return false}
 	vp.minDepth,vp.maxDepth=lo,hi
 	return true

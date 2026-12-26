@@ -27,7 +27,7 @@ draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> e
 		if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 		c:Camera
 		c.transform={2/f32(g.config.width),0,0,-1,0,2/f32(g.config.height),0,-1,0,0,1,0,0,0,0,1}
-		append(&s.spans,Span{len(s.batches),c,0,0,g.config.width,g.config.height,false,0})
+		append(&s.spans,Span{len(s.batches),c,0,0,g.config.width,g.config.height,false,false,0})
 	}
 	clear(&s.scratch)
 	first:=len(s.indices)
@@ -143,9 +143,9 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	g.view_number+=1
-	c:=view_camera(r,s.settings.near)
+	c:=view_camera(r,s.settings.near,s.reverse_depth)
 	if r.flags&api.RDF_HYPERSPACE!=0 {
-		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,1+int(r.time&255)})
+		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,false,1+int(r.time&255)})
 		return clear_scene(g)
 	}
 	marked:=false
@@ -180,7 +180,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	g.view=&c
 	clear(&s.lines)
 	defer g.view=nil
-	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,0})
+	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,!sub && r.flags&api.RDF_NOWORLDMODEL==0 && !s.settings.no_world,0})
 	s.time=f32(r.time)*0.001
 	g.has_volume=false
 	s.text=r.text

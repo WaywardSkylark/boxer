@@ -2,6 +2,7 @@
 package mapscene
 
 import "core:testing"
+import "../api"
 import sh "../script"
 import world "../../world"
 
@@ -92,4 +93,74 @@ fixed_world_order :: proc(t:^testing.T) {
 	repacked:=pack_world(&s)
 	defer delete(repacked)
 	testing.expect(t,len(repacked)==0 && g.fixed_count==0 && s.max_indices==9)
+}
+
+@(test)
+resident_ranges :: proc(t:^testing.T) {
+	w:=world.World{models=[]world.Model{{surfaces=3}},indices=[]i32{0,1,2},
+		surfaces=[]world.Surface{{kind=3,indices=3},{kind=3,indices=3},{kind=3,indices=3}},
+		leaf_surfaces=[]i32{2,0,2,1},leaves=[]world.Leaf{{surfaces=4}}}
+	s:=Scene{w=&w}
+	defer destroy(&s)
+	s.faces=make([]Face,3)
+	for &f,i in s.faces {f.slot=u32(3*i);f.next= -1}
+	append(&s.leaf_order,0)
+	append(&s.groups,Group{fixed_count=1,fog_mode= -1})
+	g:=&s.groups[0]
+	g.program.count=1
+	g.program.sort=3
+	g.passes[0].fixed=1
+	data:=pack_indices(&s)
+	defer delete(data)
+	testing.expect(t,len(data)==9)
+	for x,j in ([9]u32{6,7,8,0,1,2,3,4,5}) do testing.expect(t,data[j]==x)
+	reserve(&s.batches,3)
+	s.faces[2].next=0
+	testing.expect(t,resident_group(&s,g,2))
+	testing.expect(t,len(s.batches)==1 && s.batches[0].resident && s.batches[0].count==6)
+	clear(&s.batches)
+	s.faces[2].next=1
+	testing.expect(t,resident_group(&s,g,2))
+	testing.expect(t,len(s.batches)==2 && s.batches[1].first==6)
+	s.read_depth=true
+	testing.expect(t,!resident_group(&s,g,2))
+}
+
+@(test)
+distant_depth :: proc(t:^testing.T) {
+	r:=api.Refdef{fov_x=90,fov_y=65,view_axis={{1,0,0},{0,1,0},{0,0,1}}}
+	for step in 0..<256 {
+		r.view_origin.x=f32(step)*0.125
+		c:=view_camera(&r,4,true)
+		z:=c.transform[2,3]
+		testing.expect(t,z==4 && c.transform[2,0]==0 && c.transform[3,0]==1)
+		d:=f32(65000)+c.transform[3,3]
+		testing.expect(t,z/d>z/(d+0.125) && z/d>0)
+	}
+}
+
+@(test)
+inline_visibility :: proc(t:^testing.T) {
+	e:=api.Entity{origin={10,20,0},axis={{1,0,0},{0,1,0},{0,0,1}}}
+	c:=camera(View{},1)
+	b:=world.Bounds{{-15,-1,-1},{1,1,1}}
+	testing.expect(t,outside_model(&c,&e,b))
+	e.axis={{0,1,0},{-1,0,0},{0,0,1}}
+	testing.expect(t,!outside_model(&c,&e,b))
+}
+
+@(test)
+reverse_exit_plane :: proc(t:^testing.T) {
+	r:=api.Refdef{view_origin={-10,2,5},view_axis={{1,0,0},{0,1,0},{0,0,1}},fov_x=90,fov_y=75}
+	e:=api.Entity{kind=.Portal_Surface,axis=r.view_axis}
+	for mirror in ([2]bool{true,false}) {
+		if !mirror do e.old_origin={100,0,0}
+		f:=portal_view(&r,&e,{-1,0,0},0).camera
+		b:=portal_view(&r,&e,{-1,0,0},0,4,true).camera
+		testing.expect(t,f.mirror==mirror && b.mirror==mirror)
+		for i in 0..<4 {
+			testing.expect(t,b.transform[3,i]==f.transform[3,i])
+			testing.expect(t,b.transform[2,i]==f.transform[3,i]-f.transform[2,i])
+		}
+	}
 }

@@ -216,7 +216,7 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
         }
     }
     r.load_world(r.data,path) or_return
-    if p.display!=nil { w=&p.display.scene.bsp }
+    if p.display!=nil { w=&p.display.scene.bsp; p.display.scene.scene.reverse_depth=true }
     else { sh.load_world(&p.modules,path) or_return }
     own.start(s,w,r,&p.engine.errors) or_return
     own.start_cells(s,&p.fs,&p.engine.errors) or_return

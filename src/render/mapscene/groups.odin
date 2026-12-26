@@ -155,6 +155,7 @@ write_stage :: proc(s:^Scene,src,g:^Group,p:^sh.Stage,image:int,dst:[]Draw_Verte
 
 emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	g:=brush_shader(src)
+	if s.index_ranges!=nil && g==src && resident_group(s,g,head) {return}
 	program:=&g.program
 	t:=s.time-g.time_offset
 	if program.clamp_time>0 do t=min(t,program.clamp_time)
@@ -205,14 +206,14 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 		if s.settings.lightmap && i>0 && program.stages[i-1].lightmap {break}
 		image:=pass.pictures[animation(&p,t)]
 		if fixed && pass.fixed!=0 {
-			append(&s.batches,Batch{image,u32(packed_first),u32(count),false,pass.mode,i32(pass.fixed-1),program.sort,false,g.shader_order,true})
+			append(&s.batches,Batch{image,u32(packed_first),u32(count),false,pass.mode,i32(pass.fixed-1),program.sort,false,g.shader_order,true,false})
 			continue
 		}
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
 		dst:=s.output[base:]
 		write_stage(s,src,g,&p,image,dst,s.scratch[:],c,t)
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order,false})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order,false,false})
 	}
 	if s.settings.tris || s.settings.normals do mesh_lines(s,first,count,nil)
 	if lit do project_lights(s,g,first,count,nil,head,!compact)
@@ -220,6 +221,6 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 		fog:=&s.fogs[src.fog]
 		base:=len(s.output)
 		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order,false})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order,false,false})
 	}
 }

@@ -112,6 +112,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	reserve(&s.spans,256)
 	reserve(&s.batches,cap(s.batches)*(1+int(g.portals))+16384)
 	reserve(&s.scratch,max(len(s.vertices),8192))
+	s.owner=g
 	g.ready=true
 	return .None
 }

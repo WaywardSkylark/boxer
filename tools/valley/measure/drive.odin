@@ -44,6 +44,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
         os.exit(2)
     }
     path:[dynamic]move.Vec
+    defer delete(path)
     for v in views do if v.name=="path" do append(&path,v.eye)
     errors:=&p.engine.errors
     folder:=fmt.tprintf("%s/base/maps/%s",os.args[1],s.path)
@@ -51,6 +52,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
         // Every cell there is now goes, and then the files leave the system's memory.
         own.stop_cells(s)
         list,err:=os.read_all_directory_by_path(folder,context.allocator)
+        defer os.file_info_slice_delete(list,context.allocator)
         count:=0
         for f in list do if strings.has_suffix(f.name,".bsp") && forget(f.fullpath) do count+=1
         if err!=nil || count<len(list) || count==0 {
@@ -80,6 +82,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
     fmt.printf(", all %d cells after %.0f ms, %.1f MB\n",s.valley.report.ready,milliseconds(from),megabytes(s.valley.report.bytes))
 
     quiet,busy,walks:[dynamic]f64
+    defer { delete(quiet); delete(busy); delete(walks) }
     late,no_ground,changes,most:=0,0,0,0
     begin:=time.tick_now()
     k:=0
@@ -108,11 +111,13 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
     fmt.printf("drive: %d pictures, %.1f km, %d changes of cells, at most %.1f MB; %d waiting for ground, %d without ground, %d late\n",
         k,f64(k)*30/RATE/1000,changes,megabytes(most),s.valley.held,no_ground,late)
     all:=slice.concatenate([][]f64{quiet[:],busy[:]})
+    defer delete(all)
     percentiles("cells, every picture",all)
     percentiles("cells, nothing changed",quiet[:])
     percentiles("cells, some changed",busy[:])
     percentiles("walk",walks[:])
     reads,loads:[dynamic]f64
+    defer { delete(reads); delete(loads) }
     for e in s.valley.entries do if e.loads>0 {
         append(&reads,time.duration_milliseconds(e.read))
         append(&loads,time.duration_milliseconds(e.took))
