@@ -11,7 +11,7 @@ import "../render"
 Screenshot :: struct {
     pending,jpg,silent:bool,
     name:[192]byte,
-    length:int,
+    length,number:int,
 }
 
 request_shot :: proc(p:^Program,args:[]string) {
@@ -38,14 +38,25 @@ shot_path :: proc(p:^Program,shot:^Screenshot,buf:[]byte)->string {
     if shot.length>0 {
         return fmt.bprintf(buf,"%s/screenshots/%s.%s",game,string(shot.name[:shot.length]),ext)
     }
-    for i in 0..<10000 {
+    numbers:=p.display.shot_numbers[game]
+    start:=numbers[int(shot.jpg)]
+    for i in start..<10000 {
         name:=fmt.bprintf(buf,"%s/screenshots/shot%04d.%s",game,i,ext)
         path:=strings.join([]string{p.fs.home,name},"/")
         exists:=os.exists(path)
         delete(path)
-        if !exists do return name
+        if !exists {shot.number=i;return name}
     }
     return ""
+}
+
+shot_saved :: proc(p:^Program,shot:^Screenshot) {
+    if shot.length!=0 do return
+    game:=current_game(p)
+    numbers,found:=p.display.shot_numbers[game]
+    if !found do game=strings.clone(game)
+    numbers[int(shot.jpg)]=shot.number+1
+    p.display.shot_numbers[game]=numbers
 }
 
 save_shot :: proc(p:^Program) {
@@ -58,7 +69,8 @@ save_shot :: proc(p:^Program) {
     if path=="" || !render.encode_frame(&d.gpu.target,d.shot.jpg,number(p,"r_screenshotJpegQuality"),&bytes) ||
        !files.try_write_home(&p.fs,path,bytes[:]) {
         c.say(con,"Could not save screenshot\n")
-    } else if !d.shot.silent {
-        c.say(con,"Wrote %s\n",path)
+    } else {
+        shot_saved(p,&d.shot)
+        if !d.shot.silent do c.say(con,"Wrote %s\n",path)
     }
 }

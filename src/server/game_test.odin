@@ -227,3 +227,45 @@ quiet_restart :: proc(t:^testing.T) {
     bot_command(s,0,"say hello")
     testing.expect_value(t,commands,1)
 }
+
+@(test)
+sector_order :: proc(t: ^testing.T) {
+    g := new(Game)
+    defer free(g)
+    ents: [4]Shared
+    g.entities = (cast([^]byte)&ents)[:size_of(ents)]
+    g.count,g.stride = len(ents),size_of(Shared)
+    g.world.model_count = 1
+    g.world.model_bounds = proc(w: rawptr,n: int) -> Bounds {
+        return {{-128,-128,-128},{128,128,128}}
+    }
+    // The last two items overlap one pickup range. Whichever links last
+    // can fill the player's health and prevent pickup of the other.
+    for &e,i in ents {
+        e.state.number = i32(i)
+        e.contents = 1
+        e.mins,e.maxs = {-15,-15,-15},{15,15,15}
+    }
+    ents[0].origin = {0,-30,0}
+    ents[1].origin = {0,30,0}
+    ents[2].origin = {-24,0,0}
+    ents[3].origin = {24,0,0}
+    for &e in ents do link_entity(g,&e)
+    lo,hi := Vec{-40,-40,-52},Vec{40,40,52}
+    out: [4]i32
+    testing.expect(t,area_entities(g,lo,hi,out[:])==4 && out==[4]i32{3,2,1,0})
+    link_entity(g,&ents[2])
+    testing.expect(t,area_entities(g,lo,hi,out[:1])==1 && out[0]==2)
+    unlink_sector(g,&g.links[2])
+    unlink_sector(g,&g.links[2])
+    testing.expect(t,area_entities(g,lo,hi,out[:])==3 && out[0]==3)
+    g.world.trace = proc(w:rawptr,start,end:Vec,b:Bounds,model:int,mask:i32,capsule:bool)->Trace {
+        return {fraction=1}
+    }
+    g.world.temp_model = proc(w:rawptr,b:Bounds,capsule:bool)->int { return 0 }
+    g.world.transformed_trace = proc(w:rawptr,start,end:Vec,b:Bounds,model:int,mask:i32,origin,angles:Vec,capsule:bool)->Trace {
+        return {fraction=0.5}
+    }
+    hit,err := trace(nil,g,lo,hi,{},1023,1,false)
+    testing.expect(t,err==.None && hit.entity==3)
+}

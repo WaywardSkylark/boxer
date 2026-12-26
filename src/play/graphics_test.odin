@@ -144,11 +144,22 @@ numbered_shots :: proc(t:^testing.T) {
     files.init(&p.fs,&p.engine.errors,path)
     defer files.destroy(&p.fs)
     buf:[512]byte
+    p.display=new(Display)
+    defer close_display(p)
     shot:Screenshot
     name:=shot_path(p,&shot,buf[:])
     testing.expect(t,name=="baseq3/screenshots/shot0000.tga")
     testing.expect(t,files.try_write_home(&p.fs,name,[]byte{1}))
-    testing.expect(t,shot_path(p,&shot,buf[:])=="baseq3/screenshots/shot0001.tga")
+    name=shot_path(p,&shot,buf[:])
+    testing.expect(t,name=="baseq3/screenshots/shot0001.tga")
+    testing.expect(t,files.try_write_home(&p.fs,name,[]byte{2}))
+    shot_saved(p,&shot)
+    testing.expect(t,p.display.shot_numbers["baseq3"][0]==2)
+    name=shot_path(p,&shot,buf[:])
+    testing.expect(t,name=="baseq3/screenshots/shot0002.tga")
+    testing.expect(t,files.try_write_home(&p.fs,name,[]byte{3}))
+    shot_saved(p,&shot)
+    testing.expect(t,p.display.shot_numbers["baseq3"][0]==3)
     shot.jpg=true
     testing.expect(t,shot_path(p,&shot,buf[:])=="baseq3/screenshots/shot0000.jpg")
 }

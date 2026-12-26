@@ -36,6 +36,7 @@ Game :: struct {
     module: vm.Module,
     world: World,
     links: [1024]Link,
+    heads: [31]i32,
     tokens: string,
     entities,players,initial: []byte,
     count,stride,player_stride: int,
@@ -126,6 +127,7 @@ initialize_game :: proc(s: ^Server,g: ^Game,restart: bool) -> core.Kind {
         c.say(&s.console,"vm_game compilation unavailable, using interpreter.\n")
     }
     defer { if s.engine.errors.pending!=.None do vm.release(&g.module) }
+    g.heads = {}
     for &l in g.links do l = Link{areas={-1,-1},last=-1}
     g.tokens = g.world.entities
     s.game,s.event,s.view = g,game_event,game_view
