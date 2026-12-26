@@ -4,7 +4,7 @@
 package mapscene
 
 import "core:math"
-import "../md3"
+import md3 "../md3"
 import sh "../script"
 import world "../../world"
 

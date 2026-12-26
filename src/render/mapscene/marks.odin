@@ -6,7 +6,7 @@ package mapscene
 import engine "../../core"
 import world "../../world"
 import "../api"
-import "../md3"
+import md3 "../md3"
 
 Mark :: struct {
 	box:world.Bounds,

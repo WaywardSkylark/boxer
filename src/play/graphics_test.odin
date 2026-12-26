@@ -8,7 +8,7 @@ import "../files"
 import "../render"
 import "../render/api"
 import ms "../render/mapscene"
-import "../render/md3"
+import md3 "../render/md3"
 import sh "../render/script"
 import "../world"
 

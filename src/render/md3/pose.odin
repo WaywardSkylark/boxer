@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Adapted from Quake III Arena tr_surface.c, tr_mesh.c and tr_model.c.
 // Copyright (C) 1999-2005 Id Software, Inc.
-package md3
+package render_md3
 
 import "core:math"
 import "../api"

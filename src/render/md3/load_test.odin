@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-package md3
+package render_md3
 
 import "core:testing"
 import engine "../../core"
