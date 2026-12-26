@@ -187,3 +187,24 @@ entity_links :: proc(t: ^testing.T) {
     testing.expect(t,w.links==0 && update_entity(&lib,3,&e) && w.links==1)
     testing.expect(t,update_entity(&lib,3,nil) && w.links==0)
 }
+
+@(test)
+deep_navigation :: proc(t:^testing.T) {
+    m:=test_map(5)
+    nodes:[TREE_DEPTH+2]Node
+    seen:[len(nodes)]bool
+    visited:[3]bool
+    w:=Navigation{areas=m.areas[:],planes=m.planes[:],nodes=nodes[:],seen=visited[:]}
+    defer delete(w.scratch)
+    for i in 1..=TREE_DEPTH do nodes[i].children={-1,i32(i+1)}
+    nodes[TREE_DEPTH].children[1]=-2
+    testing.expect(t,tree(&w,seen[:],1,0))
+    m.planes[0].normal={1,0,0}
+    m.planes[0].dist=0
+    areas:[2]int
+    testing.expect(t,bbox_areas(&w,{-1,-1,-1},{1,1,1},areas[:])==2)
+    testing.expect(t,areas==[2]int{1,2})
+    seen={}
+    nodes[TREE_DEPTH].children[1]=TREE_DEPTH+1
+    testing.expect(t,!tree(&w,seen[:],1,0))
+}
