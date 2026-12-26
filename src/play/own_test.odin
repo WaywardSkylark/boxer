@@ -48,6 +48,7 @@ walk_controls :: proc(t:^testing.T) {
     sh.bind_key(h,'w',"+back")
     own_bindings(h)
     testing.expect(t,h.bindings['w']=="+back")
+    testing.expect(t,h.bindings[sh.key_number("PAD0_BACK")]=="toggle cg_thirdPerson")
     s:=&p.own.session
     s.page,s.noclip=.Walk,true
     own_input(p)

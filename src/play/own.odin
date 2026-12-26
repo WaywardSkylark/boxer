@@ -56,6 +56,7 @@ check_modules :: proc(p:^Program) {
 own_settings :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
+    c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
     // Before default.cfg and the saved profile, with command-line overrides
     // still to be reapplied. A saved zero must survive the next launch.
@@ -84,7 +85,7 @@ own_bindings :: proc(h:^sh.Shell) {
         {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
-        {"PAD0_START","togglemenu"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
+        {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
         {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},

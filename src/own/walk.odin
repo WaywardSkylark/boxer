@@ -99,6 +99,7 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
     }
     if !found do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: the map has no player start.",s.path))
     s.space={world=world,brushes=s.models[:]}
+    if r.register_model!=nil do s.figure=r.register_model(r.data,"models/player.md3") or_return
     page(s,.Walk)
     return .None
 }
@@ -121,14 +122,39 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     if things!=nil && after(things,&s.player,input)!=.None do s.valley.broken=true
 }
 
+// Behind the head, and nearer when something is in the way.
+behind :: proc(space:^Space,eye:move.Vec,axis:[3]move.Vec)->move.Vec {
+    t:=trace(space,eye,eye-axis[0]*110+{0,0,14},{-5,-5,-5},{5,5,5})
+    return t.solid ? eye : t.end
+}
+
+// The player as others see them: 56 units high standing, 40 crouched.
+figure :: proc(s:^Session)->api.Entity {
+    at:=s.player.pos-move.Vec{0,0,24}
+    e:=api.Entity{model=s.figure,origin=at,old_origin=at,axis=move.axes(s.yaw,0),renderfx=api.RF_MINLIGHT,shader_rgba={255,255,255,255}}
+    if s.player.crouch {
+        e.axis[2]*=40.0/56
+        e.non_normalized_axes=1
+    }
+    return e
+}
+
 view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     if r.render_scene==nil || cfg.width<=0 || cfg.height<=0 do return .None
     r.clear_scene(r.data) or_return
     for &b in s.models do r.add_entity(r.data,&b.entity) or_return
     draw_things(s.valley)
+    axis:=move.axes(s.yaw,s.pitch)
+    eye:=s.player.pos+move.Vec{0,0,move.eye(s.player)}
+    if sh.enabled(h,"cg_thirdPerson") && s.space.world!=nil {
+        head:=eye
+        eye=behind(&s.space,head,axis)
+        // From closer the camera would be inside it.
+        if e:=figure(s); s.figure!=0 && move.length(eye-head)>40 do r.add_entity(r.data,&e) or_return
+    }
     fov:=clamp(sh.value(h,"cg_fov"),60,130)
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,
-        view_origin=s.player.pos+move.Vec{0,0,move.eye(s.player)},view_axis=move.axes(s.yaw,s.pitch),
+        view_origin=eye,view_axis=axis,
         fov_x=fov,fov_y=math.atan(math.tan(fov*(math.PI/360))*f32(cfg.height)/f32(cfg.width))*(360/math.PI)}
     return r.render_scene(r.data,&def)
 }

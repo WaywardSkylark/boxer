@@ -79,3 +79,25 @@ near_objects :: proc(t:^testing.T) {
         testing.expect(t,hits>1000 && wet>50)
     }
 }
+
+// The camera stays behind the player, and in front of a wall that is nearer.
+@(test)
+camera_behind :: proc(t:^testing.T) {
+    planes:=[6]w.Plane{w.plane_of({-1,0,0},60),w.plane_of({1,0,0},-50),w.plane_of({0,-1,0},500),w.plane_of({0,1,0},500),
+        w.plane_of({0,0,-1},500),w.plane_of({0,0,1},500)}
+    sides:[6]w.Side
+    for &s,i in sides do s.plane=i32(i)
+    brushes:=[1]w.Brush{{bounds={{-60,-500,-500},{-50,500,500}},sides=sides[:],contents=1}}
+    models:=[2]w.Model{{},{brushes=1}}
+    shaders:=[1]w.Shader{{contents=1}}
+    nodes:=[1]w.Node{{plane=0,children={-1,-1}}}
+    leaves:[1]w.Leaf
+    world:=w.World{shaders=shaders[:],planes=planes[:],sides=sides[:],brushes=brushes[:],models=models[:],nodes=nodes[:],leaves=leaves[:]}
+    space:=Space{world=&world}
+    testing.expect_value(t,behind(&space,{},move.axes(0,0)).x,-110)
+    walls:=[1]Brush{{index=1,bounds={{-60,-500,-500},{-50,500,500}}}}
+    space.brushes=walls[:]
+    at:=behind(&space,{},move.axes(0,0)).x
+    testing.expectf(t,at>= -45 && at< -40,"%v",at)
+    testing.expect_value(t,behind(&space,{},move.axes(180,0)).x>100,true)
+}

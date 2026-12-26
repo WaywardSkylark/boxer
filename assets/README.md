@@ -5,7 +5,7 @@ and has its licence, GPL-2.0-or-later. Nothing comes from a game.
 
 | Package | From |
 |---|---|
-| boxer-base.pk3 | `base/` as it is, and the font, menu pictures and sounds that `make/` draws |
+| boxer-base.pk3 | `base/` as it is, and the font, menu pictures, sounds and player's figure that `make/` draws |
 | boxer-testmaps.pk3 | `testmaps/` as it is, the textures that `make/` draws, and `maps/`, compiled by OdinRay |
 
     ODINRAY=/path/to/odinray PAKDIN=/path/to/pakdin tools/make-paks.sh

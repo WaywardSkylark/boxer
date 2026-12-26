@@ -26,6 +26,8 @@ between running and walking. Space or A jumps or swims up. Ctrl or B
 crouches or swims down. Escape or Start pauses the walk. The console
 accepts `noclip`, `showmove 1` for position, speed and frame time,
 `showmove 0`, `map_restart 0` and `disconnect`.
+Back on a controller changes between first and third person; the setting is
+`cg_thirdPerson`, and `bind v "toggle cg_thirdPerson"` puts it on a key.
 
 A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
 after the walk (src/own/things.odin). With none near, the walk is the same to the bit.
