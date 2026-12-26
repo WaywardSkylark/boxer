@@ -315,12 +315,12 @@ triangles_of :: proc(m:^Map,model:int)->(count:int) {
     return
 }
 
-start_text :: proc(name:string,at:Point)->string {
-    return fmt.tprintf("{{\n\"classname\" \"worldspawn\"\n\"message\" \"%s\"\n}}\n{{\n\"classname\" \"info_player_start\"\n\"origin\" \"%.1f %.1f %.1f\"\n\"angle\" \"0\"\n}}\n\x00",
-        name,at.x,at.y,at.z+40)
+start_text :: proc(name:string,at:Point,lighting:="")->string {
+    return fmt.tprintf("{{\n\"classname\" \"worldspawn\"\n\"message\" \"%s\"\n%s}}\n{{\n\"classname\" \"info_player_start\"\n\"origin\" \"%.1f %.1f %.1f\"\n\"angle\" \"0\"\n}}\n\x00",
+        name,lighting,at.x,at.y,at.z+40)
 }
 
-write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
+write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point,lighting:string) {
     write_models(folder)
     // The list outlives the memory of the single cells.
     list:=strings.builder_make()
@@ -349,7 +349,7 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
         largest=max(largest,bytes)
         virtual.arena_free_all(&arena)
     }
-    base:=save(base_file(v,sky,clip),start_text("Test valley in cells",start),fmt.tprintf("%s/maps/%s.bsp",folder,name))
+    base:=save(base_file(v,sky,clip),start_text("Test valley in cells",start,lighting),fmt.tprintf("%s/maps/%s.bsp",folder,name))
     far:=far_file(v)
     bytes:=save(far,start_text("The test valley from afar",start),fmt.tprintf("%s/far.bsp",cells))
     path:=fmt.tprintf("%s/maps/%s.list",folder,name)

@@ -414,16 +414,24 @@ cameras :: proc(l:^Land,b:^strings.Builder)->(start:Point) {
 
 main :: proc() {
     if len(os.args)==3 && os.args[1]=="yard" { write_yard(os.args[2]); return }
-    usage :: "usage: valley yard FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in."
+    usage :: "usage: valley yard FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells] [--dusk MIX]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in. MIX enables haze from day (0) to dusk (1)."
+    args:=os.args
+    lighting:=""
+    if len(args)>=6 && args[len(args)-2]=="--dusk" {
+        mix,valid:=strconv.parse_f32(args[len(args)-1])
+        if !valid || !(mix>=0 && mix<=1) { fmt.eprintln(usage); os.exit(2) }
+        lighting=fmt.tprintf("\"boxerDusk\" \"%.6f\"\n",mix)
+        args=args[:len(args)-2]
+    }
     size:Size
     seed,objects:=0,600
-    cut:=len(os.args)==5 && os.args[4]=="cells"
-    ok:=len(os.args)==4 || len(os.args)==5
+    cut:=len(args)==5 && args[4]=="cells"
+    ok:=len(args)==4 || len(args)==5
     if ok {
-        for s in SIZES do if s.name==os.args[1] do size=s
-        seed,ok=strconv.parse_int(os.args[2])
+        for s in SIZES do if s.name==args[1] do size=s
+        seed,ok=strconv.parse_int(args[2])
         if cut do objects=0
-        if ok && len(os.args)==5 && !cut do objects,ok=strconv.parse_int(os.args[4])
+        if ok && len(args)==5 && !cut do objects,ok=strconv.parse_int(args[4])
     }
     if !ok || size.cells==0 || seed<0 || seed>1_000_000 || objects<0 || objects>1000 {
         fmt.eprintln(usage)
@@ -525,7 +533,7 @@ main :: proc() {
 
     views,entities:strings.Builder
     start:=cameras(l,&views)
-    fmt.sbprintf(&entities,"{{\n\"classname\" \"worldspawn\"\n\"message\" \"Test valley, %s\"\n}}\n",size.name)
+    fmt.sbprintf(&entities,"{{\n\"classname\" \"worldspawn\"\n\"message\" \"Test valley, %s\"\n%s}}\n",size.name,lighting)
     fmt.sbprintf(&entities,"{{\n\"classname\" \"info_player_start\"\n\"origin\" \"%.1f %.1f %.1f\"\n\"angle\" \"0\"\n}}\n",
         start.x,start.y,start.z+40)
     for t in separate {
@@ -537,7 +545,7 @@ main :: proc() {
     name:=fmt.tprintf("valley_%s",size.name)
     if cut {
         name=fmt.tprintf("%s_cells",name)
-        write_cells(v,os.args[3],name,sky,clip,start)
+        write_cells(v,os.args[3],name,sky,clip,start,lighting)
         path:=fmt.tprintf("%s/maps/%s.cameras",os.args[3],name)
         if err:=os.write_entire_file(path,views.buf[:]);err!=nil {
             fmt.eprintln("cannot write",path,err)
