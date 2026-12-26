@@ -18,13 +18,22 @@ layer reaches down by name, by a flag for one game, or by an import.
 **Fixed versions.** Boxer holds copies of Skylark's packages, the game holds a copy of Boxer. Each copy names its commit and is not edited.
 A project moves to a newer version when it chooses to.
 
-**The test.** Skylark's tests run without Boxer. Boxer builds and plays its test maps without a file of the game.
+**One copy of each library.** What Boxer uses of Skylark the game takes from its copy of Boxer. A second copy would be other types to the
+compiler. Only packages Boxer doesn't have get a copy of their own.
+
+**The test.** `tools/check-layers.sh` finds imports and names that don't belong. Skylark's tests run without Boxer.
+Boxer builds and plays its test maps without a file of the game.
 
 ## Still on the wrong side
 
+By file, for the check: `tools/layers-left.txt`.
+
 | Now in Boxer | Goes to |
 |---|---|
-| `walker/hare.odin`, `own/ride*`, `own/gauges*`, the player figure in `own/figure.odin` | Game |
-| The list of crates, barrels, lifts and trees in `things/catalogue.odin` | The list to the game, the way it works stays |
+| `walker/hare.odin`, `own/ride*`, `own/gauges*`, the keys and settings of the ride in `play/own.odin` | Game |
+| `own/figure.odin` | The model, its folder and its clips to the game. How a figure of three parts moves and is drawn stays |
+| `walker/walk.odin` | Stays. Its limits for slopes and speed go into `Design`, and with that to the game |
+| `play/machine_sound.odin` | `ride_sound` to the game, the sound of legs and motors stays |
+| The list of crates, barrels, lifts and trees in `things/catalogue.odin`, and which ground slips in `own/things.odin` | The game brings its own lists. Boxer keeps these for its test valley |
 | `tools/valley`: the Hare's course and trial | Game. The test valley stays |
 | `own/valley*`, `cells`, `moment`, `walk`, `things`, `menu` | Stay, under names that say what they are |
