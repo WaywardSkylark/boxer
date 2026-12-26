@@ -244,3 +244,7 @@ and writes the neighbouring triangles into the rim. The small meshes
 double as far pieces. The rest check sweeps a standing 2.6 × 1.5 × 3 m
 box at each start, walks the approaches, compares stopping distances at
 6 m/s and checks thrown crates against the walk brushes at 60 Hz.
+Then the two-legged machine (src/walker) walks the strip at 2 m/s with a stop on
+each ground, and rounds the turn at 1 and 1.5 m/s. It fails if the machine falls
+or leaves the lane. The word `contacts` after `yard` prints every touch of a foot
+with ground that isn't level.

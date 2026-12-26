@@ -6,6 +6,7 @@ import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:slice"
+import "core:strings"
 import "core:testing"
 import "../lib/physics"
 
@@ -17,10 +18,10 @@ Yard :: struct {
 	m: Machine,
 	d: Design,
 }
-yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0) {
+yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0, grip: f32 = 0.9) {
 	y.d = HARE
 	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
-	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = 0.9}}
+	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = grip}}
 	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
 	testing.expect_value(t, err, physics.Error.None)
 	at := [3]f32{0, 0, f32(height_over_ground(&y.d, rod) + above) * METRE}
@@ -120,8 +121,10 @@ lands_on_its_feet :: proc(t: ^testing.T) {
 		hold(t, &y, 1200, &seen)
 		end, tilt := chassis(&y)
 		b := y.m.power.book
-		log.infof("fall of %.1f m: hips down to %.2f, then %.2f; leans %.1f at most, %.1f at last; joint %v opened %.0f mm; lock %.2f kJ, dampers %.2f, stops %.2f, rounding %.3f",
-			from, seen.lowest, end, seen.tilt, tilt, seen.joint, seen.open * 1e3, b.lost[.Lock] / 1e3, b.lost[.Damping] / 1e3, b.lost[.Stops] / 1e3, b.rounding / 1e3)
+		log.infof("fall of %.1f m: hips down to %.2f, then %.2f; leans %.1f at most, %.1f at last; joint %v opened %.0f mm; lock %.2f kJ, dampers %.2f, stops %.2f, give %.2f, rounding %.3f",
+			from, seen.lowest, end, seen.tilt, tilt, seen.joint, seen.open * 1e3, b.lost[.Lock] / 1e3, b.lost[.Damping] / 1e3, b.lost[.Stops] / 1e3, b.lost[.Give] / 1e3, b.rounding / 1e3)
+		fell := WEIGHT * (from + 0.6 - y.m.power.legs[0].rod)
+		testing.expect(t, b.lost[.Give] > 0 && b.lost[.Give] < 0.25 * fell && b.rounding > -0.01 * fell && b.rounding < 0.1 * fell)
 		testing.expect(t, seen.tilt < 5 && tilt < 0.2 && end > 1.2)
 		testing.expect(t, seen.open < 0.04)
 		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
@@ -152,4 +155,18 @@ goes_on_the_same_after_loading :: proc(t: ^testing.T) {
 	defer delete(two)
 	testing.expect(t, slice.equal(one, two) && a.m == b.m)
 	log.infof("checksum %x", hash.crc64_xz(one))
+}
+
+// Only joints, valves and locks move the machine. No line of the package may move a body in any other way.
+@(test)
+nothing_moves_it_from_outside :: proc(t: ^testing.T) {
+	seen := 0
+	for file in #load_directory(".") {
+		if !strings.has_suffix(file.name, ".odin") || strings.has_suffix(file.name, "_test.odin") do continue
+		seen += 1
+		for call in ([]string{"push", "set_motion", "set_place", "set_gravity"}) {
+			testing.expectf(t, !strings.contains(string(file.data), strings.concatenate({"physics.", call}, context.temp_allocator)), "%v calls %v", file.name, call)
+		}
+	}
+	testing.expect(t, seen >= 4)
 }

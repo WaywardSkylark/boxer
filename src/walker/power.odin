@@ -45,6 +45,7 @@ Power_Def :: struct {
 	piston:         f64,        // square metres
 	stroke:         f64,        // metres the rod comes out
 	dead:           f64,        // metres of cylinder behind the piston when the rod is in
+	vent:           f64,        // the same for the way out, which is much wider: a swinging leg has to breathe
 	valve:          f64,        // air through an open valve: joules a second for each pascal of difference
 
 	spring:         f64,        // newton for each metre
@@ -75,10 +76,12 @@ Loss :: enum u8 {
 	Lock,                  // it slips when the spring is at its end
 	Damping,               // in the legs' sliders
 	Stops,                 // joints that came to their end
+	Give,                  // joints and ground give some millimetres while the load changes, and physics moves the bodies there
+	                       // without counting it as speed. Goes with the square of that way, finer sub-steps change nothing
 }
 Book :: struct {
 	motors, legs: f64,          // given to the bodies, less what those gave back
-	lost:         [Loss]f64,    // each only grows, but .Stops: a motor that presses against one gets back there what it gives
+	lost:         [Loss]f64,    // each only grows, but .Stops, where a motor that presses gets back what it gives, and .Give within a landing
 	rounding:     f64,          // the leg's force is a straight line within a step, the air's isn't
 }
 
@@ -164,7 +167,7 @@ before_step :: proc "contextless" (p: ^Power, d: ^Power_Def, orders: [LEGS]Leg_O
 		if order.empty > 0 {
 			had := in_cylinder(d, leg^)
 			room := room_behind(d, leg.rod)
-			leg.air -= through(leg.air - OUTSIDE * room, d.valve * min(order.empty, 1) * h / room)
+			leg.air -= through(leg.air - OUTSIDE * room, d.vent * min(order.empty, 1) * h / room)
 			p.book.lost[.Used_Air] += had - in_cylinder(d, leg^)
 		}
 		if !leg.locked {
@@ -199,7 +202,8 @@ after_step :: proc "contextless" (p: ^Power, d: ^Power_Def, lengths, work: [LEGS
 	for &leg, i in p.legs {
 		had := in_cylinder(d, leg) + in_spring(d, leg)
 		rod := rod_at(d, leg, lengths[i])
-		if leg.locked && rod < leg.rod {
+		slips := leg.locked && rod < leg.rod
+		if slips {
 			// The lock let the rod follow under all of the spring's force. What didn't go into the air is heat.
 			behind := in_cylinder(d, leg)
 			heat := d.spring * (rod - lengths[i]) * (leg.rod - rod)
@@ -211,22 +215,26 @@ after_step :: proc "contextless" (p: ^Power, d: ^Power_Def, lengths, work: [LEGS
 		leg.rod, leg.length = rod, lengths[i]
 		gave := had - in_cylinder(d, leg) - in_spring(d, leg)
 		p.book.legs += work[i]
-		p.book.rounding += gave - work[i]
+		// Behind a lock that holds, the force is that straight line exactly: what is missing then isn't rounding.
+		if leg.locked && !slips do p.book.lost[.Give] += gave - work[i]
+		else do p.book.rounding += gave - work[i]
 	}
 }
 
 // ---- Electricity
 
-// The torque each motor may use in the coming step, for those it is asked for and the speeds it turns at.
-motor_limits :: proc "contextless" (p: ^Power, d: ^Power_Def, motors: []Motor_Def, asked, speeds, most: []f64, dt: f64) {
+// The torque each motor may use in the coming step, for those it is asked for and the speeds it turns at. `likely` is what it
+// will about need of it: all of them together have to stay under the peak.
+motor_limits :: proc "contextless" (p: ^Power, d: ^Power_Def, motors: []Motor_Def, asked, likely, speeds, most: []f64, dt: f64) {
 	watts := f64(0)
 	for m, i in motors {
 		speed := abs(speeds[i])
 		most[i] = min(abs(asked[i]), m.torque)
 		if asked[i] * speeds[i] > 0 do most[i] = min(most[i], m.torque * clamp(2 - 2 * speed / m.fastest, 0, 1))
-		part := most[i] / m.torque
+		need := min(abs(likely[i]), most[i])
+		part := need / m.torque
 		watts += m.heat * part * part
-		if asked[i] * speeds[i] > 0 do watts += most[i] * speed
+		if asked[i] * speeds[i] > 0 do watts += need * speed
 	}
 	share := f64(1)
 	if watts > d.motors_peak do share = d.motors_peak / watts

@@ -17,14 +17,22 @@ HARE_POWER :: Power_Def {
 	stroke      = 0.6,
 	dead        = 0.08,
 	valve       = 0.03,
+	vent        = 1,
 
 	spring      = 60e3,
 	travel      = 0.25,
 }
-HARE_HIP_FORWARD  :: Motor_Def{torque = 1500, fastest = 12, heat = 3000}
-HARE_HIP_SIDEWAYS :: Motor_Def{torque = 1500, fastest = 12, heat = 3000}
-HARE_HIP_TURN     :: Motor_Def{torque = 500, fastest = 12, heat = 1000}
+// The hips turn slowly and hold much, so their gears are slow: at half the speed the same motor loses a quarter of the heat.
+HARE_HIP_FORWARD  :: Motor_Def{torque = 2400, fastest = 6, heat = 1200}      // swings a leg of 73 kg twice a second and holds the chassis against it
+HARE_HIP_SIDEWAYS :: Motor_Def{torque = 3500, fastest = 6, heat = 1750}     // on one leg up to 8000 N push 0.35 m beside the middle
+HARE_HIP_TURN     :: Motor_Def{torque = 800, fastest = 6, heat = 400}      // the swinging leg twists the chassis
 HARE_ANKLE        :: Motor_Def{torque = 800, fastest = 12, heat = 1600}     // with 400 it only comes back from a lean of about 3.5 degrees
+
+// Newton, and metres a second. Carries a part of the weight while it walks: on the springs alone each step ends lower than the
+// last. All its force up to 0.6 m/s, none at 1.2, so never more than 1.8 kW: too little to jump, that is the air's work. With
+// nothing on the foot it changes into a gear that is faster and weaker.
+HARE_LEG_LIFT     :: Motor_Def{torque = 3000, fastest = 1.2, heat = 1200}
+HARE_LEG_SWING    :: Motor_Def{torque = 600, fastest = 3, heat = 1200}
 
 HARE :: Design {
 	power   = HARE_POWER,
@@ -39,16 +47,18 @@ HARE :: Design {
 		.Lower = {mass = 18, middle = {0, 0, -0.82}, half = {0.045, 0.045, 0.26}},
 		.Foot  = {mass = 12, middle = {0.05, 0, -1.14}, half = {0.30, 0.06, 0.06}},
 	},
-	apart   = 0.45,
+	apart   = 0.35,          // as close as the chassis lets them: each step has to throw the weight from foot to foot
 	hip     = 0.35,
 	ankle   = 1.08,
 	joints  = {
 		.Sideways = {HARE_HIP_SIDEWAYS, -0.35, 0.6},
 		.Turn     = {HARE_HIP_TURN, -0.6, 0.6},
 		.Forward  = {HARE_HIP_FORWARD, -1.2, 1.2},
-		.Slide    = {},
+		.Slide    = {motor = HARE_LEG_LIFT},
 		.Ankle    = {HARE_ANKLE, -0.9, 0.9},
 	},
+	swings  = HARE_LEG_SWING,
+	gait    = {forward = 2, back = 0.45, aside = 0.4, turning = 0.6, pull = 0.5, gaining = 0.33, braking = 0.5, lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
 	damping = 600,
 	grip    = 0.9,
 }

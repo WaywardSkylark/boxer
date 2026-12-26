@@ -179,18 +179,26 @@ tank_fills_in_time_and_battery_pays :: proc(t: ^testing.T) {
 motors_stay_inside_their_power :: proc(t: ^testing.T) {
 	d := HARE_POWER
 	p := make_power(&d)
-	motors := []Motor_Def{HARE_HIP_FORWARD, HARE_HIP_FORWARD, HARE_ANKLE, HARE_HIP_TURN}
+	motors := []Motor_Def{HARE_HIP_FORWARD, HARE_HIP_FORWARD, HARE_HIP_SIDEWAYS, HARE_HIP_SIDEWAYS}
 	most: [4]f64
-	motor_limits(&p, &d, motors, {5000, -5000, 100, 10}, {5, -5, 0, 0}, most[:], DT)
-	watts := (most[0] + most[1]) * 5
+	motor_limits(&p, &d, motors, {5000, -5000, 5000, -5000}, {5000, -5000, 5000, -5000}, {3, -3, 3, -3}, most[:], DT)
+	watts := (most[0] + most[1] + most[2] + most[3]) * 3
 	for m, i in motors do watts += m.heat * (most[i] / m.torque) * (most[i] / m.torque)
-	testing.expect(t, watts <= d.motors_peak && watts > d.motors_peak * 0.5)
-	motor_limits(&p, &d, motors, {1500, 1500, 0, 0}, {12, -12, 0, 0}, most[:], DT)
+	testing.expect(t, watts <= d.motors_peak && watts > d.motors_peak * 0.5 && most[0] < motors[0].torque)
+	motor_limits(&p, &d, motors, {1500, 1500, 0, 0}, {1500, 1500, 0, 0}, {12, -12, 0, 0}, most[:], DT)
 	testing.expect_value(t, most[0], 0)          // as fast as it goes
 	testing.expect_value(t, most[1], 1500)       // but it brakes at any speed
 	p.battery = 0
-	motor_limits(&p, &d, motors, {1500, 1500, 0, 0}, {0, 0, 0, 0}, most[:], DT)
+	motor_limits(&p, &d, motors, {1500, 1500, 0, 0}, {1500, 1500, 0, 0}, {0, 0, 0, 0}, most[:], DT)
 	testing.expect_value(t, most[0], 0)
+
+	// A leg's motor alone can't make a jump: it never gives more than this.
+	for leg in ([]Motor_Def{HARE_LEG_LIFT, HARE_LEG_SWING}) do for speed := 0.0; speed < 4; speed += 0.05 {
+		p.battery = d.battery
+		motor_limits(&p, &d, {leg}, {1e5}, {0}, {speed}, most[:1], DT)
+		testing.expect(t, most[0] <= 3000 && most[0] * speed < 1801)
+	}
+	p.battery = 0
 
 	// Braking pays back a part, and none when the battery is full.
 	first := stored(&p, &d)
@@ -220,7 +228,7 @@ books_close_over_a_long_run :: proc(t: ^testing.T) {
 		fall(s, order)
 		motors := []Motor_Def{HARE_HIP_FORWARD}
 		most: [1]f64
-		motor_limits(&s.p, &s.d, motors, {1500 * turn}, {8 * turn * turn * turn}, most[:], DT)
+		motor_limits(&s.p, &s.d, motors, {1500 * turn}, {1500 * turn}, {8 * turn * turn * turn}, most[:], DT)
 		motor_step(&s.p, &s.d, motors[0], most[0] * 8 * abs(turn) * DT * (1 if turn > -0.3 else -1), most[0], DT)
 		compress(&s.p, &s.d, DT)
 	}
@@ -236,7 +244,7 @@ books_close_over_a_long_run :: proc(t: ^testing.T) {
 		if i >= 9_000 && i < 9_600 do orders[i - 9_000] = {order, turn}
 		before := s.p.book.lost
 		run(&s, order, turn)
-		for l, which in s.p.book.lost do if l < before[which] - 1e-6 {
+		for l, which in s.p.book.lost do if which != .Give && l < before[which] - 1e-6 {
 			testing.expectf(t, false, "step %v: %v gave back %v J", i, which, before[which] - l)
 			return
 		}
