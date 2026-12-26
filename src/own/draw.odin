@@ -98,12 +98,13 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
         case .Main: labels:=[3]string{"Maps","Settings","Quit"}; label=labels[i]
         case .Pause: labels:=[4]string{"Resume","Start again","Main menu","Quit"}; label=labels[i]
         case .Settings:
-            labels:=[5]string{"Mouse speed","Field of view","Volume","Full screen","Back"}; label=labels[i]
+            labels:=[6]string{"Mouse speed","Field of view","Volume","Full screen","Vertical sync","Back"}; label=labels[i]
             switch i {
             case 0: setting=fmt.tprintf("< %.1f >",sh.value(shell,"sensitivity"))
             case 1: setting=fmt.tprintf("< %.0f >",sh.value(shell,"cg_fov"))
             case 2: setting=fmt.tprintf("< %.0f%% >",100*sh.value(shell,"s_volume"))
             case 3: setting=sh.enabled(shell,"r_fullscreen") ? "< On >" : "< Off >"
+            case 4: setting=sh.enabled(shell,"r_swapInterval") ? "< On >" : "< Off >"
             }
         case .Maps:
             label=i<len(s.maps) ? s.maps[i].title : "Back"

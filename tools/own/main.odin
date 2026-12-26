@@ -43,11 +43,15 @@ run :: proc(p:^play.Program)->core.Kind {
         play.set_pixels(p.display,1280,720)
     }
     args:=[]string{"+set","fs_basepath",os.args[1],"+set","s_initsound","0","+set","r_fullscreen","0",
-        "+set","r_mode","-1","+set","r_customwidth","1280","+set","r_customheight","720"}
+        "+set","r_mode","-1","+set","r_customwidth","1280","+set","r_customheight","720",
+        "+set","r_swapInterval","1"}
+    if os.args[3]!="override" do args=args[:len(args)-3]
     play.init(p,args,os.args[2],{}) or_return
     h,s:=&p.shell,&p.own.session
     assert(p.own.menu && play.base_game(p)=="base" && p.server.game==nil)
-    if os.args[3]=="empty" do assert(sh.enabled(h,"in_joystick"))
+    if os.args[3]=="empty" do assert(sh.enabled(h,"in_joystick") && sh.enabled(h,"r_swapInterval"))
+    if os.args[3]=="saved" do assert(!sh.enabled(h,"r_swapInterval"))
+    if os.args[3]=="override" do assert(sh.enabled(h,"r_swapInterval"))
     if os.args[3]=="course" do assert(!sh.enabled(h,"in_joystick"))
     fmt.println("menu",len(s.maps),s.message)
     shot(p,os.args[3]) or_return
@@ -57,6 +61,16 @@ run :: proc(p:^play.Program)->core.Kind {
     old:=sh.value(h,"sensitivity")
     press(p,sh.key_number("RIGHTARROW"))
     assert(sh.value(h,"sensitivity")!=old)
+    if os.args[3]=="empty" {
+        for _ in 0..<4 do press(p,sh.key_number("PAD0_DPAD_DOWN"))
+        press(p,sh.key_number("PAD0_A"))
+        assert(s.page==.Settings && !sh.enabled(h,"r_swapInterval"))
+        play.frame(p,16) or_return
+        press(p,sh.key_number("DOWNARROW"))
+        press(p,13)
+        assert(s.page==.Main)
+        return .None
+    }
     if os.args[3]=="main" do shot(p,"settings") or_return
     press(p,27)
     own.pointer(s,234,200)

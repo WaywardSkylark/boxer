@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package move
 
+import "core:math"
 import "core:testing"
 
 floor :: proc(_:rawptr,a,b,lo,hi:Vec)->Hit {
@@ -32,4 +33,56 @@ crouch_and_fly :: proc(t:^testing.T) {
     testing.expect(t,!s.crouch && eye(s)==26)
     s=advance(s,{ms=100,axes={0,0,-127},noclip=true},{})
     testing.expect(t,s.pos.z<24)
+}
+
+// Hold forward and right. Try quarter-degree turns from the direction
+// of travel and keep the one giving the most horizontal speed.
+best_turn :: proc(s:State,ms:int,up:f32,env:Space)->State {
+    heading:=math.atan2(s.velocity.y,s.velocity.x)*(180/math.PI)
+    best:State
+    top:f32= -1
+    for i in 0..<720 {
+        next:=advance(s,{ms=ms,axes={127,127,up},yaw=heading+0.25*f32(i)},env)
+        if speed:=horizontal_speed(next); speed>top do best,top=next,speed
+    }
+    return best
+}
+
+horizontal_speed :: proc(s:State)->f32 {
+    v:=s.velocity
+    return math.sqrt(v.x*v.x+v.y*v.y)
+}
+
+@(test)
+circle_and_strafe_jumps :: proc(t:^testing.T) {
+    env:=Space{trace=floor}
+    targets:=[2]f32{780,751}
+    for pattern,i in ([][]int{{8},{16,17,17}}) {
+        s:=State{pos={0,0,24}}
+        elapsed,jumps:=0,0
+        last:f32
+        // Bound the run even if a regression prevents landing.
+        for frame in 0..<600 {
+            ms:=pattern[frame%len(pattern)]
+            if elapsed<800 {
+                s=advance(s,{ms=ms,axes={127,0,0}},env)
+            } else if elapsed<1200 {
+                s=best_turn(s,ms,0,env)
+                last=horizontal_speed(s)
+            } else {
+                if jumps==0 && s.grounded do testing.expect(t,last>320)
+                s=best_turn(s,ms,s.grounded ? 127 : 0,env)
+                if s.grounded {
+                    speed:=horizontal_speed(s)
+                    testing.expect(t,speed>last)
+                    last=speed
+                    jumps+=1
+                    if jumps==3 do break
+                }
+            }
+            elapsed+=ms
+        }
+        testing.expectf(t,jumps==3 && abs(last-targets[i])<2,
+            "%v ms, %d jumps, %.2f units/s, expected about %.0f",pattern,jumps,last,targets[i])
+    }
 }

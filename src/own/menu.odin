@@ -92,7 +92,7 @@ count :: proc(s:^Session)->int {
     switch s.page {
     case .Main: return 3
     case .Pause: return 4
-    case .Settings: return 5
+    case .Settings: return 6
     case .Maps: return len(s.maps)+1
     case .Walk: return 0
     }
@@ -123,13 +123,14 @@ pointer :: proc(s:^Session,x,y:f32)->bool {
 }
 
 adjust :: proc(s:^Session,con:^c.Console,dir:int) {
-    if s.page!=.Settings || s.selected>=4 do return
-    items:=[4]struct{name:string,lo,hi,step:f32}{{"sensitivity",0.5,20,0.5},{"cg_fov",60,130,5},{"s_volume",0,1,0.05},{"r_fullscreen",0,1,1}}
+    if s.page!=.Settings || s.selected>=count(s)-1 do return
+    items:=[5]struct{name:string,lo,hi,step:f32}{{"sensitivity",0.5,20,0.5},{"cg_fov",60,130,5},{"s_volume",0,1,0.05},
+        {"r_fullscreen",0,1,1},{"r_swapInterval",0,1,1}}
     item:=items[s.selected]
     v:=c.find(con,item.name)
     if v==nil do return
     value:=clamp(v.number+item.step*f32(dir),item.lo,item.hi)
-    if s.selected==3 do value=v.integer==0 ? 1 : 0
+    if s.selected==3 || s.selected==4 do value=v.integer==0 ? 1 : 0
     c.set_number(con,item.name,value)
     s.cue=1
 }
@@ -162,7 +163,7 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
         case .Main:
             if i==0 { page(s,.Maps) } else if i==1 { page(s,.Settings) } else { c.add(con,"quit\n") }
         case .Settings:
-            if i==4 { page(s,.Main,1) } else { adjust(s,con,mouse && s.x<515 ? -1 : 1) }
+            if i==count(s)-1 { page(s,.Main,1) } else { adjust(s,con,mouse && s.x<515 ? -1 : 1) }
         case .Maps:
             if i==len(s.maps) { page(s,.Main) }
             else { c.add(con,fmt.tprintf("map \"%s\"\n",s.maps[i].name)) }

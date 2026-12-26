@@ -9,6 +9,8 @@ run() {
     build/own-test "$root/install" "$root/home" "$1"
 }
 run empty
+run saved
+run override
 mkdir -p "$root/home/base"
 printf 'seta in_joystick "0"\n' >"$root/home/base/q3config.cfg"
 printf 'broken' >"$root/install/base/maps/trial.bsp"
