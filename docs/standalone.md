@@ -10,7 +10,11 @@ it selects `baseq3`. Use `+set com_basegame baseq3` or
 Without a UI module, select **Maps** and choose a preview. Use the
 mouse, arrow keys or a controller D-pad. Enter or A selects a row.
 Escape or B goes back. Settings adjust mouse speed, horizontal field
-of view, volume and full screen. The profile is saved under the active
+of view, volume, full screen and vertical sync. **Vertical sync** defaults
+to **On** to prevent tearing. Changes take effect on the next frame and
+are saved automatically. A saved value overrides the default. Use
+`+set r_swapInterval 0` to start with it off or `+set r_swapInterval 1`
+to start with it on. The profile is saved under the active
 game directory in the home path. The standalone menu enables controller
 input by default. A saved `in_joystick 0` keeps it off.
 

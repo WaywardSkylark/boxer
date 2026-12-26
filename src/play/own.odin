@@ -58,7 +58,8 @@ own_settings :: proc(p:^Program)->core.Kind {
     // Before default.cfg and the saved profile, with command-line overrides
     // still to be reapplied. A saved zero must survive the next launch.
     if p.own.menu {
-        for pair in ([][2]string{{"in_joystick","1"},{"in_joystickUseAnalog","1"},
+        for pair in ([][2]string{{"r_swapInterval","1"},
+            {"in_joystick","1"},{"in_joystickUseAnalog","1"},
             {"j_forward","-0.003876"},{"j_side","0.003876"}}) {
             v:=c.find(con,pair[0])
             c.replace(&v.initial,pair[1])
