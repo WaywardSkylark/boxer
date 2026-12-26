@@ -11,7 +11,7 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	binding := vk.DescriptorSetLayoutBinding{descriptorType = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1, stageFlags = {.FRAGMENT}}
 	set := vk.DescriptorSetLayoutCreateInfo{sType = .DESCRIPTOR_SET_LAYOUT_CREATE_INFO, bindingCount = 1, pBindings = &binding}
 	check(r, vk.CreateDescriptorSetLayout(r.device, &set, nil, &r.set_layout), "CreateDescriptorSetLayout") or_return
-	push := [2]vk.PushConstantRange{{stageFlags={.VERTEX},size=68},{stageFlags={.FRAGMENT},offset=68,size=12}}
+	push := [2]vk.PushConstantRange{{stageFlags={.VERTEX},size=68},{stageFlags={.FRAGMENT},offset=68,size=60}}
 	sets := [2]vk.DescriptorSetLayout{r.set_layout, r.set_layout}
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 2,
 		pSetLayouts = &sets[0], pushConstantRangeCount = 2, pPushConstantRanges = &push[0]}
@@ -110,6 +110,7 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	vs, fs := #load("shaders/scene.vert.spv"), #load("shaders/scene.frag.spv")
 	if r.level.scene != nil {
 		vs, fs = #load("shaders/map.vert.spv"), #load("shaders/map.frag.spv")
+		if l.scene.air.enabled do fs=#load("shaders/haze_map.frag.spv")
 	}
 	vert := shader(r, vs) or_return
 	defer vk.DestroyShaderModule(r.device, vert, nil)
@@ -152,6 +153,11 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.VERTEX}, module = vert, pName = "main"},
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
 	}
+	// With no discard, hidden fragments can fail depth before shading.
+	alpha_test:=b32((m.state>>28)&7!=0)
+	entry:=vk.SpecializationMapEntry{size=size_of(alpha_test)}
+	spec:=vk.SpecializationInfo{mapEntryCount=1,pMapEntries=&entry,dataSize=size_of(alpha_test),pData=&alpha_test}
+	if !post && r.level.scene!=nil && r.level.scene.air.enabled do stages[1].pSpecializationInfo=&spec
 	vertex := vk.PipelineVertexInputStateCreateInfo{sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO}
 	assembly := vk.PipelineInputAssemblyStateCreateInfo{sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST}
 	viewport := vk.PipelineViewportStateCreateInfo{sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1}
