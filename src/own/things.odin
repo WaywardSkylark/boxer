@@ -38,10 +38,13 @@ trace_things :: proc(o:^Things,start,end,mins,maxs:move.Vec,found:move.Hit)->mov
             t.solid=hit.depth>1
             return t
         }
-        if move.dot(way,hit.normal)>=0 do return found
+        // Along its side counts as out, or the walk would hang on a crate that leans a little.
+        if move.dot(way,hit.normal)>=(hit.depth<1 ? -0.1*move.length(way) : 0) do return found
         return {end=start,normal=hit.normal}
     }
-    return {fraction=found.fraction*hit.part,end=start+way*hit.part,normal=hit.normal}
+    // 1/8 unit before it, as before the map. The walk counts on that when it steps down beside something.
+    part:=max(hit.part+0.125/min(move.dot(way,hit.normal),-0.001),0)
+    return {fraction=found.fraction*part,end=start+way*part,normal=hit.normal}
 }
 
 // Before the walk: the player goes along with what they stand on.

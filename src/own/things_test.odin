@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package own
 
+import "core:math"
 import "core:math/rand"
 import "core:testing"
 import "../lib/physics"
@@ -219,4 +220,24 @@ list_for_the_picture :: proc(t:^testing.T) {
     y.o.under=under.handle
     list_things(&y.o,&l)
     testing.expect_value(t,l.places[2].at,place(&y,2))
+}
+
+// Pushing from any side, the player stays on the ground and the crate keeps moving.
+@(test)
+push_evenly :: proc(t:^testing.T) {
+    for angle in ([?]f32{0,10,20,30,45}) {
+        y:Yard
+        open(t,&y,`{ "classname" "thing" "what" "crate" "number" "1" "origin" "300 300 16" "settle" "1" }`)
+        defer close(&y)
+        begun:=place(&y,1)
+        y.s={pos={begun.x-130*math.cos(angle*math.RAD_PER_DEG),begun.y-130*math.sin(angle*math.RAD_PER_DEG),24.125}}
+        high:f32
+        for _ in 0..<120 {
+            way:=place(&y,1)-y.s.pos
+            tick(t,&y,{ms=16,yaw=math.atan2(way.y,way.x)*math.DEG_PER_RAD,axes={127,0,0}})
+            high=max(high,y.s.pos.z)
+        }
+        moved:=move.length(place(&y,1)-begun)
+        testing.expectf(t,high<25 && moved>120,"%v degrees: height %v, moved %v",angle,high,moved)
+    }
 }
