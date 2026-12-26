@@ -3,7 +3,7 @@ package mapscene
 
 import "core:math"
 import "core:fmt"
-import "../md3"
+import md3 "../md3"
 import con "../../console"
 import sh "../script"
 import "core:strings"

@@ -4,7 +4,7 @@ package mapscene
 import "core:testing"
 import world "../../world"
 import "../api"
-import "../md3"
+import md3 "../md3"
 import sh "../script"
 
 @(test)

@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Adapted from Quake III Arena tr_shader.c.
 // Copyright (C) 1999-2005 Id Software, Inc.
-package script
+package q3shader
 
 import "core:strconv"
 import "core:strings"
 
+@(private)
 decimal :: proc(t:string) -> f64 {
 	v,_:=strconv.parse_f64(t)
 	return v
 }
+@(private)
 num :: proc(c:^Cursor) -> f32 {return f32(decimal(word(c)))}
 
+@(private)
 vector :: proc(c:^Cursor, v:^Vec) -> bool {
 	if word(c)!="(" {return false}
 	for &x in v^ {
@@ -22,6 +25,7 @@ vector :: proc(c:^Cursor, v:^Vec) -> bool {
 	return word(c)==")"
 }
 
+@(private)
 wave :: proc(c:^Cursor,turb:=false) -> (w:Wave) {
 	if !turb {
 		switch key(c) {
@@ -42,6 +46,7 @@ wave :: proc(c:^Cursor,turb:=false) -> (w:Wave) {
 	return
 }
 
+@(private)
 modifier :: proc(c:^Cursor) -> (m:Mod) {
 	line:=c.rest
 	if i:=strings.index_byte(line,'\n'); i>=0 do line=line[:i]
@@ -59,6 +64,7 @@ modifier :: proc(c:^Cursor) -> (m:Mod) {
 	return
 }
 
+@(private)
 factor :: proc(t:string,src:bool) -> u32 {
 	switch t {
 	case "gl_zero": return 1
@@ -75,6 +81,7 @@ factor :: proc(t:string,src:bool) -> u32 {
 	return 2
 }
 
+@(private)
 stage :: proc(c:^Cursor,s:^Shader,p:^Stage) -> bool {
 	write:=true
 	explicit:=false

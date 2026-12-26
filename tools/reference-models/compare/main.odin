@@ -7,7 +7,7 @@ import engine "../../../src/core"
 import fs "../../../src/files"
 import "../../../src/render/api"
 import ms "../../../src/render/mapscene"
-import "../../../src/render/md3"
+import md3 "../../../src/render/md3"
 import world "../../../src/world"
 
 vec :: proc(v:md3.Vec) {for x in v do fmt.printf(" %08x",transmute(u32)x)}

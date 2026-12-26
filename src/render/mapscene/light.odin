@@ -7,7 +7,7 @@ import "core:math"
 import "core:strings"
 import world "../../world"
 import "../api"
-import "../md3"
+import md3 "../md3"
 import sh "../script"
 
 Light :: struct { origin:Vec, radius:f32, color:Vec, additive:bool }

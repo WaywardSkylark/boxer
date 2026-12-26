@@ -6,7 +6,7 @@ import la "core:math/linalg"
 import engine "../../core"
 import world "../../world"
 import "../api"
-import "../md3"
+import md3 "../md3"
 import sh "../script"
 
 Span :: struct {

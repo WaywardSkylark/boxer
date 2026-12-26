@@ -9,7 +9,7 @@ import engine "../../core"
 import fs "../../files"
 import world "../../world"
 import "../api"
-import "../md3"
+import md3 "../md3"
 import sh "../script"
 
 Mesh :: struct { name:string, levels:md3.Levels, inline_id:int }

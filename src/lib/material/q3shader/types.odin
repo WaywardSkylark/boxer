@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Numeric values follow renderergl1/tr_local.h.
-package script
+package q3shader
 
 Vec :: [3]f32
 Function :: enum { None, Sin, Square, Triangle, Saw, Inverse, Noise }
@@ -85,6 +85,7 @@ finish :: proc(s:^Shader,no_detail:=false) {
 	if s.count==0 && !s.sky do s.sort=7
 }
 
+// The returned shader borrows name for as long as its image is used.
 implicit :: proc(name:string, lm:int, mip:=true) -> (s:Shader) {
 	s.count=1
 	p:=&s.stages[0]
