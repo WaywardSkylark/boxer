@@ -40,10 +40,17 @@ trace_cells :: proc(c:^Cells,start,end,mins,maxs:move.Vec,mask:i32)->w.Trace {
     return t
 }
 
+// Which of the cells a point lies in, seen from above, or -1.
+cell_at :: proc(c:^Cells,point:move.Vec)->int {
+    x,y:=int(math.floor(point.x/c.size))-c.from.x,int(math.floor(point.y/c.size))-c.from.y
+    if x<0 || y<0 || x>=c.count.x || y>=c.count.y do return -1
+    return y*c.count.x+x
+}
+
 contents_cells :: proc(c:^Cells,point:move.Vec)->i32 {
     bits:=w.point_contents(c.base,point)
-    x,y:=int(math.floor(point.x/c.size))-c.from.x,int(math.floor(point.y/c.size))-c.from.y
-    if x<0 || y<0 || x>=c.count.x || y>=c.count.y do return bits
-    if world:=c.worlds[y*c.count.x+x];world!=nil do bits|=w.point_contents(world,point)
+    k:=cell_at(c,point)
+    if k<0 do return bits
+    if world:=c.worlds[k];world!=nil do bits|=w.point_contents(world,point)
     return bits
 }

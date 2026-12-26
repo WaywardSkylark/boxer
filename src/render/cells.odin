@@ -115,6 +115,12 @@ cell_space :: proc(store:^Cell_Store,n:int)->(page,at,insert:int,ok:bool) {
 	return page,0,insert,true
 }
 
+// Opaque, with one stage that never changes.
+cell_group :: proc(g:^ms.Group)->bool {
+	p:=&g.program
+	return !p.offset && p.count==1 && p.sort==3 && p.deform_count==0 && ms.fixed_stage(&p.stages[0])
+}
+
 add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 	scene:=r.level.scene
 	if scene==nil || scene.owner==nil || len(mesh.vertices)==0 || len(mesh.parts)==0 || len(mesh.indices)==0 {return 0,.Invalid}
@@ -139,7 +145,7 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 		m:=ms.material(scene.owner,part.material)
 		if m==nil {return 0,.Invalid}
 		g:=&m.group
-		if g.program.offset || g.program.count!=1 || g.program.sort!=3 || g.program.deform_count!=0 || !ms.fixed_stage(&g.program.stages[0]) {return 0,.Invalid}
+		if !cell_group(g) {return 0,.Invalid}
 		draws[i]={part.first,part.count,g.passes[0].mode,g.passes[0].pictures[0]}
 	}
 	count:=len(mesh.parts)

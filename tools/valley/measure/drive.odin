@@ -36,8 +36,9 @@ percentiles :: proc(name:string,values:[]f64) {
 }
 
 // Along the road at 30 m/s and 60 pictures a second in real time, the player's box pushed along just
-// above the ground. Fails when a picture had no ground, or when cells took too long on the main thread.
-drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
+// above the ground. Fails when a picture had no ground, or when cells took too long on the main thread,
+// and with drawing when a cell was not shown as exactly one of its two pieces.
+drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kind {
     s:=&p.own.session
     if s.valley==nil {
         fmt.eprintln("not a map in cells")
@@ -59,31 +60,24 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
             fmt.eprintln("cold: only on Linux, and only with the cells as files of their own")
             os.exit(2)
         }
-        own.start_cells(s,&p.fs,errors) or_return
+        own.start_cells(s,&p.fs,errors,false,&p.display.scene,&p.display.gpu) or_return
         fmt.printf("cold: %d files\n",count)
     }
 
-    wait_for_all :: proc(s:^own.Session,errors:^core.Errors)->core.Kind {
-        for {
-            own.move_cells(s,errors) or_return
-            if s.valley.report.missing==0 && s.valley.report.waiting==0 do return .None
-            time.sleep(time.Millisecond)
-        }
-    }
     s.player=move.State{pos=path[0]+{0,0,20}}
     from:=time.tick_now()
     own.move_cells(s,errors) or_return
     for own.hold(s) {
-        time.sleep(time.Millisecond)
+        if draw { _=picture(p,{eye=path[0]+{0,0,46}},true) or_return } else { time.sleep(time.Millisecond) }
         own.move_cells(s,errors) or_return
     }
     fmt.printf("start: ground after %.0f ms",milliseconds(from))
-    wait_for_all(s,errors) or_return
+    settle(p,draw) or_return
     fmt.printf(", all %d cells after %.0f ms, %.1f MB\n",s.valley.report.ready,milliseconds(from),megabytes(s.valley.report.bytes))
 
-    quiet,busy,walks:[dynamic]f64
-    defer { delete(quiet); delete(busy); delete(walks) }
-    late,no_ground,changes,most:=0,0,0,0
+    quiet,busy,walks,pictures,gpu,whole:[dynamic]f64
+    defer { delete(quiet); delete(busy); delete(walks); delete(pictures); delete(gpu); delete(whole) }
+    late,no_ground,changes,most,torn:=0,0,0,0,0
     begin:=time.tick_now()
     k:=0
     for ;k<seconds*RATE;k+=1 {
@@ -104,18 +98,28 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
             append(&walks,milliseconds(from))
             if under.fraction==1 do no_ground+=1
         }
+        if draw {
+            for &e in s.valley.entries do if e.near.on==e.far.on { torn+=1; break }
+            t:=picture(p,{eye=s.player.pos+{0,0,26},yaw=math.atan2(way.y,way.x)*(180/math.PI)},true) or_return
+            append(&pictures,t[.Picture]+t[.Submit])
+            append(&gpu,t[.Gpu])
+            append(&whole,t[.Total]+took)
+        }
         free_all(context.temp_allocator)
         due:=time.Duration(k+1)*time.Second/RATE
-        if left:=due-time.tick_since(begin);left>0 { time.sleep(left) } else { late+=1 }
+        if left:=due-time.tick_since(begin);left>0 { time.accurate_sleep(left) } else { late+=1 }
     }
-    fmt.printf("drive: %d pictures, %.1f km, %d changes of cells, at most %.1f MB; %d waiting for ground, %d without ground, %d late\n",
-        k,f64(k)*30/RATE/1000,changes,megabytes(most),s.valley.held,no_ground,late)
+    fmt.printf("drive: %d pictures, %.1f km, %d changes of cells, at most %.1f MB; %d waiting for ground, %d without ground, %d with a hole or two pieces in one place, %d late\n",
+        k,f64(k)*30/RATE/1000,changes,megabytes(most),s.valley.held,no_ground,torn,late)
     all:=slice.concatenate([][]f64{quiet[:],busy[:]})
     defer delete(all)
     percentiles("cells, every picture",all)
     percentiles("cells, nothing changed",quiet[:])
     percentiles("cells, some changed",busy[:])
     percentiles("walk",walks[:])
+    percentiles("drawing, main thread",pictures[:])
+    percentiles("drawing, graphics card",gpu[:])
+    percentiles("everything in a picture",whole[:])
     reads,loads:[dynamic]f64
     defer { delete(reads); delete(loads) }
     for e in s.valley.entries do if e.loads>0 {
@@ -126,21 +130,24 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold:bool)->core.Kind {
     percentiles("reading, checking, building",loads[:])
 
     // Memory: five times to the end of the first 2 km and back, waiting for all cells at each stop.
-    bytes,program:[5]int
+    bytes,program,card:[5]int
     for round in 0..<5 {
         for step in 0..=40 {
             at,_,_:=on_road(path[:],f32(step<=20 ? step : 40-step)*3200)
             s.player.pos,s.player.velocity=at+{0,0,30},{}
-            wait_for_all(s,errors) or_return
+            settle(p,draw) or_return
         }
         free_all(context.temp_allocator)
+        // What is on its way out goes in steps, a few in each picture.
+        for _ in 0..<200 do own.move_cells(s,errors) or_return
+        for page in p.display.gpu.level.cells.pages do card[round]+=page.size
         bytes[round],program[round]=s.valley.report.bytes,int(tracker.current_memory_allocated)
     }
-    fmt.printf("memory after each of five times there and back: cells %.1f to %.1f MB, program %.1f to %.1f MB\n",
-        megabytes(slice.min(bytes[:])),megabytes(slice.max(bytes[:])),megabytes(slice.min(program[:])),megabytes(slice.max(program[:])))
+    fmt.println("MB after each of five times there and back: cells, program, graphics card")
+    for k in 0..<5 do fmt.printf("  %.1f  %.1f  %.0f\n",megabytes(bytes[k]),megabytes(program[k]),megabytes(card[k]))
     slice.sort(all)
-    ok:=s.valley.held==0 && no_ground==0 && changes>0 && all[(99*len(all)-1)/100]<=LIMIT &&
-        bytes[4]<=bytes[0] && program[4]<=program[0]+64<<10
+    ok:=s.valley.held==0 && no_ground==0 && torn==0 && changes>0 && all[(99*len(all)-1)/100]<=LIMIT &&
+        bytes[4]<=bytes[0] && program[4]<=program[0]+64<<10 && card[4]<=card[0]
     fmt.println(ok ? "drive: passed" : "drive: FAILED")
     if !ok do os.exit(1)
     return .None

@@ -219,7 +219,8 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     if p.display!=nil { w=&p.display.scene.bsp; p.display.scene.scene.reverse_depth=true }
     else { sh.load_world(&p.modules,path) or_return }
     own.start(s,w,r,&p.engine.errors) or_return
-    own.start_cells(s,&p.fs,&p.engine.errors) or_return
+    if d:=p.display; d!=nil { own.start_cells(s,&p.fs,&p.engine.errors,false,&d.scene,&d.gpu) or_return }
+    else { own.start_cells(s,&p.fs,&p.engine.errors) or_return }
     own_assets(p) or_return
     c.set(&p.shell.console,"mapname",name,.Engine) or_return
     return end_level(p)

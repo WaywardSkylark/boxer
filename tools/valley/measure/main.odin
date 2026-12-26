@@ -104,13 +104,33 @@ report :: proc(name:string,rows:[][Phase]f64,draws,tris:int) {
     fmt.println()
 }
 
+// Pictures until every cell in reach is there and drawn. Nothing to wait for in a map of one piece.
+settle :: proc(p:^play.Program,draw:=true)->core.Kind {
+    s:=&p.own.session
+    if s.valley==nil do return .None
+    from:=time.tick_now()
+    for milliseconds(from)<20000 {
+        own.move_cells(s,&p.engine.errors) or_return
+        coming:=s.valley.report.missing+s.valley.report.waiting
+        if draw do for &e in s.valley.entries do if e.near.mesh.parts!=nil && !e.near.on || e.near.mesh.parts==nil && !e.far.on do coming+=1
+        if coming==0 do return .None
+        if !draw { time.sleep(time.Millisecond); continue }
+        play.begin_frame(p) or_return
+        own.view(s,&p.modules.media.render,&p.modules.media.config,&p.shell) or_return
+        _=render.game_frame(&p.display.gpu,&p.display.scene) or_return
+    }
+    fmt.eprintln("cells: not all there after 20 s")
+    os.exit(1)
+}
+
 save :: proc(p:^play.Program,views:[]View,folder:string)->core.Kind {
     for v,i in views {
         if v.name=="path" || (i>0 && views[i-1].name==v.name && i+1<len(views) && views[i+1].name==v.name) do continue
-        play.begin_frame(p) or_return
         s:=&p.own.session
         s.player=move.State{pos=v.eye-{0,0,26}}
         s.pitch,s.yaw=v.pitch,v.yaw
+        settle(p) or_return
+        play.begin_frame(p) or_return
         own.view(s,&p.modules.media.render,&p.modules.media.config,&p.shell) or_return
         _=render.game_frame(&p.display.gpu,&p.display.scene) or_return
         render.save_png(&p.display.gpu,fmt.tprintf("%s/%s_%s_%d.png",folder,s.path,v.name,i)) or_return
@@ -229,7 +249,11 @@ run :: proc(p:^play.Program)->core.Kind {
         start_gpu(p,false) or_return
         return save(p,views[:],os.args[5])
     }
-    if strings.has_prefix(mode,"drive") do return drive(p,views[:],mode=="drive-all" ? 1000 : 40,mode=="drive-cold")
+    if strings.has_prefix(mode,"drive") {
+        draw:=mode=="drive-draw" || mode=="drive-draw-cold"
+        if draw do start_gpu(p,true) or_return
+        return drive(p,views[:],mode=="drive-all" ? 1000 : 40,strings.has_suffix(mode,"cold"),draw)
+    }
     gpu:=mode=="gpu"
     if gpu do start_gpu(p,true) or_return
     first:=milliseconds(from)
@@ -257,10 +281,11 @@ tracker:mem.Tracking_Allocator
 main :: proc() {
     ok:=false
     if len(os.args)==5 do ok=os.args[4]=="check" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
-        os.args[4]=="drive" || os.args[4]=="drive-all" || os.args[4]=="drive-cold"
+        os.args[4]=="drive" || os.args[4]=="drive-all" || os.args[4]=="drive-cold" ||
+        os.args[4]=="drive-draw" || os.args[4]=="drive-draw-cold"
     if len(os.args)==6 do ok=os.args[4]=="pictures" || os.args[4]=="cells"
     if !ok {
-        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu|drive|drive-all|drive-cold\n       measure ROOT HOME MAP pictures|cells FOLDER")
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells FOLDER")
         os.exit(2)
     }
     original:=context.allocator

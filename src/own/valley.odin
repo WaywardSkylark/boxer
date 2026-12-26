@@ -10,6 +10,8 @@ import "core:time"
 import "../core"
 import "../files"
 import "../lib/cells"
+import "../render"
+import ms "../render/mapscene"
 import w "../world"
 import "move"
 
@@ -30,7 +32,8 @@ Entry :: struct {
     pak:^files.Pak,
     entry:files.Entry,
     loose:string, // or a file of its own
-    bytes,planes,brushes:int,
+    bytes,planes,brushes,vertices,indices:int,
+    near,far:Piece,
     why:string, // a constant
     read,took:time.Duration, // from the disk; altogether
     loads:int,
@@ -39,6 +42,7 @@ Entry :: struct {
 Valley :: struct {
     grid:cells.Grid,
     ground:Cells,
+    paint:Paint,
     entries:[]Entry,
     report:cells.Report, // changes are only valid until the next picture
     begun:bool,
@@ -54,9 +58,11 @@ entry_of :: proc(v:^Valley,cell:cells.Cell)->(e:^Entry,world:^^w.World) {
 
 @(private="file")
 measure :: proc(data:rawptr,cell:cells.Cell)->cells.Need {
-    e,_:=entry_of(cast(^Valley)data,cell)
+    v:=cast(^Valley)data
+    e,_:=entry_of(v,cell)
     if e==nil || e.bytes==0 do return {}
-    return {block=e.bytes+e.planes*size_of(w.Plane)+e.brushes*size_of(w.Brush)+size_of(w.World)+SPARE}
+    drawn:=v.paint.gpu!=nil ? e.vertices*size_of(ms.Draw_Vertex)+e.indices*size_of(u32) : 0
+    return {block=e.bytes+e.planes*size_of(w.Plane)+e.brushes*size_of(w.Brush)+size_of(w.World)+drawn+SPARE}
 }
 
 // What the world's loader would take memory for without asking. The rest it checks itself.
@@ -65,7 +71,8 @@ unfit :: proc(e:^Entry,data:[]byte)->string {
     if len(data)!=e.bytes || len(data)<size_of(w.Header) do return "its size isn't the list's"
     h:w.Header
     mem.copy(&h,raw_data(data),size_of(h))
-    if int(h.lumps[2].size)!=e.planes*size_of(w.Disk_Plane) || int(h.lumps[8].size)!=e.brushes*size_of(w.Disk_Brush) do return "its counts aren't the list's"
+    if int(h.lumps[2].size)!=e.planes*size_of(w.Disk_Plane) || int(h.lumps[8].size)!=e.brushes*size_of(w.Disk_Brush) ||
+        int(h.lumps[10].size)!=e.vertices*size_of(w.Vertex) || int(h.lumps[11].size)!=e.indices*size_of(i32) { return "its counts aren't the list's" }
     if h.lumps[13].size>128*size_of(w.Surface) do return "over 128 surfaces"
     if h.lumps[3].size>1024*size_of(w.Node) || h.lumps[4].size>1024*size_of(w.Leaf) do return "over 1024 leaves"
     for n in ([2]int{4,13}) {
@@ -88,7 +95,8 @@ unfit :: proc(e:^Entry,data:[]byte)->string {
 // On the loading thread. Touches only this cell's entry, never the file system's state.
 @(private="file")
 load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
-    e,_:=entry_of(cast(^Valley)data,work.cell)
+    v:=cast(^Valley)data
+    e,_:=entry_of(v,work.cell)
     from:=time.tick_now()
     defer e.took=time.tick_since(from)
     e.loads+=1
@@ -111,22 +119,40 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     if oops!=nil { e.why="too large"; return .Failed }
     errors:=new(core.Errors,context.temp_allocator)
     if w.load(world,bytes,errors)!=.None { e.why="damaged"; return .Failed }
-    work.user=world
+    ready:=new(Ready)
+    ready.world=world
+    if v.paint.gpu!=nil {
+        first,count:=world.models[0].first_surface,world.models[0].surfaces
+        ids:=make([]i32,count,context.temp_allocator)
+        for &id,k in ids do id=first+i32(k)
+        ready.mesh,e.why=build(&v.paint,world,ids,make([]ms.Draw_Vertex,e.vertices),make([]u32,e.indices),make([]render.Cell_Part,min(int(count),render.CELL_PARTS)))
+        if e.why!="" do return .Failed
+    }
+    work.user=ready
     return .Done
 }
 
-// The walk sees a cell from here on, and no longer once free begins.
+// What the loading thread hands over.
+@(private="file")
+Ready :: struct { world:^w.World, mesh:render.Cell_Mesh }
+
+// The walk sees a cell from here on, and no longer once free begins. Its picture comes when the
+// graphics card has it, see paint: waiting for that here would use up the share.
 @(private="file")
 finish :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
-    _,world:=entry_of(cast(^Valley)data,work.cell)
-    world^=cast(^w.World)work.user
+    e,world:=entry_of(cast(^Valley)data,work.cell)
+    ready:=cast(^Ready)work.user
+    world^=ready.world
+    e.near.mesh=ready.mesh
     return .Done
 }
 
 @(private="file")
 free_cell :: proc(data:rawptr,work:^cells.Work,reached:cells.Reached)->cells.Answer {
-    _,world:=entry_of(cast(^Valley)data,work.cell)
+    v:=cast(^Valley)data
+    e,world:=entry_of(v,work.cell)
     world^=nil
+    take_away(&v.paint,&e.near)
     return .Done
 }
 
@@ -135,8 +161,9 @@ bad_list :: proc(errors:^core.Errors,name:string)->core.Kind {
     return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its list of cells is damaged.",name))
 }
 
-// Nothing to do for a map without a list. After start, because the base has to be there.
-start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false)->core.Kind {
+// Nothing to do for a map without a list. After start, because the base has to be there, and before the
+// level is complete, because of the materials. Draws only when given the game and its renderer.
+start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false,game:^ms.Game=nil,gpu:^render.Renderer=nil)->core.Kind {
     path:=fmt.tprintf("maps/%s.list",s.path)
     f,found:=files.open(fs,path)
     if !found do return .None
@@ -165,9 +192,9 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
     for line in strings.split_lines_iterator(&text) {
         f:=strings.fields(line,context.temp_allocator)
         if len(f)==0 do continue
-        n:[5]int
-        if len(f)<8 || f[2]!="file" || f[4]!="planes" || f[6]!="brushes" do return bad_list(errors,s.path)
-        for k,i in ([5]int{0,1,3,5,7}) {
+        n:[7]int
+        if len(f)<12 || f[2]!="file" || f[4]!="planes" || f[6]!="brushes" || f[8]!="vertices" || f[10]!="indices" do return bad_list(errors,s.path)
+        for k,i in ([7]int{0,1,3,5,7,9,11}) {
             fine:bool
             n[i],fine=strconv.parse_int(f[k],10)
             ok&&=fine
@@ -175,7 +202,8 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
         if !ok || abs(n[0])>512 || abs(n[1])>512 do return bad_list(errors,s.path)
         e,_:=entry_of(v,{i32(n[0]),i32(n[1])})
         // No more than a file can hold, so that the sums can't run over.
-        if e==nil || e.bytes!=0 || n[2]<=0 || n[2]>16<<20 || n[3]<0 || n[3]>n[2] || n[4]<0 || n[4]>n[2] do return bad_list(errors,s.path)
+        if e==nil || e.bytes!=0 || n[2]<=0 || n[2]>16<<20 || n[3]<0 || n[3]>n[2] || n[4]<0 || n[4]>n[2] ||
+            n[5]<0 || n[5]>n[2] || n[6]<0 || n[6]>n[2] { return bad_list(errors,s.path) }
         name:=fmt.tprintf("maps/%s/%d_%d.bsp",s.path,n[0],n[1])
         file,there:=files.open(fs,name)
         if !there do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its cell %d_%d is missing.",s.path,n[0],n[1]))
@@ -183,9 +211,14 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
         if file.pak!=nil { e.pak,e.entry,packed=file.pak,file.entry,file.entry.packed }
         else { e.loose=fmt.aprintf("%s/%s",files.which(fs,name),name) }
         files.close(&file)
-        e.bytes,e.planes,e.brushes=n[2],n[3],n[4]
+        e.bytes,e.planes,e.brushes,e.vertices,e.indices=n[2],n[3],n[4],n[5],n[6]
         // Unpacking may take twice the size while it grows.
         largest=max(largest,packed+2*e.bytes)
+    }
+    if gpu!=nil {
+        v.paint.game,v.paint.gpu=game,gpu
+        start_paint(&v.paint,s.space.world) or_return
+        load_far(s,fs,errors) or_return
     }
     def:=cells.Def{size=f32(size),must=NEEDED,active=ACTIVE,load=LOADED,free=KEPT,ahead=AHEAD,budget=MEMORY,temp=largest+64<<10,no_loader=no_loader}
     if err:=cells.init(&v.grid,def,{v,measure,load,finish,free_cell});err!=.None {
@@ -199,6 +232,7 @@ stop_cells :: proc(s:^Session) {
     v:=s.valley
     if v==nil do return
     cells.destroy(&v.grid)
+    stop_paint(v)
     for e in v.entries do delete(e.loose)
     delete(v.entries)
     delete(v.ground.worlds)
@@ -218,17 +252,18 @@ move_cells :: proc(s:^Session,errors:^core.Errors,share:=SHARE)->core.Kind {
         e,_:=entry_of(v,c.cell)
         return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its cell %d_%d: %s.",s.path,c.cell.x,c.cell.y,e.why))
     }
-    if v.report.missing==0 do v.begun=true
+    paint(v,s.player.pos)
+    if v.report.missing==0 && v.paint.unseen==0 do v.begun=true
     // Nothing on its way, for longer than a cell takes to go: no room for what is needed.
     v.stuck=v.report.missing>0 && v.report.waiting==0 ? v.stuck+1 : 0
     if v.stuck>120 do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its cells need too much memory.",s.path))
     return .None
 }
 
-// Whether the player has to wait for the ground.
+// Whether the player has to wait for the ground or its picture.
 hold :: proc(s:^Session)->bool {
     v:=s.valley
-    if v==nil || s.noclip || v.report.missing==0 && v.begun do return false
+    if v==nil || s.noclip || v.report.missing==0 && v.paint.unseen==0 && v.begun do return false
     if v.begun do v.held+=1
     return true
 }

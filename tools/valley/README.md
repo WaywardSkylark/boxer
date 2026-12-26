@@ -55,18 +55,23 @@ Each line is a name, a position, pitch and yaw.
 
 `devmap valley_small_cells` starts a walk. Cells up to 512 m around the player are loaded on a thread of their own and go again
 beyond 640 m, within 128 MB (src/own/valley.odin). When the ground nearer than 32 m isn't there yet, the player's
-time stands still. **The cells aren't drawn yet**, only the sky and the water. One cell alone opens like any map.
-A cell with curves, areas or over 128 surfaces is refused.
+time stands still. One cell alone opens like any map. A cell with curves, areas or over 128 surfaces is refused.
+
+A cell is drawn as its coarse piece from `far.bsp` until the real one is on the graphics card, then both change places
+in the same picture (src/own/valley_draw.odin). The base map must name every material the cells use: opaque, one stage,
+no animation. Colours come from the vertices, a lightmap in a cell is ignored.
 
 ## Checking and measuring
 
 ```sh
 build/valley-measure ROOT HOME valley_large_cells drive       # 40 seconds; drive-all is the whole road
 build/valley-measure ROOT HOME valley_large_cells drive-cold  # Linux: files read from the disk, not from memory
+build/valley-measure ROOT HOME valley_large_cells drive-draw  # also draws, without a window; or drive-draw-cold
 ```
 
-`drive` moves along the road at 30 m/s in real time, without a window and without drawing. It fails if the ground was missing
+`drive` moves along the road at 30 m/s in real time, without a window. It fails if the ground was missing
 once, if cells took over 2 ms of the main thread (99th percentile), or if memory grew after five times there and back.
+With drawing it also fails if a cell was ever shown as none or both of its pieces.
 It also prints how long reading one file took.
 
 `build/valley-same base small` (from tools/valley/same) compares the valley in one map, written with 0 objects, with its

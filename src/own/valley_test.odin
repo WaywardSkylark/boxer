@@ -64,7 +64,7 @@ open_trial :: proc(t:^testing.T,name:string)->^Trial {
         at:=move.Vec{f32(x),f32(y),0}*CELL_SIZE
         data:=tiny(at-{0,0,64},at+{CELL_SIZE,CELL_SIZE,0})
         testing.expect(t,os.write_entire_file(fmt.tprintf("%s/trial/%d_%d.bsp",maps,x,y),data)==nil)
-        fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1\n",x,y,len(data))
+        fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1 vertices 0 indices 0\n",x,y,len(data))
     }
     testing.expect(t,os.write_entire_file(fmt.tprintf("%s/trial.list",maps),list.buf[:])==nil)
     files.init(&r.fs,&r.errors,r.root)
@@ -176,7 +176,7 @@ bad_cells :: proc(t:^testing.T) {
             changed,_:=strings.replace(string(text),fmt.tprintf("\n0 0 file %d ",len(data)),fmt.tprintf("\n0 0 file %d ",len(longer)),1,context.temp_allocator)
             put(t,list,transmute([]byte)changed)
         case .List: put(t,list,text[:len(text)/2+3])
-        case .Twice: put(t,list,transmute([]byte)fmt.tprintf("%s0 0 file 700 planes 6 brushes 1\n",string(text)))
+        case .Twice: put(t,list,transmute([]byte)fmt.tprintf("%s0 0 file 700 planes 6 brushes 1 vertices 0 indices 0\n",string(text)))
         case .Huge:
             changed,_:=strings.replace(string(text),fmt.tprintf("0 0 file %d planes 6",len(data)),"0 0 file 16000000 planes 9000000",1,context.temp_allocator)
             put(t,list,transmute([]byte)changed)
