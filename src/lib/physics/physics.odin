@@ -43,9 +43,9 @@ World :: struct {
 Error :: enum {
 	None,
 	Not_Ready,         // no init, or after destroy
-	Gone,              // the handle is stale: its body was removed
+	Gone,              // the handle is stale: its body was removed. Or no joint has that number
 	No_Number,         // number 0
-	Number_Taken,      // a body, or a solid of the same type, has this number
+	Number_Taken,      // a body, a joint, or a solid of the same type, has this number
 	Bad_Value,         // not finite, a size or step that isn't above 0, a turn that isn't of length 1, a negative factor
 	Bad_Shape,         // no shapes, points that enclose nothing, too many corners, a mesh on a body that isn't .Fixed
 	Unknown_Solid,     // a hull or mesh number that isn't in the world
@@ -55,6 +55,7 @@ Error :: enum {
 	Damaged,           // load: not a saved world, cut short, or its numbers contradict each other
 	Newer_Format,      // load: written by a later version of this package
 	Out_Of_Memory,
+	Torn,              // save_part: a joint with only one of its bodies in the list
 }
 
 World_Def :: struct {
@@ -249,7 +250,7 @@ create :: proc(w: ^World, def: Body_Def) -> (body: Handle, err: Error) {
 	return enter(s, b, def.shapes)
 }
 
-// Wakes what touched it.
+// Wakes what touched it or was joined to it. Its joints go too.
 remove :: proc(w: ^World, body: Handle) -> Error {return remove_part(w, {body})}
 
 // Many at once, those of a room for instance. Far sooner than one after another. If one of them is .Gone, none is removed.
@@ -262,6 +263,10 @@ remove_part :: proc(w: ^World, list: []Handle) -> Error {
 		wake(s, u32(body))
 	}
 	for k in s.resting do if s.slots[k.other].leaving do wake(s, k.owner)
+	for l in s.links do if s.slots[l.a].leaving || s.slots[l.b].leaving {
+		wake(s, l.a)
+		wake(s, l.b)
+	}
 	by_number(s)
 
 	forget_leaving(s)
@@ -333,7 +338,7 @@ asleep :: proc(w: ^World, body: Handle) -> bool {
 }
 
 // Fills `out` with the bodies that fell asleep together with this one, itself included, and returns how many there are. Is `out`
-// too short, it gets some of them. An awake body is a group of one. Save and remove a group as a whole, or the rest falls.
+// too short, it gets some of them. When awake: itself and the .Free bodies it is joined to, over other joints too. Save and remove a group as a whole, or the rest falls.
 group_of :: proc(w: ^World, body: Handle, out: []Handle) -> (count: int) {
 	s := w.impl
 	_, slot, err := body_of(s, body)
@@ -342,7 +347,7 @@ group_of :: proc(w: ^World, body: Handle, out: []Handle) -> (count: int) {
 	for {
 		if count < len(out) do out[count] = Handle(u64(s.slots[at].generation) << 32 | u64(at))
 		count += 1
-		at = s.slots[at].ring
+		at = s.slots[at].ring if s.slots[slot].asleep else s.slots[at].mate
 		if at == slot do break
 	}
 	sort_by(out[:min(count, len(out))], s, proc(s: ^State, a, b: ^Handle) -> bool {return s.slots[u32(a^)].number < s.slots[u32(b^)].number})
@@ -442,6 +447,20 @@ touching :: proc(w: ^World, body: Handle, out: []Touching) -> (count: int) {
 	return ask_touching(w.impl, body, out)
 }
 
+// What pushed on a body at the end of the last step, point by point: whether a foot carries weight, or slips. A sleeping body
+// is still pushed. Forces in the last sub-step, so at an impact not the average of the step. Sorted like Touching when all fit.
+Pressing :: struct {
+	other:           Handle,
+	shape, on_shape: int,      // the other's, and this body's
+	triangle:        int,
+	at:              [3]f32,
+	push:            f32,      // straight away from the other
+	rub:             [3]f32,   // along its surface, on this body. It slips where this is as long as friction allows
+}
+pressing :: proc(w: ^World, body: Handle, out: []Pressing) -> (count: int) {
+	return ask_pressing(w.impl, body, out)
+}
+
 // How fast the body moves at that point of the world, its spin included.
 //
 // For a player that isn't a body: sweep down to find what is underfoot, add speed_at(hit.body, hit.at) to the player's
@@ -454,14 +473,14 @@ speed_at :: proc(w: ^World, body: Handle, at: [3]f32) -> (speed: [3]f32, ok: boo
 
 // ---- Saving
 
-// All bodies with their shapes, motion, sleep and contacts, and the world's settings. Hulls and meshes only by number
+// All bodies with their shapes, motion, sleep, contacts and joints, and the world's settings. Hulls and meshes only by number
 // and checksum. The caller frees the bytes. Same world, same bytes.
 save :: proc(w: ^World, allocator := context.allocator) -> (data: []byte, err: Error) {
 	return do_save(w.impl, nil, true, allocator)
 }
 
 // The same for some bodies, those of a room for instance, in any order. Contacts with bodies that aren't in the list
-// are left out: a thing that rested on one of those may settle a little when it wakes.
+// are left out: a thing that rested on one of those may settle a little when it wakes. A joint with one is .Torn.
 save_part :: proc(w: ^World, list: []Handle, allocator := context.allocator) -> (data: []byte, err: Error) {
 	return do_save(w.impl, list, false, allocator)
 }
@@ -504,6 +523,7 @@ Bodies :: struct {
 	// The contacts of the last step, in order, and those of sleeping owners, in any order. Both lists have room for all.
 	kept, next_kept: [dynamic]Kept,
 	resting:         [dynamic]Kept,
+	links:           [dynamic]Link,         // the joints, by number
 
 	// Only used within a step.
 	pairs:           [dynamic]Pair,
@@ -511,6 +531,8 @@ Bodies :: struct {
 	movers:          [dynamic]Mover,
 	sorted:          [dynamic]u32,
 	batch:           [dynamic]u8,
+	rows:            [dynamic]Row,
+	again:           [dynamic]u32,
 }
 
 @(private)
@@ -531,6 +553,8 @@ Body :: struct {
 	still:         f32,          // seconds at rest, less what it moved
 	leaving:       bool,         // only inside remove_part
 	ring:          u32,          // the next of the sleeping group
+	mate:          u32,          // and of the free bodies joined together
+	link:          i32,          // its first joint, from 1
 	mover:         i32,          // within a step: its place there
 	busy:          u64,          // and the batches it is in
 	pieces:        []Piece,
@@ -552,6 +576,7 @@ prepare_state :: proc(s: ^State) {
 	s.awake.allocator, s.driven.allocator, s.moved.allocator = a, a, a
 	s.kept.allocator, s.next_kept.allocator, s.resting.allocator = a, a, a
 	s.pairs.allocator, s.contacts.allocator, s.movers.allocator, s.sorted.allocator, s.batch.allocator = a, a, a, a, a
+	s.links.allocator, s.rows.allocator, s.again.allocator = a, a, a
 	tree_init(&s.fixed, a)
 	tree_init(&s.loose, a)
 }
@@ -576,6 +601,9 @@ empty_state :: proc(s: ^State) {
 	delete(s.movers)
 	delete(s.sorted)
 	delete(s.batch)
+	delete(s.links)
+	delete(s.rows)
+	delete(s.again)
 }
 
 // Puts a body into the world, from the caller or from a save. Its own values have been checked, its shapes have not. If
@@ -638,7 +666,7 @@ enter :: proc(s: ^State, body: Body, shapes: []Shape, exact := false) -> (handle
 	made = true
 	pop(&s.vacant)
 	s.numbers[b.number] = slot
-	b.ring = slot
+	b.ring, b.mate = slot, slot
 	s.slots[slot] = b
 	for &p, i in b.pieces {
 		users(s, p.solid, 1)

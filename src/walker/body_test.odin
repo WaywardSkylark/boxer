@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package walker
+
+import "core:hash"
+import "core:log"
+import "core:math"
+import "core:math/linalg"
+import "core:slice"
+import "core:testing"
+import "../lib/physics"
+
+METRE :: 32
+
+// The machine on level ground, its feet `above` metres over it.
+Yard :: struct {
+	w: physics.World,
+	m: Machine,
+	d: Design,
+}
+yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0) {
+	y.d = HARE
+	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = 0.9}}
+	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+	testing.expect_value(t, err, physics.Error.None)
+	at := [3]f32{0, 0, f32(height_over_ground(&y.d, rod) + above) * METRE}
+	testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {at, 1}, METRE, rod), physics.Error.None)
+}
+
+Seen :: struct {
+	open:   f64,          // metres, the most a joint came apart
+	joint:  u64,          // which one
+	lowest: f64,          // hips over the ground
+	tilt:   f64,          // degrees, the most the chassis leaned
+}
+hold :: proc(t: ^testing.T, y: ^Yard, steps: int, seen: ^Seen) {
+	if seen.lowest == 0 do seen.lowest = 100
+	for _ in 0 ..< steps {
+		poses := stand(&y.m, &y.w, &y.d, METRE)
+		testing.expect_value(t, before(&y.m, &y.w, &y.d, &poses, DT, METRE), physics.Error.None)
+		testing.expect_value(t, physics.step(&y.w, DT), physics.Error.None)
+		after(&y.m, &y.w, &y.d, DT, METRE)
+		for i in 0 ..< JOINTS {
+			state, _ := physics.state_of(&y.w, y.m.first + u64(i))
+			if f64(state.apart) / METRE > seen.open do seen.open, seen.joint = f64(state.apart) / METRE, u64(i)
+		}
+		at, tilt := chassis(y)
+		seen.lowest, seen.tilt = min(seen.lowest, at), max(seen.tilt, tilt)
+	}
+}
+chassis :: proc(y: ^Yard) -> (height, tilt: f64) {
+	body, _ := physics.find(&y.w, y.m.first)
+	place, _ := physics.place_of(&y.w, body)
+	up := linalg.quaternion128_mul_vector3(place.turn, [3]f32{0, 0, 1})
+	return f64(place.at.z) / METRE, math.to_degrees(math.acos(f64(min(up.z, 1))))
+}
+
+@(test)
+size_and_mass_are_the_table :: proc(t: ^testing.T) {
+	y: Yard
+	yard(t, &y, 0.5)
+	defer physics.destroy(&y.w)
+	mass := f32(0)
+	for i in 0 ..< BODIES {
+		body, ok := physics.find(&y.w, y.m.first + u64(i))
+		m, _, _ := physics.mass_of(&y.w, body)
+		testing.expect(t, ok && m > 0)
+		mass += m
+	}
+	testing.expect(t, abs(mass - 600) < 0.01)
+	height, _ := chassis(&y)
+	rider := y.d.chassis[1]
+	testing.expect(t, abs(height + rider.middle.z + rider.half.z - 3) < 0.02)
+}
+
+// A push at the frame, forward or back, that a stiff machine would fall from.
+@(test)
+keeps_its_balance :: proc(t: ^testing.T) {
+	for blow in ([]f32{200, -200}) {
+		y: Yard
+		yard(t, &y, 0.5)
+		defer physics.destroy(&y.w)
+		seen: Seen
+		hold(t, &y, 60, &seen)
+		body, _ := physics.find(&y.w, y.m.first)
+		_, centre, _ := physics.mass_of(&y.w, body)
+		physics.push(&y.w, body, {blow * METRE, 0, 0}, centre)
+		hold(t, &y, 900, &seen)
+		height, tilt := chassis(&y)
+		log.infof("pushed with %v kg m/s: leaned %.1f degrees, %.2f at last, hips at %.2f m", blow, seen.tilt, tilt, height)
+		testing.expect(t, tilt < 1 && height > 1.5)
+	}
+}
+
+@(test)
+stands :: proc(t: ^testing.T) {
+	y: Yard
+	yard(t, &y, 0.5)
+	defer physics.destroy(&y.w)
+	seen: Seen
+	hold(t, &y, 120, &seen)
+	start, _ := chassis(&y)
+	hold(t, &y, 600, &seen)
+	end, tilt := chassis(&y)
+	log.infof("hips at %.3f m, then %.3f; leans %.2f degrees; joint %v opened %.1f mm", start, end, tilt, seen.joint, seen.open * 1e3)
+	testing.expect(t, abs(end - start) < 0.01 && tilt < 1)
+	testing.expect(t, seen.open < 0.01)
+}
+
+@(test)
+lands_on_its_feet :: proc(t: ^testing.T) {
+	for from in ([]f64{0.3, 0.8, 1.2}) {
+		y: Yard
+		yard(t, &y, 0.6, from)
+		defer physics.destroy(&y.w)
+		first := stored(&y.m.power, &y.d.power)
+		seen: Seen
+		hold(t, &y, 1200, &seen)
+		end, tilt := chassis(&y)
+		b := y.m.power.book
+		log.infof("fall of %.1f m: hips down to %.2f, then %.2f; leans %.1f at most, %.1f at last; joint %v opened %.0f mm; lock %.2f kJ, dampers %.2f, stops %.2f, rounding %.3f",
+			from, seen.lowest, end, seen.tilt, tilt, seen.joint, seen.open * 1e3, b.lost[.Lock] / 1e3, b.lost[.Damping] / 1e3, b.lost[.Stops] / 1e3, b.rounding / 1e3)
+		testing.expect(t, tilt < 5 && end > 1.2)
+		testing.expect(t, seen.open < 0.04)
+		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
+	}
+}
+
+// Saved in the middle of a landing, thrown away and loaded: from there both runs are the same to the bit.
+@(test)
+goes_on_the_same_after_loading :: proc(t: ^testing.T) {
+	a, b: Yard
+	yard(t, &a, 0.6, 0.8)
+	defer physics.destroy(&a.w)
+	yard(t, &b, 0.5)
+	defer physics.destroy(&b.w)
+	seen: Seen
+	hold(t, &a, 40, &seen)
+	saved, err := physics.save(&a.w)
+	defer delete(saved)
+	testing.expect_value(t, err, physics.Error.None)
+	_, err = physics.load(&b.w, saved)
+	testing.expect_value(t, err, physics.Error.None)
+	b.m = a.m
+	hold(t, &a, 200, &seen)
+	hold(t, &b, 200, &seen)
+	one, _ := physics.save(&a.w)
+	defer delete(one)
+	two, _ := physics.save(&b.w)
+	defer delete(two)
+	testing.expect(t, slice.equal(one, two) && a.m == b.m)
+	log.infof("checksum %x", hash.crc64_xz(one))
+}

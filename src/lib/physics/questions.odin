@@ -289,3 +289,31 @@ ask_touching :: proc(s: ^State, body: Handle, out: []Touching) -> (count: int) {
 	})
 	return
 }
+
+ask_pressing :: proc(s: ^State, body: Handle, out: []Pressing) -> (count: int) {
+	_, slot, err := body_of(s, body)
+	if err != .None do return
+	per_second := f32(s.def.sub_steps) / s.dt
+	for list in ([2][]Kept{s.kept[:], s.resting[:]}) do for &k in list {
+		if k.owner != slot && k.other != slot do continue
+		mine := k.owner == slot
+		for i in 0 ..< k.n {
+			if k.push[i] == 0 do continue
+			if count < len(out) do out[count] = {
+				other = handle_of(s, i32(k.other if mine else k.owner)), shape = int(k.on if mine else k.piece), on_shape = int(k.piece if mine else k.on),
+				triangle = int(k.triangle), at = s.slots[k.owner].centre + k.at[i], push = k.push[i] * per_second, rub = k.rub[i] * (-per_second if mine else per_second),
+			}
+			count += 1
+		}
+	}
+	sort_by(out[:min(count, len(out))], s, proc(s: ^State, a, b: ^Pressing) -> bool {
+		if a.other != b.other do return s.slots[u32(a.other)].number < s.slots[u32(b.other)].number
+		if a.shape != b.shape do return a.shape < b.shape
+		if a.triangle != b.triangle do return a.triangle < b.triangle
+		if a.on_shape != b.on_shape do return a.on_shape < b.on_shape
+		if a.at.x != b.at.x do return a.at.x < b.at.x
+		if a.at.y != b.at.y do return a.at.y < b.at.y
+		return a.at.z < b.at.z
+	})
+	return
+}

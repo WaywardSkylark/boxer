@@ -7,10 +7,10 @@ import "base:runtime"
 import "core:slice"
 
 // A saved world: 8 bytes of name and version, the settings, the hulls and meshes it needs, the bodies by number, and the
-// contacts between them. All little endian, floats by their bits.
+// contacts between them. Version 2 has the joints after those, and is only written when there are any. All little endian, floats by their bits.
 
 MAGIC :: "SkyPhys"
-FORMAT :: 1
+FORMAT :: 2
 
 // ---- Writing
 
@@ -69,12 +69,17 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 		case Mesh: if !slice.contains(meshes[:], v.number) do append(&meshes, v.number)
 		}
 	}
+	links := 0
+	for l in s.links {
+		if (places[l.a] != 0) != (places[l.b] != 0) do return nil, .Torn
+		if places[l.a] != 0 do links += 1
+	}
 	upwards :: proc(s: ^State, a, b: ^u32) -> bool {return a^ < b^}
 	sort_by(hulls[:], s, upwards)
 	sort_by(meshes[:], s, upwards)
 
 	for c in transmute([]byte)string(MAGIC) do write(&w, c)
-	write(&w, u8(FORMAT))
+	write(&w, u8(1 if links == 0 else FORMAT))
 	write_v(&w, s.def.gravity)
 	write(&w, s.def.metre)
 	write(&w, u32(s.def.sub_steps))
@@ -154,9 +159,34 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 			write_v(&w, k.rub[i])
 		}
 	}
+	if links > 0 do write(&w, u32(links))
+	for &l in s.links do if places[l.a] != 0 {
+		write(&w, l.number)
+		write(&w, u8(l.kind))
+		write(&w, u8(l.touch))
+		write(&w, u8(l.drive.limited))
+		write(&w, u8(l.drive.motor.mode))
+		write(&w, u8(l.state.low))
+		write(&w, u8(l.state.high))
+		write(&w, places[l.a] - 1)
+		write(&w, places[l.b] - 1)
+		for v in link_values(&l) do write(&w, v^)
+	}
 	if w.full do return nil, .Out_Of_Memory
 	shrink(&w.out)
 	return w.out[:], .None
+}
+
+// All numbers of a joint that are saved.
+link_values :: proc(l: ^Link) -> [39]^f32 {
+	d, p, e, f := &l.drive, &l.along, &l.state.force, &l.state.work
+	return {
+		&l.on_a.x, &l.on_a.y, &l.on_a.z, &l.on_b.x, &l.on_b.y, &l.on_b.z, &l.axis.x, &l.axis.y, &l.axis.z,
+		&d.low, &d.high, &d.stiffness, &d.rest, &d.damping, &d.force, &d.motor.wish, &d.motor.fastest, &d.motor.most,
+		&l.pull.x, &l.pull.y, &l.pull.z, &l.twist.x, &l.twist.y, &l.twist.z, &p.motor, &p.damper, &p.low, &p.high,
+		&e.motor, &e.spring, &e.damper, &e.steady, &e.limit, &f.motor, &f.spring, &f.damper, &f.steady, &f.limit,
+		&l.state.stiffness,
+	}
 }
 
 // ---- Reading
@@ -200,7 +230,7 @@ do_load :: proc(s: ^State, data: []byte, replace: bool) -> (solid: u32, err: Err
 	for c in transmute([]byte)string(MAGIC) do if read(&r, u8) != c do return 0, .Damaged
 	version := read(&r, u8)
 	if version > FORMAT do return 0, .Newer_Format
-	if version != FORMAT do return 0, .Damaged
+	if version == 0 do return 0, .Damaged
 	def: World_Def
 	def.gravity = read_v(&r)
 	def.metre = read(&r, f32)
@@ -233,6 +263,7 @@ do_load :: proc(s: ^State, data: []byte, replace: bool) -> (solid: u32, err: Err
 	news.allocator = s.allocator
 	defer delete(news)
 	err = read_bodies(s, &r, &news)
+	if err == .None && version >= 2 do err = read_links(s, &r, news[:])
 	if err == .None && (r.bad || len(r.data) > 0) do err = .Damaged
 
 	if err != .None {
@@ -332,5 +363,40 @@ read_bodies :: proc(s: ^State, r: ^Reader, news: ^[dynamic]Handle) -> Error {
 		append(&s.resting if a.asleep else &s.kept, k)
 	}
 	sort_kept(s, s.kept[:])
+	return .None
+}
+
+@(private = "file")
+read_links :: proc(s: ^State, r: ^Reader, news: []Handle) -> Error {
+	last := u64(0)
+	count := read(r, u32)
+	for _ in 0 ..< count {
+		l: Link
+		l.number = read(r, u64)
+		flags: [6]u8
+		for &f in flags do f = read(r, u8)
+		a, b := read(r, u32), read(r, u32)
+		for v in link_values(&l) do v^ = read(r, f32)
+		if r.bad || l.number <= last || int(a) >= len(news) || int(b) >= len(news) || flags[0] > u8(max(Joint_Kind)) || flags[3] > 2 do return .Damaged
+		if max(flags[1], flags[2], flags[4], flags[5]) > 1 || !(abs(dot(l.axis, l.axis) - 1) < 1e-3) do return .Damaged
+		last = l.number
+		l.kind, l.touch, l.drive.limited = Joint_Kind(flags[0]), flags[1] == 1, flags[2] == 1
+		l.drive.motor.mode = type_of(l.drive.motor.mode)(flags[3])
+		l.state.low, l.state.high = flags[4] == 1, flags[5] == 1
+		l.a, l.b = u32(news[a]), u32(news[b])
+		// Two free ones sleep together or not at all.
+		x, y := &s.slots[l.a], &s.slots[l.b]
+		if x.kind == .Free && y.kind == .Free {
+			if x.asleep != y.asleep do return .Damaged
+			at := l.a
+			if x.asleep do for at = x.ring; at != l.a && at != l.b; do at = s.slots[at].ring
+			if x.asleep && at != l.b do return .Damaged
+		}
+		#partial switch err := enter_link(s, l); err {
+		case .None:
+		case .Out_Of_Memory, .Too_Many, .Number_Taken: return err
+		case: return .Damaged
+		}
+	}
 	return .None
 }

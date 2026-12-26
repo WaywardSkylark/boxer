@@ -7,14 +7,14 @@
 //
 // All in metres, kilograms, seconds and joules. A step of the world goes:
 //
+//	walker.motor_limits(&power, &def, motors, asked, speeds, most, dt)
 //	pushes := walker.before_step(&power, &def, orders, speeds, dt)   // valves, locks, and what each leg's slider gets
 //	... the world's step ...
-//	walker.after_step(&power, &def, lengths, work, dt)               // where the legs are now, and what they gave
-//	walker.motor_step(&power, def.motors[i], work, torque, dt)       // for each motor
+//	walker.after_step(&power, &def, lengths, work)                   // where the legs are now, and what they gave
+//	walker.motor_step(&power, &def, motor, work, torque, dt)         // for each motor
 //	walker.compress(&power, &def, dt)
 //
-// Nothing here makes energy: at any time what the stores held at first is what they hold now, plus book.given, book.lost and
-// book.rounding.
+// Nothing here makes energy: at any time what the stores held at first is what they hold now, plus all that is in the book.
 //
 // Air keeps the temperature around it. It is counted by p * V, which is joules and goes with the amount of air, and is worth
 // the work it can still do against the air outside.
@@ -73,6 +73,8 @@ Loss :: enum u8 {
 	Used_Air,              // let out
 	Rod,                   // it jumps when the lock opens under pressure
 	Lock,                  // it slips when the spring is at its end
+	Damping,               // in the legs' sliders
+	Stops,                 // joints that came to their end
 }
 Book :: struct {
 	motors, legs: f64,          // given to the bodies, less what those gave back
