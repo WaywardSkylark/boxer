@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package own
 
+import "core:fmt"
 import "core:math"
 import "core:strconv"
 import "core:strings"
@@ -69,7 +70,7 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
             append(&s.models,Brush{index,e})
         }
     }
-    if !found do return core.raise_error(errors,.Drop,"The map has no player start.")
+    if !found do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: the map has no player start.",s.path))
     s.space={world,s.models[:]}
     page(s,.Walk)
     return .None

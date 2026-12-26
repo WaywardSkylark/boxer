@@ -71,8 +71,10 @@ run :: proc(p:^play.Program)->core.Kind {
     if os.args[3]=="main" do shot(p,"maps") or_return
     press(p,13)
     play.frame(p,16) or_return
-    if os.args[3]=="bad" {
-        assert(s.page==.Main && s.message!="")
+    if os.args[3]=="bad" || os.args[3]=="nostart" {
+        assert(s.page==.Main)
+        reason:=os.args[3]=="bad" ? "the map file is damaged. Choose another map." : "the map has no player start."
+        assert(s.message==fmt.tprintf("Cannot load %s: %s",s.maps[0].name,reason))
         fmt.println("map error",s.message)
         return shot(p,"error")
     }

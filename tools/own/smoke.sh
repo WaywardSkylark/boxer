@@ -15,6 +15,9 @@ printf 'broken' >"$root/install/base/maps/trial.bsp"
 run bad
 python3 tools/own/course.py "$root/install/base/maps/trial.bsp"
 run course
+LC_ALL=C sed 's/info_player_start/info_player_other/g' "$root/install/base/maps/trial.bsp" >"$root/nostart"
+mv "$root/nostart" "$root/install/base/maps/trial.bsp"
+run nostart
 if [ "$#" -gt 0 ]; then
     mkdir -p "$root/one/base"
     for p in boxer-base boxer-testmaps; do

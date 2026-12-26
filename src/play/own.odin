@@ -152,25 +152,27 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     path:=fmt.aprintf("maps/%s.bsp",name)
     defer delete(path)
     if !files.safe_path(name) || !own.has(&p.fs,path) do return fail(p,fmt.tprintf("Map not found: %s",name))
-    defer {
-        e:=&p.engine.errors
-        if e.pending==.Drop {
-            c.say(&p.shell.console,"%s: %s\n",path,string(e.message[:e.length]))
-            msg:=fmt.tprintf("Cannot load %.28s: the map file is damaged. Choose another map.",name)
-            e.length=copy(e.message[:],msg)
-            e.message[e.length]=0
-        }
-    }
     p.own.walking=true
     begin_level(p) or_return
     r:=&p.modules.media.render
     if r.load_world==nil do return fail(p,"Map display unavailable")
-    r.load_world(r.data,path) or_return
     s:=&p.own.session
     s.path=strings.clone(name)
     w:=&p.modules.collision
-    if p.display!=nil { w=&p.display.scene.bsp }
-    else { sh.load_world(&p.modules,path) or_return }
+    {
+        defer {
+            e:=&p.engine.errors
+            if e.pending==.Drop && strings.contains(string(e.message[:e.length]),"BSP ") {
+                c.say(&p.shell.console,"%s: %s\n",path,string(e.message[:e.length]))
+                msg:=fmt.tprintf("Cannot load %.28s: the map file is damaged. Choose another map.",name)
+                e.length=copy(e.message[:],msg)
+                e.message[e.length]=0
+            }
+        }
+        r.load_world(r.data,path) or_return
+        if p.display!=nil { w=&p.display.scene.bsp }
+        else { sh.load_world(&p.modules,path) or_return }
+    }
     own.start(s,w,r,&p.engine.errors) or_return
     own_assets(p) or_return
     c.set(&p.shell.console,"mapname",name,.Engine) or_return
