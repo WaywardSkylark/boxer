@@ -147,7 +147,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 	vertex := vk.PipelineVertexInputStateCreateInfo{sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO}
 	assembly := vk.PipelineInputAssemblyStateCreateInfo{sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST}
 	viewport := vk.PipelineViewportStateCreateInfo{sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1}
-	dyn := [2]vk.DynamicState{.VIEWPORT, .SCISSOR}
+	dyn := [3]vk.DynamicState{.VIEWPORT, .SCISSOR, .DEPTH_BIAS}
 	dynamic_info := vk.PipelineDynamicStateCreateInfo{sType = .PIPELINE_DYNAMIC_STATE_CREATE_INFO, dynamicStateCount = 2, pDynamicStates = &dyn[0]}
 	raster := vk.PipelineRasterizationStateCreateInfo{sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
 		polygonMode = .FILL, lineWidth = 1}
@@ -177,8 +177,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		if m.cull==.Front do raster.cullMode={.BACK}
 		if m.cull==.Back do raster.cullMode={.FRONT}
 		raster.depthBiasEnable=b32(m.offset)
-		raster.depthBiasConstantFactor= -2
-		raster.depthBiasSlopeFactor= -1
+		if m.offset do dynamic_info.dynamicStateCount=3
 		// GL1 requests an RGB framebuffer. Destination alpha reads as one
 		// on every pass, including after a translucent texture layer.
 		attachment.colorWriteMask={.R,.G,.B}

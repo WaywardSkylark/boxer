@@ -47,7 +47,7 @@ grid_for_world :: proc(w:^world.World) -> Light_Grid {
 	return g
 }
 
-sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0),map_bits:=uint(2),grey:=f32(0)) -> (l:api.Lighting,ok:bool) {
+sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0),map_bits:=uint(2),grey:=f32(0),ambient:=f32(0.6),directed:=f32(1)) -> (l:api.Lighting,ok:bool) {
 	if len(g.samples)==0 {return}
 	cell:[3]int
 	frac:Vec
@@ -78,9 +78,17 @@ sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0),map_
 		l.direction+=md3.normal(table,u16(b[7])<<8|u16(b[6]))*weight
 	}
 	if total>0 && total<0.99 {l.ambient*=1/total;l.directed*=1/total}
-	l.ambient*=0.6
+	l.ambient*=ambient
+	l.directed*=directed
 	l.direction=unit(l.direction)
 	return l,true
+}
+
+grid_light :: proc(s:^Scene,point:Vec) -> (api.Lighting,bool) {
+	o:=&s.settings
+	a,d:=o.ambient,o.directed
+	if !o.light_scales {a,d=0.6,1}
+	return sample_light(&s.grid,&s.sines,point,o.overbright,uint(o.map_shift+2),o.map_grey,a,d)
 }
 
 entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> Inputs {
@@ -89,7 +97,7 @@ entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> In
 	ok:bool
 	bits:=s.settings.overbright
 	gain:=identity_light(bits)
-	if !no_world do l,ok=sample_light(&s.grid,&s.sines,point,bits,uint(s.settings.map_shift+2),s.settings.map_grey)
+	if !no_world do l,ok=grid_light(s,point)
 	if !ok {
 		dir:=s.sun
 		if (dir==Vec{}) do dir=unit({0.45,0.3,0.9})

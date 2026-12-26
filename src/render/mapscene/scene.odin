@@ -28,7 +28,8 @@ Scene :: struct {
 	grid: Light_Grid,
 	sun: Vec,
 	spans: [dynamic]Span,
-	area_mask:[32]byte,
+	area_mask,marked_mask:[32]byte,
+	marked_no_vis:bool,
 	pvs_origin:^Vec,
 	text:[8][32]byte,
 	sines: md3.Sines,
@@ -311,13 +312,16 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	w := s.w
 	s.leaf = leaf_at(w,s.pvs_origin!=nil ? s.pvs_origin^ : c.eye)
 	here := w.leaves[s.leaf]
-	if s.cluster != int(here.cluster) {
+	locked:=s.settings.lock_pvs && s.cluster!= -2
+	if !locked do s.marked_mask=s.area_mask
+	if !locked && (s.cluster!=int(here.cluster) || s.settings.no_vis!=s.marked_no_vis) {
+		s.marked_no_vis=s.settings.no_vis
 		s.cluster = int(here.cluster)
 		clear(&s.visible)
 		pvs := world.cluster_pvs(w,s.cluster)
 		for i in s.leaf_order {
 			k := int(w.leaves[i].cluster)
-			if s.cluster >= 0 && (k<0 || k>=w.clusters || pvs[k/8] & (1<<uint(k%8)) == 0) { continue }
+			if !s.marked_no_vis && s.cluster >= 0 && (k<0 || k>=w.clusters || pvs[k/8] & (1<<uint(k%8)) == 0) { continue }
 			append(&s.visible,i)
 		}
 	}
@@ -331,7 +335,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		// Only the server knows which doors are open. This copy of the
 		// map never hears of it, so its own area links say nothing.
 		// R_MarkLeaves bypasses both filters for an outside PVS origin.
-		if s.cluster>=0 && l.area>=0 && l.area<256 && s.area_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
+		if !s.marked_no_vis && s.cluster>=0 && l.area>=0 && l.area<256 && s.marked_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
 		bounds: world.Bounds
 		for b,k in l.bounds do bounds[k] = Vec{f32(b.x),f32(b.y),f32(b.z)}
 		if !in_view(c,bounds) { continue }
@@ -339,6 +343,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			f := &s.faces[n]
 			if f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
+			if f.grid!=nil && s.settings.no_curves {continue}
 			if f.picture<0 {
 				if f.picture==SKY_FACE && !s.settings.fast_sky && in_view(c,s.light_bounds[n].box) {
 					if cull_sky_face(s,c,int(n)) {continue}

@@ -143,7 +143,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	g.view_number+=1
-	c:=view_camera(r)
+	c:=view_camera(r,s.settings.near)
 	if r.flags&api.RDF_HYPERSPACE!=0 {
 		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,1+int(r.time&255)})
 		return clear_scene(g)
@@ -152,7 +152,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.flags&api.RDF_NOWORLDMODEL==0 && !s.settings.no_world {
 		if s.w==nil {return bad(g,"Missing world")}
 		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
-		if g.portals {
+		if g.portals && !s.settings.no_portals && !s.settings.no_entities {
 			if sub,ok:=find_portal(g,&c,r);ok {
 				if len(s.spans)+2>cap(s.spans) {return bad(g,"View limit")}
 				first:=len(s.batches)
@@ -191,7 +191,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		s.read_depth=g.flares
 		if !s.settings.no_world do draw_world(s,&c,marked)
 	}
-	for &e in g.entities {
+	if !s.settings.no_entities do for &e in g.entities {
 		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}
 		hidden:=!sub && e.renderfx&api.RF_THIRD_PERSON!=0
 		if hidden && g.shadows!=3 {continue}
@@ -199,7 +199,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	}
 	finish_shadow(g,&c)
 	polygons(g,&c)
-	for &e in g.entities {
+	if !s.settings.no_entities do for &e in g.entities {
 		if e.kind!=.Model && e.renderfx&(sub ? api.RF_FIRST_PERSON : api.RF_THIRD_PERSON)==0 do effect(g,&c,&e)
 	}
 	first:=s.spans[len(s.spans)-1].first

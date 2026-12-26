@@ -11,6 +11,12 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
         {"r_dlightBacks","1",c.ARCHIVE},{"r_lodCurveError","250",c.CHEAT|c.ARCHIVE},
         {"r_railWidth","16",c.ARCHIVE},{"r_railCoreWidth","6",c.ARCHIVE},{"r_railSegmentLength","32",c.ARCHIVE},
+        {"r_nocurves","0",c.CHEAT},{"r_drawentities","1",c.CHEAT},{"r_noportals","0",c.CHEAT},
+        {"r_novis","0",c.CHEAT},{"r_lockpvs","0",c.CHEAT},{"r_singleShader","0",c.CHEAT|c.LATCH},
+        {"r_clear","0",c.CHEAT},{"r_nobind","0",c.CHEAT},{"r_debugSort","0",c.CHEAT},
+        {"r_ambientScale","0.6",c.CHEAT},{"r_directedScale","1",c.CHEAT},
+        {"r_offsetfactor","-1",c.CHEAT},{"r_offsetunits","-2",c.CHEAT},{"r_znear","4",c.CHEAT},
+        {"r_flareSize","40",c.CHEAT},{"r_flareFade","7",c.CHEAT},
         {"r_fullbright","0",c.LATCH},{"r_lightmap","0",0},
         {"r_mapOverBrightBits","2",c.LATCH},{"r_intensity","1",c.LATCH},
         {"r_mapGreyScale","0",c.ARCHIVE|c.LATCH},{"r_greyscale","0",c.ARCHIVE|c.LATCH},
@@ -33,6 +39,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         if v.name=="r_picmip" do c.check_range(con,setting,0,16,true)
         if v.name=="r_intensity" do c.check_range(con,setting,1,255,false)
         if v.name=="r_mapOverBrightBits" do c.check_range(con,setting,0,8,true)
+        if v.name=="r_znear" do c.check_range(con,setting,0.001,200,false)
         if v.name=="r_gamma" do c.check_range(con,setting,0.5,3,false)
     }
     return .None
@@ -49,6 +56,7 @@ level_settings :: proc(p:^Program) {
         limit:=cfg.color_bits>16 ? 2 : 1
         o.overbright=uint(clamp(number(p,"r_overBrightBits"),0,limit))
     }
+    o.single_shader=sh.enabled(s,"r_singleShader")
     o.fullbright=sh.enabled(s,"r_fullbright")
     o.map_shift=number(p,"r_mapOverBrightBits")-2
     o.map_grey=clamp(sh.value(s,"r_mapGreyScale"),-1,1)
@@ -71,6 +79,22 @@ live_settings :: proc(p:^Program)->core.Kind {
     o.rail_width=sh.value(s,"r_railWidth")
     o.core_width=f32(number(p,"r_railCoreWidth"))
     o.segment=max(f32(1),sh.value(s,"r_railSegmentLength"))
+    o.no_curves=sh.enabled(s,"r_nocurves")
+    o.no_entities=!sh.enabled(s,"r_drawentities")
+    o.no_portals=sh.enabled(s,"r_noportals")
+    o.no_vis=sh.enabled(s,"r_novis")
+    o.lock_pvs=sh.enabled(s,"r_lockpvs")
+    o.clear_color=sh.enabled(s,"r_clear")
+    o.no_bind=sh.enabled(s,"r_nobind")
+    o.debug_sort=sh.value(s,"r_debugSort")
+    o.light_scales=true
+    o.ambient=sh.value(s,"r_ambientScale")
+    o.directed=sh.value(s,"r_directedScale")
+    o.factor=sh.value(s,"r_offsetfactor")
+    o.units=sh.value(s,"r_offsetunits")
+    o.near=sh.value(s,"r_znear")
+    o.flare_size=sh.value(s,"r_flareSize")
+    o.flare_fade=sh.value(s,"r_flareFade")
     o.lightmap=sh.enabled(s,"r_lightmap")
     o.fast_sky=sh.enabled(s,"r_fastsky")
     o.no_lights=!sh.enabled(s,"r_dynamiclight") || o.vertex_light

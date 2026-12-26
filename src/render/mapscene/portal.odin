@@ -41,7 +41,7 @@ through :: proc(frame:api.Axes,target:api.Axes,v:Vec) -> Vec {
 	return target[0]*p.x+target[1]*p.y+target[2]*p.z
 }
 
-portal_view :: proc(r:^api.Refdef,e:^api.Entity,n:Vec,dist:f32) -> Portal {
+portal_view :: proc(r:^api.Refdef,e:^api.Entity,n:Vec,dist:f32,near:=f32(4)) -> Portal {
 	side:=perpendicular(n)
 	src:=api.Axes{n,side,cross(n,side)}
 	mirror:=e.origin==e.old_origin
@@ -67,7 +67,7 @@ portal_view :: proc(r:^api.Refdef,e:^api.Entity,n:Vec,dist:f32) -> Portal {
 	view:=r^
 	view.view_origin=to+through(src,dst,r.view_origin-from)
 	for &a in view.view_axis do a=through(src,dst,a)
-	c:=view_camera(&view)
+	c:=view_camera(&view,near)
 	c.mirror=mirror
 	// Use the exit plane as the near plane. Scale its clip Z to keep
 	// the most distant frustum corner inside Vulkan's [0,w] depth range.
@@ -114,7 +114,7 @@ find_portal :: proc(g:^Game,c:^Camera,r:^api.Refdef) -> (Portal,bool) {
 			for &e in g.entities {
 				if e.kind!=.Portal_Surface || abs(world.dot(e.origin,n)-d)>64 {continue}
 				if e.origin!=e.old_origin && shortest>p.portal_range*p.portal_range {continue}
-				return portal_view(r,&e,n,d),true
+				return portal_view(r,&e,n,d,s.settings.near),true
 			}
 		}
 	}

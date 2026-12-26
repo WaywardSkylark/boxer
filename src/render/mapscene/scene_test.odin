@@ -66,6 +66,18 @@ leaf_cluster_and_area :: proc(t: ^testing.T) {
 	c := camera(View{eye={1,0,0}},1)
 	mark(&s,&c)
 	testing.expect(t,s.leaf == 0 && len(s.visible) == 1)
+	s.settings.lock_pvs=true
+	c=camera({},1)
+	mark(&s,&c)
+	testing.expect(t,s.cluster==0 && len(s.visible)==1)
+	s.settings.lock_pvs=false
+	s.settings.no_vis=true
+	c=camera(View{eye={1,0,0}},1)
+	mark(&s,&c)
+	testing.expect(t,len(s.visible)==2)
+	s.settings.no_vis=false
+	mark(&s,&c)
+	testing.expect(t,len(s.visible)==1)
 	// Area zero is behind a door. The server's mask alone hides it.
 	c = camera({},1)
 	s.area_mask[0] = 1

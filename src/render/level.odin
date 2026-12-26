@@ -191,11 +191,13 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		}
 		if i==len(s.batches) {break}
 		batch:=s.batches[i]
+		if s.settings.debug_sort>0 && batch.sort>s.settings.debug_sort {continue}
 		if set_depth_range(&vp,batch.sky,batch.weapon) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
+			if s.modes[batch.mode].offset do vk.CmdSetDepthBias(cmd,s.settings.units,0,s.settings.factor)
 			last=batch.mode
 		}
 		mvp:=batch.sky ? camera.sky : camera.transform
@@ -208,6 +210,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		else if batch.picture==ms.DLIGHT {id=l.dlight}
 		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
+		if s.settings.no_bind do id=l.dlight
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		buffer:=batch.fixed ? l.fixed.handle : vb.handle
 		if buffer!=bound {

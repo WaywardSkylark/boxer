@@ -72,15 +72,16 @@ material :: proc(g:^Game,id:api.Handle) -> ^Material {
 	return m
 }
 
-view_camera :: proc(r:^api.Refdef) -> Camera {
+view_camera :: proc(r:^api.Refdef,near:=f32(4)) -> Camera {
 	f,right,up:=r.view_axis[0],-r.view_axis[1],r.view_axis[2]
 	x:=1/math.tan(r.fov_x*(math.PI/360))
 	y:=1/math.tan(r.fov_y*(math.PI/360))
 	c:=Camera{eye=r.view_origin,forward=f,right=right,up=up,
 	          planes={f+right*x,f-right*x,f+up*y,f-up*y,f}}
-	z:=f32(262144.0/262140)
+	n:=near>0 ? near : 4
+	z:=262144/(262144-n)
 	c.sky={right.x*x,right.y*x,right.z*x,0,-up.x*y,-up.y*y,-up.z*y,0,
-	       f.x*z,f.y*z,f.z*z,-4*z,f.x,f.y,f.z,0}
+	       f.x*z,f.y*z,f.z*z,-n*z,f.x,f.y,f.z,0}
 	c.transform=c.sky*la.matrix4_translate_f32(-c.eye)
 	return c
 }
@@ -183,7 +184,7 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 		model:=g.bsp.models[mesh.inline_id]
 		for i in model.first_surface..<model.first_surface+model.surfaces {
 			f:=&s.faces[i]
-			if f.picture<0 {continue}
+			if f.picture<0 || (f.grid!=nil && s.settings.no_curves) {continue}
 			if int(f.count)>cap(s.scratch) {overflow(s);continue}
 			surf:=&g.bsp.surfaces[i]
 			first:=len(s.indices)

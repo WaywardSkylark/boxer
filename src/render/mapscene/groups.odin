@@ -71,7 +71,9 @@ group :: proc(s:^Scene,shader,lightmap,fog:int) -> int {
 	if index,found:=s.lookup[key];found {return index}
 	g:=Group{shader=shader,fog=fog,fog_mode= -1}
 	name:=shader_stem(world.name(s.w.shaders[shader].name[:]))
-	if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
+	if s.settings.single_shader {
+		g.program=sh.implicit("*default",-2)
+	} else if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
 		sh.finish(&g.program,s.settings.no_detail)
 	} else {
 		g.program=sh.implicit(name,lm)
