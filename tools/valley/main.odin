@@ -38,6 +38,7 @@ Cell_Block :: struct {
     mesh:Mesh,
     surfaces,brushes:[dynamic]i32,
     lo,hi:Point,
+    ground:[Material][2]i32, // corners and indices of each surface that are ground
 }
 
 plane :: proc(m:^Map,n:Point,d:f64)->i32 {
@@ -111,6 +112,7 @@ Valley :: struct {
     land:^Land,
     side:int, // blocks along one side
     blocks:[]Cell_Block,
+    far:[]Mesh, // for each cell of 128 m what stands there, seen from afar
 }
 
 block_at :: proc(v:^Valley,p:Point)->^Cell_Block {
@@ -128,6 +130,11 @@ insert :: proc(v:^Valley,id:i32,lo,hi:Point) {
         b[k]=clamp(int(math.floor((hi[k]+v.land.half+1)/size)),0,v.side-1)
     }
     for j in a.y..=b.y do for i in a.x..=b.x do append(&v.blocks[j*v.side+i].brushes,id)
+}
+
+far_at :: proc(v:^Valley,p:Point)->^Mesh {
+    size,side:=f64(SPAN*CELL),v.side/CUT
+    return &v.far[clamp(int((p.y+v.land.half)/size),0,side-1)*side+clamp(int((p.x+v.land.half)/size),0,side-1)]
 }
 
 place :: proc(v:^Valley,mesh:^Mesh,at:Point) { merge(&block_at(v,at).mesh,mesh) }
@@ -160,6 +167,16 @@ step :: proc(mesh:^Mesh,p,q:Point,a,b:[2]f64) {
     }
 }
 
+surface_of :: proc(l:^Land,i,j:int)->(kind:Material,tint:Tint) {
+    road:=(l.road[corner(l,i,j)]+l.road[corner(l,i+1,j)]+l.road[corner(l,i,j+1)]+l.road[corner(l,i+1,j+1)])/4<144
+    if road do return .Trim,PATH
+    switch l.steps[j*l.n+i] {
+    case 2: return .Ground,FIELD
+    case BAND: return .Ground,STREET
+    }
+    return .Ground,GRASS
+}
+
 make_ground :: proc(v:^Valley) {
     l:=v.land
     n:=l.n
@@ -175,12 +192,7 @@ make_ground :: proc(v:^Valley) {
             planes,main:=tops(h)
             x,y:=f64(i)*CELL-l.half,f64(j)*CELL-l.half
             stepped:=l.steps[j*n+i]
-            road:=(l.road[corner(l,i,j)]+l.road[corner(l,i+1,j)]+l.road[corner(l,i,j+1)]+l.road[corner(l,i+1,j+1)])/4<144
-            kind:Material=.Ground
-            tint:=GRASS
-            if stepped==2 do tint=FIELD
-            if stepped==BAND do tint=STREET
-            if road do kind,tint=.Trim,PATH
+            kind,tint:=surface_of(l,i,j)
 
             // Plain cells share corners; a stepped one has its own.
             s:=&b.mesh[kind]
@@ -233,6 +245,7 @@ make_ground :: proc(v:^Valley) {
                 }
             }
         }
+        for &s,kind in b.mesh do b.ground[kind]={i32(len(s.vertices)),i32(len(s.indices))}
     }
 }
 
@@ -248,6 +261,7 @@ make_village :: proc(v:^Valley,state:^u64)->(count:int) {
         mesh:Mesh
         for b in house(&mesh,kind,at,walls[wall],roofs[roof]) do obstacle(v,b)
         place(v,&mesh,at)
+        far_house(far_at(v,at),kind,at,walls[wall],roofs[roof])
         count+=1
     }
     return
@@ -284,33 +298,35 @@ choose_things :: proc(l:^Land,trees:int,state:^u64)->(things:[dynamic]Thing) {
     return
 }
 
-tree_nodes :: proc(v:^Valley,i,j,w,h:int)->(id:i32,bounds:[2][3]i32) {
+// Blocks in rows, for one map's tree.
+Rows :: struct { blocks:[]Cell_Block, side:int, size:f64, from:[2]f64 }
+
+tree_nodes :: proc(m:^Map,r:Rows,i,j,w,h:int)->(id:i32,bounds:[2][3]i32) {
     if w==1 && h==1 {
-        b:=&v.blocks[j*v.side+i]
-        leaf:=i32(len(v.leaves))
-        l:=bsp.Leaf{bounds=bounds_of(b.lo,b.hi),first_surface=i32(len(v.leaf_surfaces)),surfaces=i32(len(b.surfaces)),
-            first_brush=i32(len(v.leaf_brushes)),brushes=i32(len(b.brushes))}
-        append(&v.leaf_surfaces,..b.surfaces[:])
-        append(&v.leaf_brushes,..b.brushes[:])
-        append(&v.leaves,l)
+        b:=&r.blocks[j*r.side+i]
+        leaf:=i32(len(m.leaves))
+        l:=bsp.Leaf{bounds=bounds_of(b.lo,b.hi),first_surface=i32(len(m.leaf_surfaces)),surfaces=i32(len(b.surfaces)),
+            first_brush=i32(len(m.leaf_brushes)),brushes=i32(len(b.brushes))}
+        append(&m.leaf_surfaces,..b.surfaces[:])
+        append(&m.leaf_brushes,..b.brushes[:])
+        append(&m.leaves,l)
         return -1-leaf,l.bounds
     }
-    id=i32(len(v.nodes))
-    append(&v.nodes,bsp.Node{})
-    size:=f64(BLOCK*CELL)
+    id=i32(len(m.nodes))
+    append(&m.nodes,bsp.Node{})
     node:bsp.Node
     a,b:[2][3]i32
     if w>=h {
-        node.plane=plane(v,{1,0,0},f64(i+w/2)*size-v.land.half)
-        node.children[1],a=tree_nodes(v,i,j,w/2,h)
-        node.children[0],b=tree_nodes(v,i+w/2,j,w-w/2,h)
+        node.plane=plane(m,{1,0,0},r.from.x+f64(i+w/2)*r.size)
+        node.children[1],a=tree_nodes(m,r,i,j,w/2,h)
+        node.children[0],b=tree_nodes(m,r,i+w/2,j,w-w/2,h)
     } else {
-        node.plane=plane(v,{0,1,0},f64(j+h/2)*size-v.land.half)
-        node.children[1],a=tree_nodes(v,i,j,w,h/2)
-        node.children[0],b=tree_nodes(v,i,j+h/2,w,h-h/2)
+        node.plane=plane(m,{0,1,0},r.from.y+f64(j+h/2)*r.size)
+        node.children[1],a=tree_nodes(m,r,i,j,w,h/2)
+        node.children[0],b=tree_nodes(m,r,i,j+h/2,w,h-h/2)
     }
     for k in 0..<3 do node.bounds[0][k],node.bounds[1][k]=min(a[0][k],b[0][k]),max(a[1][k],b[1][k])
-    v.nodes[id]=node
+    m.nodes[id]=node
     return id,node.bounds
 }
 
@@ -392,14 +408,16 @@ cameras :: proc(l:^Land,b:^strings.Builder)->(start:Point) {
 }
 
 main :: proc() {
-    usage :: "usage: valley small|medium|large SEED FOLDER [OBJECTS]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model."
+    usage :: "usage: valley small|medium|large SEED FOLDER [OBJECTS|cells]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in."
     size:Size
     seed,objects:=0,600
+    cut:=len(os.args)==5 && os.args[4]=="cells"
     ok:=len(os.args)==4 || len(os.args)==5
     if ok {
         for s in SIZES do if s.name==os.args[1] do size=s
         seed,ok=strconv.parse_int(os.args[2])
-        if ok && len(os.args)==5 do objects,ok=strconv.parse_int(os.args[4])
+        if cut do objects=0
+        if ok && len(os.args)==5 && !cut do objects,ok=strconv.parse_int(os.args[4])
     }
     if !ok || size.cells==0 || seed<0 || seed>1_000_000 || objects<0 || objects>1000 {
         fmt.eprintln(usage)
@@ -410,6 +428,7 @@ main :: proc() {
     l:=v.land
     v.side=size.cells/BLOCK
     v.blocks=make([]Cell_Block,v.side*v.side)
+    v.far=make([]Mesh,v.side*v.side/(CUT*CUT))
     state:=u64(seed)
     // Names, flags and contents as Quake III's own compiler would write them.
     names:=[Material]string{.Ground="textures/boxer/floor",.Wall="textures/boxer/wall",.Trim="textures/boxer/trim",
@@ -430,11 +449,17 @@ main :: proc() {
     aqueduct(l,&spans,&walls)
     for b in walls do obstacle(v,b)
     for &s in spans do place(v,&s.mesh,s.at)
+    // From afar the piers go up to the deck, without arches.
+    for b in walls {
+        deck:=b.hi.z-b.lo.z==DECK
+        box(far_at(v,(b.lo+b.hi)/2),.Wall,b.lo,b.hi+{0,0,deck ? 0 : ARCH_HEIGHT},GREY,true)
+    }
     top:=l.hill
     top.z=ground(l,top.x,top.y)
     mesh:Mesh
     obstacle(v,mast(&mesh,top))
     place(v,&mesh,top)
+    _=mast(far_at(v,top),top)
 
     things:=choose_things(l,size.trees,&state)
     // Half the objects are posts and lamps by the road as far as there are enough, then trees.
@@ -447,6 +472,7 @@ main :: proc() {
         half,height:=model(&mesh,t.kind,t.at)
         obstacle(v,{t.at+{-half,-half,-16},t.at+{half,half,height},0})
         place(v,&mesh,t.at)
+        far_tree(far_at(v,t.at),t.kind,t.at)
     }
 
     lowest,highest:=max(f64),min(f64)
@@ -469,11 +495,12 @@ main :: proc() {
     }
     sky,_:=flush(v,&mesh)
     for &b in v.blocks do append(&b.surfaces,sky)
+    clip:=i32(len(v.brushes))
     for b in ([5]Block{{{-e-64,-e-64,a},{-e,e+64,c},0},{{e,-e-64,a},{e+64,e+64,c},0},{{-e,-e-64,a},{e,-e,c},0},
         {{-e,e,a},{e,e+64,c},0},{{-e-64,-e-64,c},{e+64,e+64,c+64},0}}) {
         insert(v,brush(v,b.lo,b.hi,.Clip),b.lo,b.hi)
     }
-    tree_nodes(v,0,0,v.side,v.side)
+    tree_nodes(v,{v.blocks,v.side,BLOCK*CELL,{-l.half,-l.half}},0,0,v.side,v.side)
     append(&v.models,bsp.Model{bounds={{f32(-e),f32(-e),f32(a)},{f32(e),f32(e),f32(c)}},
         surfaces=i32(len(v.surfaces)),brushes=i32(len(v.brushes))})
     blocks:=0
@@ -501,6 +528,16 @@ main :: proc() {
     strings.write_byte(&entities,0)
 
     name:=fmt.tprintf("valley_%s",size.name)
+    if cut {
+        name=fmt.tprintf("%s_cells",name)
+        write_cells(v,os.args[3],name,sky,clip,start)
+        path:=fmt.tprintf("%s/maps/%s.cameras",os.args[3],name)
+        if err:=os.write_entire_file(path,views.buf[:]);err!=nil {
+            fmt.eprintln("cannot write",path,err)
+            os.exit(1)
+        }
+        return
+    }
     bytes:=save(v,strings.to_string(entities),fmt.tprintf("%s/maps/%s.bsp",os.args[3],name))
     arena:=fmt.tprintf("{{\nmap \"%s\"\nlongname \"Test valley, %s\"\ntype \"ffa\"\n}}\n",name,size.name)
     for file in ([2][2]string{{fmt.tprintf("%s/scripts/%s.arena",os.args[3],name),arena},

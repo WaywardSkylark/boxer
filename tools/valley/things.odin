@@ -161,10 +161,14 @@ house :: proc(m:^Mesh,kind:int,at:Point,wall,roof:Tint)->[2]Block {
     return {{lo,hi,0},{at+{-g,-e,low},at+{g,e,top+8},pitches[kind]}}
 }
 
+RADIUS :: 160.0 // of the arches
+DECK :: 24.0 // thickness
+ARCH_HEIGHT :: RADIUS+28-DECK // from the top of a pier to the deck
+
 // Water crosses the valley level, on piers of 2 m with round arches between them. The road runs
 // under the middle of one arch.
 aqueduct :: proc(l:^Land,m:^[dynamic]Placed,blocks:^[dynamic]Block) {
-    PITCH,PIER,RADIUS,HALF :: 384.0,64.0,160.0,40.0
+    PITCH,PIER,HALF :: 384.0,64.0,40.0
     x:=rounded(-0.75*l.half)
     y0:=rounded(middle(l,x)+700-PITCH/2)
     deck:=rounded(-x*0.01+480)
@@ -176,14 +180,14 @@ aqueduct :: proc(l:^Land,m:^[dynamic]Placed,blocks:^[dynamic]Block) {
         append(m,Placed{at={x,y,0}})
         mesh:=&m[len(m)-1].mesh
         low:=ground(l,x,y)-48
-        spring:=deck-RADIUS-28
+        spring:=deck-DECK-ARCH_HEIGHT
         if low<spring {
             box(mesh,.Wall,{x-HALF,y-PIER/2,low},{x+HALF,y+PIER/2,spring},GREY)
             append(blocks,Block{{x-HALF,y-PIER/2,low},{x+HALF,y+PIER/2,spring},0})
         }
         // The deck above, walls of its channel, and the filling beside the arch.
-        append(blocks,Block{{x-HALF,y-PITCH/2,deck-24},{x+HALF,y+PITCH/2,deck},0})
-        box(mesh,.Wall,{x-HALF,y-PITCH/2,deck-24},{x+HALF,y+PITCH/2,deck},GREY,true)
+        append(blocks,Block{{x-HALF,y-PITCH/2,deck-DECK},{x+HALF,y+PITCH/2,deck},0})
+        box(mesh,.Wall,{x-HALF,y-PITCH/2,deck-DECK},{x+HALF,y+PITCH/2,deck},GREY,true)
         for side in ([2]f64{-1,1}) {
             box(mesh,.Wall,{x+side*(HALF-5)-5,y-PITCH/2,deck},{x+side*(HALF-5)+5,y+PITCH/2,deck+28},GREY)
         }
@@ -194,8 +198,8 @@ aqueduct :: proc(l:^Land,m:^[dynamic]Placed,blocks:^[dynamic]Block) {
             p,q:=c+{0,a.x,a.y},c+{0,b.x,b.y}
             back,front:=Point{-HALF,0,0},Point{HALF,0,0}
             face(mesh,.Wall,{p+back,p+front,q+front,q+back},GREY)
-            face(mesh,.Wall,{q+front,p+front,{x+HALF,p.y,deck-24},{x+HALF,q.y,deck-24}},GREY)
-            face(mesh,.Wall,{p+back,q+back,{x-HALF,q.y,deck-24},{x-HALF,p.y,deck-24}},GREY)
+            face(mesh,.Wall,{q+front,p+front,{x+HALF,p.y,deck-DECK},{x+HALF,q.y,deck-DECK}},GREY)
+            face(mesh,.Wall,{p+back,q+back,{x-HALF,q.y,deck-DECK},{x-HALF,p.y,deck-DECK}},GREY)
         }
     }
 }
