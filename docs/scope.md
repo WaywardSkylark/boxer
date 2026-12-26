@@ -1,13 +1,13 @@
-# Version 1 scope
+# What is supported
 
-The target is unmodified Quake III Arena (`baseq3`) with its original
-game modules. The client, dedicated server and listen server share one
-executable. The following features are outside this target.
+This page describes version 0.9. The target is unmodified Quake III Arena
+(`baseq3`) with its original game modules. The client, dedicated server
+and listen server share one executable. The following features are outside this target.
 
 | Area | Available | Left out |
 | --- | --- | --- |
 | Systems | Linux x86-64 and Windows x64 | Other targets, including macOS, web browsers and 32-bit systems |
-| Games | Quake III Arena data, QVM modules translated to x86-64 code or interpreted (`vm_game`, `vm_cgame`, `vm_ui`), prebuilt BSP and AAS maps | Team Arena, a general compatibility guarantee for mods, native game libraries, and map or navigation compilation |
+| Games | Quake III Arena data, QVM modules translated to x86-64 code or interpreted (`vm_game`, `vm_cgame`, `vm_ui`), prebuilt BSP and AAS maps | Support for Team Arena and mods. Several start and run, without a guarantee. Also native game libraries, and map or navigation compilation |
 | Graphics | Vulkan 1.2, MD3 models and Quake III shader scripts | OpenGL, runtime renderer plug-ins, MDR and IQM models. Stencil shadows require a stencil attachment. |
 | Sound | SDL3 output, PCM WAV music and effects, RoQ audio | OpenAL, voice capture and voice chat, Mumble, Opus and in-game Ogg Vorbis playback. The separate Vorbis decoder has a standalone test. |
 | Video and demos | RoQ playback, manual recording and playback of protocol 71 demos | AVI or other video capture, automatic demo recording, demo name completion and timedemo log files. RoQ JPEG and hang chunks are skipped. |
@@ -19,9 +19,10 @@ executable. The following features are outside this target.
 ## Differences when using existing configurations
 
 - **There are no bans.** Kicking a player disconnects them. They can
-  reconnect. The server has no ban or exception lists. It defaults to
-  loopback. Choose the bind address and port at startup and restart the
-  program to change them. There is no `net_restart`, SOCKS proxy setup or
+  reconnect. The server has no ban or exception lists.
+- A dedicated server listens on loopback unless `net_ip` is set. A game
+  hosted from the client listens on all addresses. Choose the bind address
+  and port at startup and restart the program to change them. There is no `net_restart`, SOCKS proxy setup or
   built-in packet delay and loss simulator.
 - Use `fs_basepath` to point at the installation. Automatic store discovery
   and separate configuration, state and data roots are unavailable.

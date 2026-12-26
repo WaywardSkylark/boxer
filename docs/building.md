@@ -4,7 +4,7 @@ Use a fresh checkout with a matched Odin compiler and library tree.
 The Linux build runs with Odin dev-2026-12-nightly revision `709b1cf`.
 The compiler needs its normal native linker, the SDL3 bindings and the
 Vulkan bindings from its distribution. The client needs a Vulkan 1.2
-driver and loader. Both modes link SDL3. The four compiled shaders are
+driver and loader. Both modes link SDL3. The compiled shaders are
 checked in. Building the program and running the unit tests require no
 game data or ioquake3 checkout.
 

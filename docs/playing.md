@@ -1,6 +1,6 @@
 # Running a game
 
-Launch without a map to open the menu. Append any of these arguments
+Start the program without arguments to open the menu, or add any of these
 to the command.
 
 | Action | Arguments |
@@ -11,9 +11,13 @@ to the command.
 | Start a dedicated server | `+set dedicated 1 +set net_port 27960 +map q3dm1` |
 | Play a recorded demo | `+demo walk` |
 
-The dedicated example listens on loopback (127.0.0.1). Only the same
-machine can connect. To accept other players, select a listening interface
-with [net_ip](../tools/reference-server/README.md). Dedicated startup reads
+A game you host from the menu or with `+map` accepts players from your
+network on UDP port 27960. They join with `+connect` and your address. Your
+firewall must allow it.
+
+A dedicated server listens on loopback (127.0.0.1) by default, so only the
+same machine can connect. Add `+set net_ip 0.0.0.0` to accept other
+players. It is not announced to the public server list. Dedicated startup reads
 `default.cfg`, `q3config.cfg` and `autoexec.cfg` in order, then reapplies
 command-line settings. `+safe` or `+cvar_restart` skips `q3config.cfg`.
 Set `+set fs_homepath` to a writable profile directory to load its configs

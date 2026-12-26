@@ -1,6 +1,6 @@
 # Sound and cinematic checks
 
-Run from the project root through the build queue. All tests are silent.
+Run from the project root. All tests are silent.
 The C drivers use the pinned source in reference without modifying it.
 
 ```sh

@@ -1,7 +1,7 @@
 # BSP and collision comparison
 
 Set REF to the pinned engine source tree and Q3_ROOT to the installed game directory.
-From this directory run these one at a time through the build queue.
+From this directory run these one at a time.
 
 ```sh
 sh traces.sh points 100000

@@ -12,8 +12,7 @@ build are required for the steps in this section.
 
 Each test runs with allocation tracking and a dummy audio driver. On Linux
 an additional `odin check src -target:windows_amd64 -thread-count:2` checks
-the Windows code paths. Linking and running the Windows build still need
-a native test.
+the Windows code paths without linking them.
 
 ## Engine dependencies
 
@@ -31,15 +30,30 @@ QVM runner in `src/vm` and the bot code in `src/bots`. The program uses
 Odin's core and vendor packages, system libraries, SDL3 and a dynamically
 loaded Vulkan implementation. None of the ioquake3 C code is compiled,
 linked or loaded by the engine. The game supplies QVM bytecode in PK3
-files. The four embedded shaders have GLSL sources beside them. To
+files. The embedded shaders have GLSL sources beside them. To
 regenerate them after editing, run `sh src/render/shaders/build.sh` with
 `glslc` installed and review the resulting SPIR-V changes.
 
-A clean optimized Linux x86-64 build at `cb5993f` passed 140 tests in 19 packages.
-The isolated build reported 179 engine and 490 toolchain Odin files,
-plus four shaders. The direct shared dependencies were `libSDL3.so.0`,
-`libm.so.6`, `libc.so.6` and `ld-linux-x86-64.so.2`. Counts and system
-library names can vary with the revision and toolchain.
+The direct shared libraries on Linux are `libSDL3.so.0`, `libm.so.6`,
+`libc.so.6` and `ld-linux-x86-64.so.2`.
+
+## Results for 0.9
+
+- **Unit tests:** 229 tests in 20 packages pass on Linux and Windows.
+- **Single player:** all 26 arenas, the eight films and the saved progress
+  gave the same results as ioquake3. The test shortened the matches.
+- **Network:** a full match between a Linux server and a Windows client.
+- **Pictures:** 511 fixed views on the 36 stock maps were compared with
+  Quake3e's Vulkan renderer at 1920x1080. Of the 475 views which are not
+  empty, 439 match it in at least 98.5% of their pixels, counting a pixel
+  as equal when no colour channel differs by more than 8 of 255.
+- **Speed:** with eight bots at 1600x900 on a Radeon R6 laptop, the median
+  frame took 5.2 ms on q3dm17 and 6.5 ms on q3tourney6. Quake3e took 3.2
+  and 4.4 ms.
+- **Damaged input:** `tools/damage` feeds altered maps, packages, demos and
+  packets to the engine. This finds faults but can't prove there are none.
+
+Graphics were tested on AMD hardware only.
 
 ## Optional comparisons
 
