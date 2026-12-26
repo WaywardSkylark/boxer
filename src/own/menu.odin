@@ -34,10 +34,12 @@ Session :: struct {
     space:Space,
     valley:^Valley, // nil for a map in one piece
     time:i32,
+    moment:Moment,
 }
 
 clear :: proc(s:^Session) {
     stop_cells(s)
+    forget_moment(&s.moment)
     for m in s.maps { delete(m.name); delete(m.title) }
     delete(s.maps)
     delete(s.message)
