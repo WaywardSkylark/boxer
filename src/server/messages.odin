@@ -118,7 +118,11 @@ send_payload :: proc(s:^Server,cl:^Client,payload:[]byte) {
 }
 
 transmit :: proc(s:^Server,cl:^Client,m:^p.Message) {
-    send_payload(s,cl,m.data[:p.size(m)])
+    payload:=m.data[:p.size(m)]
+    if cl.channel.legacy {
+        p.legacy_message(payload,4,cl.channel.challenge~cl.channel.outgoing,string(cl.last_line[:cl.line_length]))
+    }
+    send_payload(s,cl,payload)
 }
 
 prime :: proc(s: ^Server,cl: ^Client) -> core.Kind {
@@ -186,7 +190,9 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string,expire := false) -> core.Kind
     if cl.bot { free_bot(s,cl.number); return .None }
     queue(cl,final)
     cancel_fragments(cl)
+    cl.download={}
     cl.state = .Zombie
+    population_changed(s,false)
     delete(cl.userinfo)
     cl.userinfo,cl.name = "",""
     if expire do return .None
@@ -243,6 +249,7 @@ advance :: proc(s: ^Server,msec: int) -> core.Kind {
             if s.now>=cl.fragment_due do send_payload(s,&cl,cl.fragments)
             continue
         }
+        if cl.download.pak!=nil { send_download(s,&cl); continue }
         if cl.state != .Connected && s.now >= cl.next_snapshot do send_snapshot(s,&cl) or_return
     }
     return .None

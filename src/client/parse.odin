@@ -218,6 +218,7 @@ parse :: proc(cl:^Client,seq:i32,data:[]byte)->bool {
         case 1: continue
         case 2: if !gamestate(cl,&m) do return false
         case 5: if !server_command(cl,&m) do return false
+        case 6: if !download_block(cl,&m) do return false
         case 7: if !snapshot(cl,&m) do return false
         case 8: return !m.failed
         case: return false

@@ -1,4 +1,4 @@
-# Protocol 71 comparison
+# Protocol 68 and 71 comparison
 
 Run from the repository root with `REF` pointing to the unmodified ioquake3 source root.
 The C build compiles the message and Huffman code and the portion of net_chan.c
@@ -21,13 +21,14 @@ The two drivers use seed 0x23109. Each record has a category, decimal case
 number and space-separated hex values. Wire bytes precede the decoded bytes.
 State and float representations use little-endian memory order. The first
 100,000 cases cover signed and unsigned bit widths, commands, entities and
-players. The remaining 320 cover fragmentation in both directions and adaptive
-streams using all 256 symbols.
+players. The remaining 384 cover fragmentation in both directions and adaptive
+streams using all 256 symbols. The 64 protocol 68 cases use the client and
+server message encoders from ioquake3 before fragmentation.
 
 Initialize Message with a zeroed output slice or the exact input length.
 Check the returned success flag before using the result. For compressed
 messages, size includes a spare byte when the bit count is byte aligned.
-Channel.receive checks sequencing, the header checksum and fragment bounds.
+Channel.receive checks sequencing, the protocol 71 header checksum and fragment bounds.
 The checksum does not cover the payload. Unfragmented packets have no embedded
 length, so the message parser must check each required field. Arbitrary byte
 changes can still produce valid messages.

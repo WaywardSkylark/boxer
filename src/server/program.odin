@@ -12,8 +12,10 @@ import cm "../world"
 
 dedicated :: proc(s: ^Server) -> core.Kind {
     for v in ([]struct{name,initial:string,flags:u32}{
-        {"vm_game","2",c.ARCHIVE},{"bot_enable","1",c.LATCH},{"dedicated","1",c.ROM},{"version",core.BUILD,c.ROM},{"fs_basepath",files.default_base(),c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
+        {"vm_game","2",c.ARCHIVE},{"bot_enable","1",c.LATCH},{"dedicated","1",c.INIT|c.PROTECTED},{"version",core.BUILD,c.ROM},{"fs_basepath",files.default_base(),c.INIT|c.PROTECTED},{"fs_homepath","",c.INIT|c.PROTECTED},
         {"fs_game","",c.INIT|c.SYSTEMINFO},{"net_ip","127.0.0.1",c.INIT},
+        {"sv_master1","master.quake3arena.com",0},{"sv_master2","directory.ioquake3.org",0},
+        {"sv_master3","",c.ARCHIVE},{"sv_master4","",c.ARCHIVE},{"sv_master5","",c.ARCHIVE},
         {"net_port","27960",c.INIT},{"sv_mapChecksum","",c.ROM},
     }) {
         _,err := c.get(&s.console,v.name,v.initial,v.flags)
@@ -22,12 +24,14 @@ dedicated :: proc(s: ^Server) -> core.Kind {
     _,err := c.set(&s.console,"sv_running","0",.Engine)
     if err != .None do return err
     c.register(&s.console,"quit",control)
+    c.register(&s.console,"heartbeat",control)
     for name in ([]string{"map","devmap","map_restart","killserver"}) do c.register(&s.console,name,control)
     return .None
 }
 
 control :: proc(con: ^c.Console,args: []string) -> core.Kind {
     s := cast(^Server)con.host
+    if c.same(args[0],"heartbeat") { s.next_heartbeat=0; return .None }
     if c.same(args[0],"quit") {
         s.quit = true
         con.used = 0
@@ -134,6 +138,7 @@ spawn :: proc(s: ^Server,map_name: string,dev := false,reloading := false) -> co
         return .None
     }
     files.close(&f)
+    if !s.bans_loaded do rehash_bans(s)
     c.say(&s.console,"Loading map %s\n",name)
     stop_game(s) or_return
     apply_settings(s) or_return
@@ -156,11 +161,18 @@ spawn :: proc(s: ^Server,map_name: string,dev := false,reloading := false) -> co
     start_game(s,s.program,map_world(&s.bsp),s.clock) or_return
     c.change(&s.console,s.console.cheats,dev ? "1" : "0",true)
     core.mark(&s.engine.hunk)
+    s.next_heartbeat=0
     c.say(&s.console,"Running map %s\n",name)
     return .None
 }
 
 shutdown :: proc(s: ^Server) -> core.Kind {
+    if s.game!=nil {
+        // Two final heartbeats prompt the masters to poll the closing server.
+        heartbeat(s,true)
+        heartbeat(s,true)
+    }
+    s.next_heartbeat,s.masters=0,{}
     if s.engine.errors.pending == .None {
         for &cl in s.clients {
             if cl.state >= .Connected && drop(s,&cl,"Server shutdown") != .None do break
@@ -174,6 +186,7 @@ shutdown :: proc(s: ^Server) -> core.Kind {
     if s.program != nil { free(s.program); s.program = nil }
     s.now,s.clock,s.serial = 0,0,0
     s.frame_number,s.last_reset,s.flags = 0,0,0
+    s.bans_loaded=false
     s.challenges,s.limits = {},{}
     c.change(&s.console,c.find(&s.console,"sv_running"),"0",true)
     return err
@@ -209,7 +222,9 @@ step :: proc(s: ^Server,socket: ^net.Socket,msec: int) -> core.Kind {
     if s.quit || s.game == nil do return .None
     if socket != nil do poll(s,socket) or_return
     if s.quit || s.game == nil do return .None
-    return advance(s,msec)
+    advance(s,msec) or_return
+    if s.game!=nil do heartbeat(s)
+    return .None
 }
 
 frame_msec :: proc(s:^Server)->int {

@@ -547,3 +547,24 @@ live_browser_score :: proc(t:^testing.T) {
     query(s,{},net.packet(buf[:],"getstatus test"))
     testing.expect(t,strings.contains(string(cap.data[:cap.n]),"\n17 0 \"player\""))
 }
+
+@(test)
+legacy_connect :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    cap:Capture
+    s.send,s.host=capture,&cap
+    peer,_:=net.parse("127.0.0.1")
+    buf:[128]byte
+    query(s,peer,net.packet(buf[:],"getchallenge"))
+    token:=s.challenges[0].token
+    testing.expect(t,token!=0)
+    info:=fmt.bprintf(buf[:],"\\protocol\\68\\challenge\\%d\\qport\\11\\name\\player",token)
+    c.set(&s.console,"com_legacyprotocol","0",.Engine)
+    testing.expect(t,connect(s,peer,info)==.None && s.clients[0].state==.Free)
+    c.set(&s.console,"com_legacyprotocol","68",.Engine)
+    testing.expect(t,connect(s,peer,info)==.None && s.clients[0].channel.legacy)
+}

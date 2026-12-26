@@ -31,6 +31,9 @@ decode :: proc(s: ^Server,cl: ^Client,data: []byte,input: ^Incoming) -> bool {
     input.received = cl.received
     if m.failed || input.message < 0 || input.message >= cl.channel.outgoing ||
        input.ack < cl.ack || input.ack > cl.sequence || cl.sequence-input.ack >= 64 { return false }
+    if cl.channel.legacy {
+        p.legacy_message(data,12,cl.channel.challenge~input.id~input.message,cl.reliable[input.ack&63])
+    }
     op := read(&m,8)
     for op == 4 {
         if input.count >= 64 do return false
@@ -80,7 +83,9 @@ client_command :: proc(s: ^Server,cl: ^Client,line: string) -> core.Kind {
                                      c.integer(args[3]),sums[:len(args)-6],c.integer(args[len(args)-1]))
         if result == .Reject do return drop(s,cl,"Cannot validate pure client!")
         if result == .Accept do cl.pure = true
-    case "donedl": return prime(s,cl)
+    case "download","stopdl","nextdl": return download_command(s,cl,args)
+    case "donedl":
+        if cl.state==.Primed { cl.download={}; return prime(s,cl) }
     case:
         if cl.state != .Active || (cl.address.address != nil && s.now < cl.next_command && number(s,"sv_floodProtect") != 0) do return .None
         cl.next_command = s.now+1000
@@ -104,9 +109,11 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
     cl.old_time = 0
     for line in input.lines[:input.count] {
         cl.received += 1
+        if cl.channel.legacy do cl.line_length=copy(cl.last_line[:],line)
         client_command(s,cl,line) or_return
         if cl.state == .Zombie do return .None
     }
+    if cl.download.pak!=nil do return .None
     if input.moves == 0 do return .None
     cl.delta = input.delta ? cl.message : -1
     f := &cl.history[cl.message&31]
@@ -136,7 +143,7 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
 packet :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
     if net.connectionless(data) do return query(s,from,data)
-    if len(data) < 10 do return .None
+    if len(data) < 6 do return .None
     qport := u16(data[4]) | u16(data[5])<<8
     for &cl in s.clients {
         if cl.bot || cl.state < .Connected || cl.address.address != from.address || cl.channel.qport != qport do continue

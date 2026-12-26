@@ -100,19 +100,31 @@ main :: proc() {
     for k in 0..<64 {
         n := lengths[(k/2)%8]
         for &b in data[:n] { b = u8(next(&seed)>>24) }
-        sender := p.Channel{client=k%2==1,qport=54321,challenge=34567,outgoing=i32(k+1)}
-        receiver := p.Channel{client=!sender.client,challenge=34567,storage=storage[:]}
-        fmt.printf("packet\t%d\t",k)
-        for {
-            d,status := p.transmit(&sender,data[:n],packet[:])
-            assert(status != .Rejected)
-            hex(d)
-            fmt.print(" ")
-            result,r := p.receive(&receiver,d)
-            assert(r == status)
-            if r == .Complete { hex(result); break }
+        for legacy in ([2]bool{false,true}) {
+            if legacy && n>=32 {
+                m:=p.Message{data=data[:]}
+                if k%2==1 {
+                    p.write_bits(&m,1234,32)
+                    p.write_bits(&m,789,32)
+                }
+                p.write_bits(&m,3,32)
+                seed_byte:=k%2==1 ? 34567~1234~789 : 34567~(k+1)
+                p.legacy_message(data[:n],k%2==1 ? 12 : 4,i32(seed_byte),"print 50% done")
+            }
+            sender := p.Channel{legacy=legacy,client=k%2==1,qport=54321,challenge=34567,outgoing=i32(k+1)}
+            receiver := p.Channel{legacy=legacy,client=!sender.client,challenge=34567,storage=storage[:]}
+            fmt.printf("%s\t%d\t",legacy ? "legacy" : "packet",k)
+            for {
+                d,status := p.transmit(&sender,data[:n],packet[:])
+                assert(status != .Rejected)
+                hex(d)
+                fmt.print(" ")
+                result,r := p.receive(&receiver,d)
+                assert(r == status)
+                if r == .Complete { hex(result); break }
+            }
+            fmt.println()
         }
-        fmt.println()
     }
     tree: p.Adaptive
     for k in 0..<256 {

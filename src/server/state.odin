@@ -30,6 +30,7 @@ Client :: struct {
     bot: bool,
     address: net.Address,
     channel: p.Channel,
+    download: Transfer,
     assembly: [p.MAX_MESSAGE]byte,
     fragments: []byte,
     fragment_due: int,
@@ -39,6 +40,8 @@ Client :: struct {
     pure, delayed, dropping: bool,
     ping, old_time: i32,
     last: p.Command,
+    last_line: [1024]byte,
+    line_length: int,
     received, sequence, ack, message, delta, gamestate: i32,
     reliable: [64]string,
     pending: [1024]bool,
@@ -72,6 +75,12 @@ Server :: struct {
     limits: net.Limits,
     scratch: net.Scratch,
     now: int,
+    bans: [1024]Ban,
+    ban_count: int,
+    bans_loaded: bool,
+    masters: [5]Master,
+    next_heartbeat: int,
+    bind_warned: bool,
     flags: i32,
     host: rawptr,
     send: proc(host: rawptr, to: net.Address, data: []byte),
@@ -144,7 +153,8 @@ forward :: proc(host: rawptr,line: string,args: []string) {
     if handled == 0 && err == .None do c.say(&s.console,"Unknown command %s\n",args[0])
 }
 
-admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo"}
+admin_names := [?]string{"status","kick","clientkick","dumpuser","serverinfo","systeminfo",
+    "banaddr","exceptaddr","bandel","exceptdel","listbans","flushbans","rehashbans","banUser","banClient"}
 
 init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core.Kind {
     if capacity < 1 || capacity > 64 do return core.raise_error(&e.errors,.Drop,"bad client count")
@@ -160,8 +170,11 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_maxclients",fmt.bprint(buf[:],capacity),c.SERVERINFO|c.LATCH},
         {"sv_privateClients","0",c.SERVERINFO},{"sv_privatePassword","",0},
         {"sv_hostname","UnnamedPlayer",c.SERVERINFO},{"mapname","",c.SERVERINFO|c.ROM},
+        {"com_protocol","71",c.INIT},{"com_legacyprotocol","68",c.INIT},
         {"protocol","71",c.SERVERINFO|c.ROM},{"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},
         {"sv_serverid","0",c.SYSTEMINFO|c.ROM},{"sv_pure","1",c.SYSTEMINFO|c.LATCH},
+        {"sv_allowDownload","0",c.SERVERINFO},{"sv_dlURL","",c.SERVERINFO|c.ARCHIVE},
+        {"sv_banFile","serverbans.dat",c.ARCHIVE|c.PROTECTED},
         {"g_gametype","0",c.SERVERINFO|c.LATCH},{"sv_fps","20",0},{"sv_timeout","200",0},
         {"sv_zombietime","2",0},{"sv_reconnectlimit","3",0},{"sv_floodProtect","1",c.SERVERINFO},
         {"sv_minRate","0",c.ARCHIVE|c.SERVERINFO},{"sv_maxRate","0",c.ARCHIVE|c.SERVERINFO},
@@ -264,11 +277,14 @@ begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
     buf: [32]byte
     _,err := c.set(&s.console,"sv_serverid",fmt.bprint(buf[:],id),.Engine)
     if err != .None do return err
+    _,err = c.set(&s.console,"protocol",number(s,"com_protocol")==68 ? "68" : "71",.Engine)
+    if err != .None do return err
     _,err = c.set(&s.console,"mapname",name,.Engine)
     if err != .None do return err
     s.console.modified |= c.SERVERINFO|c.SYSTEMINFO
     for &cl in s.clients {
         if cl.state < .Connected do continue
+        cl.download={}
         cancel_fragments(&cl)
         cl.state,cl.delta,cl.gamestate,cl.pure = .Connected,-1,-1,false
         cl.last,cl.pending,cl.old_time = {},{},old_time

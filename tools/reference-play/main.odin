@@ -74,6 +74,14 @@ run :: proc(p:^play.Program)->core.Kind {
     if len(os.args)>4 && os.args[4]=="bots" { p.trace=nil; return bots(p,media) }
     if len(os.args)>4 && os.args[4]=="full" { p.trace=nil; return full_arena(p,media) }
     if len(os.args)>5 && os.args[4]=="startup" do return startup(p,media)
+    if len(os.args)>5 && os.args[4]=="legacy" {
+        p.trace=nil
+        return legacy(p,media,os.args[1],os.args[2],os.args[5])
+    }
+    if len(os.args)>6 && os.args[4]=="download" {
+        p.trace=nil
+        return download(p,media,os.args[1],os.args[2],os.args[5],os.args[6])
+    }
     if len(os.args)>5 && os.args[4]=="remote" {
         p.trace=nil
         return remote(p,media,os.args[1],os.args[2],os.args[5])

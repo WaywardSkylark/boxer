@@ -9,7 +9,7 @@ FRAGMENT :: 1300
 // Initialize outgoing to 1. The receiver owns storage for partial messages.
 // Use distinct slices for storage, outgoing payload and datagram.
 Channel :: struct {
-    client: bool,
+    client,legacy: bool,
     qport: u16,
     challenge: i32,
     outgoing, incoming: i32,
@@ -31,7 +31,7 @@ transmit :: proc(c: ^Channel, payload, packet: []u8) -> ([]u8, Status) {
     m := Message{data=packet, oob=true}
     write_bits(&m, fragmented ? seq | (-2147483648) : seq, 32)
     if c.client { write_bits(&m, i32(c.qport), 16) }
-    write_bits(&m, c.challenge ~ (seq*c.challenge), 32)
+    if !c.legacy do write_bits(&m, c.challenge ~ (seq*c.challenge), 32)
     n := min(FRAGMENT, len(payload)-c.sent)
     if fragmented {
         write_bits(&m, i32(c.sent), 16)
@@ -57,8 +57,8 @@ receive :: proc(c: ^Channel, packet: []u8) -> ([]u8, Status) {
     raw := get(&m, 32)
     seq := raw & 0x7fffffff
     if !c.client { get(&m, 16) }
-    check := get(&m, 32)
-    if m.failed || seq <= c.incoming || check != c.challenge ~ (seq*c.challenge) {
+    if !c.legacy && get(&m,32)!=c.challenge ~ (seq*c.challenge) do return nil,.Rejected
+    if m.failed || seq <= c.incoming {
         return nil, .Rejected
     }
     payload := packet[size(&m):]
@@ -82,4 +82,21 @@ receive :: proc(c: ^Channel, packet: []u8) -> ([]u8, Status) {
     c.dropped = seq - c.incoming - 1
     c.incoming = seq
     return payload, .Complete
+}
+
+// Protocol 68 mixes each complete message before fragmentation. The clear
+// prefix carries the acknowledgement used to select the command string.
+legacy_message :: proc(payload:[]byte,start:int,seed:i32,command:string) {
+    key:=u8(seed)
+    index:=0
+    for i:=start;i<len(payload);i+=1 {
+        if len(command)!=0 {
+            if index==len(command) do index=0
+            b:=command[index]
+            if b>127 || b=='%' do b='.'
+            key~=b<<uint(i&1)
+            index+=1
+        }
+        payload[i]~=key
+    }
 }

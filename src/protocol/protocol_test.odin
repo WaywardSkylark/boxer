@@ -149,3 +149,24 @@ message_values :: proc(t: ^testing.T) {
     testing.expect(t, success && rest == "two" && r.bit == m.bit)
     testing.expect(t, hash_key("a%\xff",3) == hash_key("a..extra",3))
 }
+
+@(test)
+legacy_fragments :: proc(t:^testing.T) {
+    storage:[MAX_MESSAGE]byte
+    tx:=Channel{legacy=true,client=true,qport=44,outgoing=1}
+    rx:=Channel{legacy=true,storage=storage[:]}
+    packet:[MAX_PACKET]byte
+    payload:[FRAGMENT]byte
+    payload[19]=42
+    legacy_message(payload[:],12,393,"print %")
+    part,more:=transmit(&tx,payload[:],packet[:])
+    testing.expect(t,more==.More && len(part)==FRAGMENT+10)
+    _,pending:=receive(&rx,part)
+    testing.expect(t,pending==.More)
+    tail,last:=transmit(&tx,payload[:],packet[:])
+    testing.expect(t,last==.Complete && len(tail)==10)
+    data,ok:=receive(&rx,tail)
+    testing.expect(t,ok==.Complete && len(data)==FRAGMENT)
+    legacy_message(data,12,393,"print %")
+    testing.expect(t,data[19]==42)
+}

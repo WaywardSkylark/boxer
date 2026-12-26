@@ -81,12 +81,17 @@ notice :: proc(s: ^Server,to: net.Address,text: string) {
 }
 
 connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
+    if banned(s,from) {
+        notice(s,from,"You are banned from this server.\n")
+        return .None
+    }
     ver := c.integer(field(info,"protocol"))
     token := c.integer(field(info,"challenge"))
     qport := u16(c.integer(field(info,"qport")))
     buf: [1024]byte
-    if ver != 71 {
-        notice(s,from,fmt.bprintf(buf[:],"Server uses protocol version 71 (yours is %d).\n",ver))
+    legacy:=ver==68 && (number(s,"com_legacyprotocol")==68 || number(s,"com_protocol")==68)
+    if !legacy && (ver!=71 || number(s,"com_protocol")==68) {
+        notice(s,from,fmt.bprintf(buf[:],"Server uses protocol version %d (yours is %d).\n",number(s,"com_protocol"),ver))
         return .None
     }
     slot := -1
@@ -97,7 +102,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
             // A pending client may have missed our first reply. Resend it
             // without reopening the slot or invoking the game a second time.
             if cl.state==.Connected && cl.channel.incoming==0 && from.address!=nil &&
-               cl.address==from && cl.channel.qport==qport && cl.channel.challenge==token {
+               cl.address==from && cl.channel.qport==qport && cl.channel.challenge==token && cl.channel.legacy==legacy {
                 cl.connected=s.now
                 send(s,from,net.connect_reply(buf[:],token))
                 return .None
@@ -148,7 +153,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
     }
     release_client(cl)
     cl^ = candidate
-    cl.channel = p.Channel{challenge=token,qport=qport,outgoing=1,storage=cl.assembly[:]}
+    cl.channel = p.Channel{legacy=legacy,challenge=token,qport=qport,outgoing=1,storage=cl.assembly[:]}
     s.rejection = {}
     denied,err := invoke(s,.Connect,slot)
     if err != .None { release_client(cl); return err }
@@ -160,6 +165,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
     if match != nil do match.connected = true
     cl.history = make([]Snapshot,32)
     cl.state = .Connected
+    population_changed(s,true)
     send(s,from,net.connect_reply(buf[:],token))
     return .None
 }
@@ -173,11 +179,11 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
     game := value(s,"com_gamename")
     #partial switch r.kind {
     case .Challenge:
-        if r.extra != game {
+        if r.extra != game && !(r.extra=="" && number(s,"com_legacyprotocol")==68) {
             reason: [1024]byte
             notice(s,from,fmt.bprintf(reason[:],"Game mismatch: This is a %s server\n",game))
         } else {
-            send(s,from,net.challenge_reply(out[:],issue(s,from),c.integer(r.value)))
+            send(s,from,net.challenge_reply(out[:],issue(s,from),c.integer(r.value),number(s,"com_protocol")))
         }
     case .Connect: return connect(s,from,r.value)
     case .Info, .Status:
@@ -199,7 +205,7 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
             defer delete(info)
             send(s,from,net.status_reply(out[:],info,r.value,players[:n]))
         } else {
-            info := net.Info{game=game,hostname=value(s,"sv_hostname"),map_name=value(s,"mapname"),
+            info := net.Info{legacy=number(s,"com_protocol")==68,game=game,hostname=value(s,"sv_hostname"),map_name=value(s,"mapname"),
                 clients=public,humans=humans,capacity=len(s.clients)-private,mod=value(s,"fs_game"),
                 gametype=number(s,"g_gametype"),pure=number(s,"sv_pure"),needpass=number(s,"g_needpass"),
                 min_ping=number(s,"sv_minPing"),max_ping=number(s,"sv_maxPing")}

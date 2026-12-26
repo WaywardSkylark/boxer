@@ -7,7 +7,7 @@ to the command.
 | --- | --- |
 | Start a single-player arena | `+spmap q3dm1` |
 | Host a local match with a bot | `+map q3dm1 +addbot sarge 4` |
-| Join a protocol 71 server | `+connect 127.0.0.1:27960` |
+| Join a protocol 68 or 71 server | `+connect 127.0.0.1:27960` |
 | Start a dedicated server | `+set dedicated 1 +set net_port 27960 +map q3dm1` |
 | Play a recorded demo | `+demo walk` |
 
@@ -17,17 +17,76 @@ firewall must allow it.
 
 A dedicated server listens on loopback (127.0.0.1) by default, so only the
 same machine can connect. Add `+set net_ip 0.0.0.0` to accept other
-players. It is not announced to the public server list. Dedicated startup reads
+players. Mode 1 keeps the server unlisted. Dedicated startup reads
 `default.cfg`, `q3config.cfg` and `autoexec.cfg` in order, then reapplies
 command-line settings. `+safe` or `+cvar_restart` skips `q3config.cfg`.
 Set `+set fs_homepath` to a writable profile directory to load its configs
 and allow home writes such as `baseq3/games.log`. Without it, the server
 reads the installation and disables home writes.
 
+### Package downloads
+
+Downloads start disabled. Set `cl_allowDownload 1` before connecting to a
+server you trust. The connection screen shows the package, size and
+transfer progress. Press Escape to cancel. Set `cl_allowDownload 0` to
+turn downloads off again.
+
+To serve the packages your map or mod uses, set `sv_allowDownload 1`
+before loading the map. Set `sv_dlURL` to an HTTP base URL for a mirror.
+For example, a mirror at `http://example.org/q3` should serve
+`http://example.org/q3/baseq3/example.pk3`. Without a mirror the server
+uses UDP. On either side, use 3 for UDP only or 5 for HTTP only.
+
+Only packages on the server's reference list can be requested. Install the
+original game and expansion packages yourself. Each new archive must fit
+within 512 MiB. It is written to a temporary file in the game’s home
+directory, checked against the server’s package checksum and installed
+without overwriting an existing file. If another version is installed, the
+new file gets a checksum suffix such as `map.1234abcd.pk3`. The checksum
+checks compatibility.
+It cannot establish that a server or the content it offers is trustworthy.
+
+HTTP requires a content length. If a mirror is unavailable or requires HTTPS,
+the client tries UDP when both sides allow it and no package bytes have
+arrived. Up to three redirects
+are allowed. Public servers cannot direct downloads to LAN addresses.
+A transfer with no progress for 30 seconds stops and removes the partial file.
+
+### Public listing and bans
+
+Use `+set dedicated 2 +set net_ip 0.0.0.0 +map q3dm1` for public listing.
+Make sure the UDP port is reachable. A loopback bind disables listing.
+The server announces itself on map load, every five minutes, on the first
+join, when full or empty, and twice on shutdown. Use `heartbeat` to request
+an immediate update. Set `sv_master1` through `sv_master5` to IPv4 addresses
+or hostnames, optionally followed by a port (default 27950). The first two
+default to `master.quake3arena.com` and `directory.ioquake3.org`. Set unused
+entries to `""` when using a private master.
+
+Use `banaddr 192.0.2.0/24` to block a range and `exceptaddr 192.0.2.5`
+to let one address through. Both commands also accept a player slot and
+an optional prefix length. Bans apply at connection time. Use `clientkick`
+to remove a connected player. `listbans` numbers bans and exceptions
+separately. `bandel` and `exceptdel` take a list number, IPv4 address or
+range. `flushbans` clears both lists.
+
+Changes are saved in `sv_banFile` (default `serverbans.dat`) under the
+current game's home folder. Use `rehashbans` after editing the file.
+Each line holds 0 for a ban or 1 for an exception, the IPv4 address and
+the prefix length, separated by spaces. An empty filename disables saving.
+
 The client stores settings in `~/.local/share/iodinquake3` on Linux and
 `%APPDATA%\iodinquake3` on Windows. Use `+set fs_homepath` with a separate
 writable directory to isolate a profile or give a dedicated server a home.
-In the console, `record walk` and `stoprecord` create a protocol 71 demo.
+Connections negotiate protocol 71 or the original 1.32 protocol 68.
+Use `+set com_legacyprotocol 0` to disable fallback or `+set com_protocol 68`
+to use only protocol 68.
+
+In the console, `record walk` and `stoprecord` create `walk.dm_68` or
+`walk.dm_71` according to the session. To play an older demo, enter its full name,
+for example `demo walk.dm_67` or `demo walk.dm_66`. With a bare name,
+`demo walk` tries the configured legacy and current protocols first,
+then 67 and 66. The default order is 68, 71, 67, 66.
 Use `status` and `kick allbots` on the server.
 
 Enter `padsetup` in the game console to enable a controller and analog sticks.

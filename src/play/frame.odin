@@ -112,6 +112,10 @@ send_commands :: proc(p:^Program,ms:int)->core.Kind {
             if x.state==.Offline do return .None
         }
         if paused && number(p,"sv_paused")!=0 && p.server.game!=nil do return .None
+        if p.downloads.busy {
+            if p.real-p.last_send>=100 do transmit(p) or_return
+            return .None
+        }
         if x.state>=.Primed {
             if x.latest!=nil do s.delta_pitch=x.latest.ps.delta_angles[0]
             cl.push(x,sh.create_command(s,i32(p.wall),i32(ms),p.clock.time))
@@ -129,7 +133,8 @@ receive :: proc(p:^Program,from:net.Address,data:[]byte)->core.Kind {
         c.find(&p.shell.console,"cl_paused").modified=false
     }
     if x.state==.Offline && !p.shell.disconnected do return fail(p,cl.text(&x.reason))
-    if gen!=x.generation do load_game(p) or_return
+    if gen!=x.generation do received_gamestate(p) or_return
+    if p.downloads.busy do download_progress(p) or_return
     if x.latest!=nil && old!=x.latest {
         ping:i32=999
         for i in 1..=32 {
@@ -223,6 +228,7 @@ update :: proc(p:^Program,elapsed:int)->core.Kind {
     p.real+=ms
     s.realtime=i32(p.real)
     x.timeout=int(clamp(sh.value(s,"cl_timeout"),0,86400)*1000)
+    if p.downloads.busy do download_progress(p) or_return
     send_commands(p,ms) or_return
     if x.state<.Connected do cl.tick(x,p.real)
     if x.state==.Offline && !s.disconnected do return fail(p,cl.text(&x.reason))

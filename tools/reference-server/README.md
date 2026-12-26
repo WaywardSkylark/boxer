@@ -48,8 +48,8 @@ applying reliable commands or moves. Bad sequence numbers and acknowledgments
 are ignored. Challenges use fresh random values and a successful connection
 consumes its challenge. The host owns the send callback and must use or copy
 the supplied datagram before returning. Remote-console output is limited to
-one bounded reply. The server supports protocol 71 without legacy encoding,
-voice or file downloads.
+one bounded reply. The server accepts protocol 71 and legacy protocol 68.
+Package downloads require explicit opt-in.
 
 ## Game session
 

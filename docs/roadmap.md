@@ -14,7 +14,7 @@ Windows. This page explains the main choices and lists what comes next.
 | Engine code | Odin, including the bot library. Only comparison tools use C |
 | Renderer | Vulkan 1.2. There is no OpenGL |
 | Libraries | SDL3, the system libraries and the Vulkan loader. See the [notices](../NOTICE.md) |
-| Compatibility | Quake III's maps, models, settings and network protocol 71 |
+| Compatibility | Quake III's maps, models, settings and network protocols 68 and 71 |
 | Systems | Linux x86-64 and Windows x64 |
 
 The game files are translated to x86-64 machine code while they load. Set
@@ -26,11 +26,11 @@ slower.
 | Folder | Contents |
 | --- | --- |
 | `src/core`, `src/console` | Errors, memory, settings and commands |
-| `src/files` | Game folders, PK3 packages and writes to the home folder |
+| `src/files` | Game folders, PK3 packages, checked downloads and writes to the home folder |
 | `src/protocol`, `src/net` | Messages, compression and connections |
 | `src/world` | Maps and collision |
 | `src/vm` | The translator and interpreter for game files |
-| `src/server`, `src/bots` | Server and bot library |
+| `src/server`, `src/bots` | Server, IPv4 bans, public listing and bot library |
 | `src/render` | Vulkan renderer, models and shader scripts |
 | `src/sound`, `src/video` | Sound, music and RoQ films |
 | `src/client`, `src/shell`, `src/play` | Client, console, menus and the game window |

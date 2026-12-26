@@ -88,3 +88,34 @@ write_block :: proc(f:Append_File,data:[]byte,flush:bool)->bool {
     return !flush || l.fsync(f)==.NONE
 }
 close_writer :: proc(f:Append_File)->bool { return l.close(f)==.NONE }
+
+Download_Target :: struct {
+    dir:l.Fd,
+    tmp,dest:cstring,
+}
+begin_target :: proc(d:^Download,home,path:string)->(ok:bool) {
+    dir,name,valid:=parent(home,path)
+    if !valid do return false
+    defer if !ok do l.close(dir)
+    tmp:=save_sibling()
+    defer delete(tmp)
+    target:=Download_Target{dir,strings.clone_to_cstring(tmp),strings.clone_to_cstring(name)}
+    defer if !ok { delete(target.tmp); delete(target.dest) }
+    info:l.Stat
+    if l.fstatat(dir,target.dest,&info,{.SYMLINK_NOFOLLOW})!=.ENOENT do return false
+    f,e:=l.openat(dir,target.tmp,{.WRONLY,.CREAT,.EXCL,.NOFOLLOW,.CLOEXEC},{.IRUSR,.IWUSR})
+    if e!=.NONE do return false
+    d.target,d.file=target,f
+    d.temp=strings.concatenate({home,"/",path[:len(path)-len(name)],tmp})
+    return true
+}
+
+end_target :: proc(d:^Download,publish:bool)->bool {
+    t:=d.target
+    defer l.close(t.dir)
+    defer delete(t.tmp)
+    defer delete(t.dest)
+    if publish && l.renameat2(t.dir,t.tmp,t.dir,t.dest,{.NOREPLACE})==.NONE do return true
+    l.unlinkat(t.dir,t.tmp,{})
+    return false
+}

@@ -124,6 +124,13 @@ void NET_SendPacket(netsrc_t sock,int length,const void *data,netadr_t to) {
     }
 }
 
+static struct {
+    int challenge;
+    char serverCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
+} clc;
+typedef struct { int challenge; netchan_t netchan; } client_t;
+#include "legacy.inc"
+
 static void packets(void) {
     cvar_t zero={0},port={0};
     showpackets=showdrop=&zero;
@@ -133,16 +140,37 @@ static void packets(void) {
     for(int k=0;k<64;k++) {
         int n=(int[]){0,1,1299,1300,1301,2600,16384,3900}[(k/2)%8];
         for(int i=0;i<n;i++) data[i]=next()>>24;
-        netchan_t sender;
-        Netchan_Setup(k%2?NS_CLIENT:NS_SERVER,&sender,(netadr_t){0},54321,34567,0);
-        Netchan_Setup(k%2?NS_SERVER:NS_CLIENT,&receiver,(netadr_t){0},54321,34567,0);
-        sender.outgoingSequence=k+1;
-        printf("packet\t%d\t",k);
-        complete=0;
-        Netchan_Transmit(&sender,n,data);
-        while(sender.unsentFragments) Netchan_TransmitNextFragment(&sender);
-        if(complete!=1) abort();
-        putchar('\n');
+        for(int legacy=0;legacy<=1;legacy++) {
+            netchan_t sender;
+            Netchan_Setup(k%2?NS_CLIENT:NS_SERVER,&sender,(netadr_t){0},54321,34567,legacy);
+            Netchan_Setup(k%2?NS_SERVER:NS_CLIENT,&receiver,(netadr_t){0},54321,34567,legacy);
+            sender.outgoingSequence=k+1;
+            if(legacy && n>=32) {
+                msg_t m;
+                const char *cmd="print 50% done";
+                MSG_Init(&m,data,sizeof(data));
+                if(k%2) {
+                    MSG_WriteLong(&m,1234);
+                    MSG_WriteLong(&m,789);
+                    MSG_WriteLong(&m,3);
+                    m.cursize=n;
+                    clc.challenge=34567;
+                    strcpy(clc.serverCommands[3],cmd);
+                    CL_Netchan_Encode(&m);
+                } else {
+                    client_t cl={34567,sender};
+                    MSG_WriteLong(&m,3);
+                    m.cursize=n;
+                    SV_Netchan_Encode(&cl,&m,cmd);
+                }
+            }
+            printf("%s\t%d\t",legacy?"legacy":"packet",k);
+            complete=0;
+            Netchan_Transmit(&sender,n,data);
+            while(sender.unsentFragments) Netchan_TransmitNextFragment(&sender);
+            if(complete!=1) abort();
+            putchar('\n');
+        }
     }
     for(int k=0;k<256;k++) {
         msg_t m;

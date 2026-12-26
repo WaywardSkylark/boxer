@@ -68,13 +68,14 @@ Demo_Status :: enum { Invalid, Message, End, Truncated }
 play :: proc(cl:^Client) {
     if cl.recording!=nil do stop_recording(cl)
     host,send,fs:=cl.host,cl.send,cl.fs
+    cancel_download(cl)
     mem.zero(cl,size_of(Client))
     cl.host,cl.send,cl.fs=host,send,fs
     cl.playback=true
     cl.state=.Connected
 }
 
-// Advance one length-prefixed protocol 71 message. Terminal states are sticky.
+// Advance one length-prefixed demo message. Terminal states are sticky.
 // No allocations depend on lengths supplied by the recording.
 read_demo :: proc(cl:^Client,remaining:^[]byte)->Demo_Status {
     if !cl.playback do return cl.demo_status
