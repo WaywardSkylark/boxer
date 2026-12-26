@@ -72,7 +72,7 @@ rides_there_and_back :: proc(t:^testing.T) {
         testing.expectf(t,m.on && !m.down && s.player.pos.x-from.x>11*METRE,"rode %.1f m",(s.player.pos.x-from.x)/METRE)
         // A quarter to the left, at half speed: the view goes ahead and the machine comes after.
         play_on(t,s,h,180,forward=64,turn=0.5)
-        play_on(t,s,h,240,forward=64)
+        play_on(t,s,h,420,forward=64)
         nose:=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))
         testing.expectf(t,!m.down && abs(nose-90)<8,"looks to %.0f degrees",nose)
         play_on(t,s,h,900)
@@ -169,4 +169,30 @@ waits_for_the_player :: proc(t:^testing.T) {
     play_on(t,s,h,300)
     testing.expectf(t,m.here && !m.down && m.report.stands && move.length(m.now[0].at-left)<3,"at %v, left at %v",m.now[0].at,left)
     testing.expect(t,m.machine.power.battery<battery)
+}
+
+// A moment in the middle of a ride: the same sticks afterwards end in the same bits, as often as wanted.
+@(test)
+rides_on_from_a_moment :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer { close_trial(r); free(h) }
+    s:=&r.s
+    s.player.pos=s.space.things.ride.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    play_on(t,s,h,200,forward=127,button=true)
+    testing.expect_value(t,save_moment(s),"")
+    ends:[3]u64
+    for &end,i in ends {
+        if i>0 {
+            why,kind:=go_back(s,&r.errors)
+            testing.expect(t,why=="" && kind==.None && s.space.things.ride.on)
+        }
+        play_on(t,s,h,300,forward=127,turn=0.1)
+        m:=s.space.things.ride
+        m.pressed=false
+        end=hash.crc64_xz(mem.ptr_to_bytes(&m.machine))+hash.crc64_xz(mem.ptr_to_bytes(&m.now))
+        play_on(t,s,h,30,button=true) // off, and the next round begins on it again
+        testing.expect(t,!m.on)
+    }
+    testing.expect(t,ends[0]==ends[1] && ends[1]==ends[2])
 }

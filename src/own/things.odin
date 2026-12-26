@@ -61,7 +61,7 @@ carry :: proc(o:^Things,s:^move.State,space:move.Space) {
 }
 
 let_go :: proc(o:^Things) {
-    end_ride(o)
+    drop_ride(&o.ride)
     if o.world==nil do return
     things.destroy(o.world)
     free(o.world)

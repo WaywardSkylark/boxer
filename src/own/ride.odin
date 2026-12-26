@@ -3,6 +3,7 @@ package own
 
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "../lib/cells"
 import "../lib/ecs"
 import "../lib/physics"
@@ -52,11 +53,21 @@ ride_button :: proc(s:^Session) {
 }
 
 @(private)
-end_ride :: proc(o:^Things) {
-    if o.ride==nil do return
-    delete(o.ride.kept)
-    free(o.ride)
-    o.ride=nil
+drop_ride :: proc(r:^^Ride) {
+    if r^==nil do return
+    delete(r^.kept)
+    free(r^)
+    r^=nil
+}
+
+// All of it, for going back to a moment: plain values and one block of bytes. Bodies are found by number, so none is in it.
+@(private)
+copy_ride :: proc(to:^^Ride,from:^Ride) {
+    drop_ride(to)
+    if from==nil do return
+    to^=new_clone(from^)
+    to^.kept=slice.clone(from.kept)
+    if len(from.kept)==0 do to^.kept=nil
 }
 
 // Before the walk. True when the player rides: then there is none.
@@ -101,6 +112,8 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
 look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     START,ENOUGH :: 8,2 // degrees. In between it stays as it is, or it would tread in place for every glance
     SLOWS :: 0.7 // of what it could: it must not swing past
+    // shortcut: half of what the gait allows, because at more it falls in about 1 of 15 turns while it slows down. All of it when the gait can.
+    PULL :: 0.25
     to:=r.report.ahead
     // Its nose swings with each step, the wished heading doesn't.
     if r.machine.gait.walks do to.xy=r.machine.gait.heading
@@ -115,9 +128,11 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     if abs(off)>START do r.turns=true
     if abs(off)<ENOUGH do r.turns=false
     if !r.turns && !(r.machine.gait.walks && r.wish.move!=0) do return
-    most:=r.design.gait.turning
+    g:=r.design.gait
+    most:=min(g.turning,g.pull/max(abs(r.machine.gait.speed.x),0.1)) // what a full stick asks for
+    allowed:=min(g.turning,PULL/max(abs(r.machine.gait.speed.x),0.1))
     fast:=math.sqrt(2*SLOWS*r.design.gait.gaining*f64(math.to_radians(abs(off))))
-    r.wish.look.x=math.copy_sign(min(fast/most,1),f64(off))
+    r.wish.look.x=math.copy_sign(min(fast,allowed)/most,f64(off))
 }
 
 @(private="file")

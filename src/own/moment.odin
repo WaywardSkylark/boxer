@@ -21,10 +21,12 @@ Moment :: struct {
     left:int,
     under:u64, // the number of what the player stood on, 0 for the ground
     under_at:move.Vec,
+    ride:^Ride, // the machine, a copy
 }
 
 forget_moment :: proc(m:^Moment) {
     things.forget_moment(&m.world)
+    drop_ride(&m.ride)
     m^={}
 }
 
@@ -35,6 +37,7 @@ save_moment :: proc(s:^Session)->string {
         // A cell this near stays for the next KEPT-LOADED units of the way. One further off could go at the next step.
         if things.save_moment(o.world,&m.world,s.player.pos,LOADED)!=.None do return "no memory for it"
         m.left,m.under_at=o.left,o.under_at
+        copy_ride(&m.ride,o.ride)
         m.under,_=physics.number_of(&o.world.bodies,o.under)
     }
     m.saved=true
@@ -60,7 +63,10 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
             s.valley.broken=true
             return "",move_cells(s,errors)
         }
-        if err==.None do under,o.left,o.under_at=m.under,m.left,m.under_at
+        if err==.None {
+            under,o.left,o.under_at=m.under,m.left,m.under_at
+            copy_ride(&o.ride,m.ride)
+        }
         o.player,_=physics.find(&o.world.bodies,PLAYER)
         o.under,_=physics.find(&o.world.bodies,under)
         if err==.Not_Ready do return "you are too far from it, its ground is no longer loaded",.None
