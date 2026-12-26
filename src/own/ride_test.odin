@@ -6,6 +6,7 @@ import "core:log"
 import "core:math"
 import "core:mem"
 import "core:testing"
+import c "../console"
 import "../core"
 import "../lib/physics"
 import "../protocol"
@@ -37,9 +38,17 @@ begin :: proc(t:^testing.T)->(r:^Trial,h:^sh.Shell) {
     testing.expect_value(t,start_cells(&r.s,&r.fs,&r.errors,true),core.Kind.None)
     for until_ground(t,r);r.s.valley.report.waiting>0; do until_ground(t,r)
     h=new(sh.Shell)
+    c.init(&h.console,&r.errors)
+    c.get(&h.console,"cg_thirdPerson","1",0)
     r.s.player.pos={1000,1000,24.125}
     play_on(t,&r.s,h,60)
     return
+}
+@(private="file")
+end :: proc(r:^Trial,h:^sh.Shell) {
+    c.destroy(&h.console)
+    free(h)
+    close_trial(r)
 }
 @(private="file")
 clear_of_it :: proc(t:^testing.T,s:^Session) {
@@ -52,7 +61,7 @@ rides_there_and_back :: proc(t:^testing.T) {
     sums:[2]u64
     for &sum in sums {
         r,h:=begin(t)
-        defer { close_trial(r); free(h) }
+        defer end(r,h)
         s:=&r.s
         m:=s.space.things.ride
         testing.expect(t,m!=nil && m.here && !m.on && m.report.stands)
@@ -96,7 +105,7 @@ rides_there_and_back :: proc(t:^testing.T) {
 @(test)
 falls_and_is_set_up :: proc(t:^testing.T) {
     r,h:=begin(t)
-    defer { close_trial(r); free(h) }
+    defer end(r,h)
     s:=&r.s
     m:=s.space.things.ride
     for riding in ([2]bool{false,true}) {
@@ -123,7 +132,7 @@ falls_and_is_set_up :: proc(t:^testing.T) {
 @(test)
 no_room_to_get_off :: proc(t:^testing.T) {
     r,h:=begin(t)
-    defer { close_trial(r); free(h) }
+    defer end(r,h)
     s:=&r.s
     m:=s.space.things.ride
     s.player.pos=m.now[0].at+{0,-70,0}
@@ -152,7 +161,7 @@ no_room_to_get_off :: proc(t:^testing.T) {
 @(test)
 waits_for_the_player :: proc(t:^testing.T) {
     r,h:=begin(t)
-    defer { close_trial(r); free(h) }
+    defer end(r,h)
     s:=&r.s
     m:=s.space.things.ride
     left:=m.now[0].at
@@ -175,7 +184,7 @@ waits_for_the_player :: proc(t:^testing.T) {
 @(test)
 rides_on_from_a_moment :: proc(t:^testing.T) {
     r,h:=begin(t)
-    defer { close_trial(r); free(h) }
+    defer end(r,h)
     s:=&r.s
     s.player.pos=s.space.things.ride.now[0].at+{0,-70,0}
     s.player.pos.z=24.125

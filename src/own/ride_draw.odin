@@ -15,7 +15,7 @@ riding :: proc(s:^Session)->bool { return s.space.things!=nil && s.space.things.
 // From behind and above, nearer when a wall is in the way, or from the rider's place.
 @(private)
 ride_eye :: proc(s:^Session,h:^sh.Shell,axis:[3]move.Vec)->move.Vec {
-    BACK,UP,HEAD :: 5.5*METRE,1.6*METRE,1.45*METRE
+    UP,HEAD :: 0.3*METRE,1.45*METRE
     r:=s.space.things.ride
     if !sh.enabled(h,"cg_thirdPerson") do return r.seat+{0,0,HEAD}
     alone:=s.space
@@ -23,7 +23,7 @@ ride_eye :: proc(s:^Session,h:^sh.Shell,axis:[3]move.Vec)->move.Vec {
     from:=s.player.pos // the machine is there, so no wall
     t:=trace(&alone,from,r.seat+{0,0,UP},{-5,-5,-5},{5,5,5})
     if t.solid do return from
-    b:=trace(&alone,t.end,t.end-axis[0]*BACK,{-5,-5,-5},{5,5,5})
+    b:=trace(&alone,t.end,t.end-axis[0]*(sh.value(h,"cg_rideRange")*METRE),{-5,-5,-5},{5,5,5})
     return b.solid ? t.end : b.end
 }
 

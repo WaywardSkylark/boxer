@@ -3,11 +3,13 @@ package own
 
 import "core:math"
 import "core:math/linalg"
+import "core:mem"
 import "core:slice"
 import "../lib/cells"
 import "../lib/ecs"
 import "../lib/physics"
 import "../protocol"
+import "../render/api"
 import sh "../shell"
 import "../things"
 import "../walker"
@@ -22,6 +24,8 @@ Ride :: struct {
     kept:[]byte, // or they are here, while the ground under it may be gone
     home:move.Vec, // it is put near there when it has never been in the world, or fell out of it
     yaw:f32,
+    safe:[2]Stance, // where it last stood or walked upright, the newer one first: after a fall it goes back to the older
+    safe_for:int, // steps since the newer one
 
     on:bool, // the player is on it
     down:bool, // it fell and only lies there, until it is set up
@@ -38,13 +42,17 @@ Ride :: struct {
     count:int,
     report:walker.Report, // the newest
     gauges:Gauge_State,
+    view:api.Refdef, // the camera of the newest picture, also when nobody rides: for sounds
 }
+
+Stance :: struct { at:move.Vec, yaw:f32, known:bool }
 
 MACHINE :: 1<<61 // number of its first body, and joint. No cell has such a room
 RODS :: 0.5 // metres they are out when it is set up
 NEAR_IT :: 3*things.METRE // from here the button is for the machine
 LEAD :: 60 // degrees the view may be ahead of the machine
 FAR_OFF :: 8192 // the ground is there for twice this
+SAFE :: 60 // steps from one stance to the next: a fall begins about a second before it shows
 THROWN :: 45 // steps after a fall until the player is off it
 METRE :: things.METRE
 
@@ -60,14 +68,19 @@ drop_ride :: proc(r:^^Ride) {
     r^=nil
 }
 
-// All of it, for going back to a moment: plain values and one block of bytes. Bodies are found by number, so none is in it.
+// All of it, for going back to a moment: plain values and one block of bytes. Bodies are found by number, so none is in it. Not
+// ok without memory.
 @(private)
-copy_ride :: proc(to:^^Ride,from:^Ride) {
-    drop_ride(to)
-    if from==nil do return
-    to^=new_clone(from^)
-    to^.kept=slice.clone(from.kept)
-    if len(from.kept)==0 do to^.kept=nil
+copy_ride :: proc(from:^Ride)->(to:^Ride,ok:bool) {
+    if from==nil do return nil,true
+    oops:mem.Allocator_Error
+    to,oops=new_clone(from^)
+    if oops!=nil do return nil,false
+    to.kept=nil
+    if len(from.kept)==0 do return to,true
+    to.kept,oops=slice.clone(from.kept)
+    if oops!=nil { free(to); return nil,false }
+    return to,true
 }
 
 // Before the walk. True when the player rides: then there is none.
@@ -79,6 +92,7 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
         o.valley=s.valley
         ahead:=move.axes(s.yaw,0)
         o.ride=new_clone(Ride{design=walker.HARE,home=s.player.pos+ahead[0]*(6*METRE)+ahead[1]*(1.5*METRE),yaw=s.yaw})
+        if o.ride==nil do return false
     }
     r:=o.ride
     r.refused=max(r.refused-i32(ms),0)
@@ -90,7 +104,10 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
         switch {
         case r.on: get_off(s,r)
         case length2(s.player.pos-middle_of(r))>NEAR_IT:
-        case r.down: set_up(s,r,middle_of(r))
+        case r.down:
+            back:=r.safe[1]
+            if back.known { r.yaw=back.yaw; set_up(s,r,back.at) }
+            else { set_up(s,r,middle_of(r)) }
         case: get_on(s,h,r)
         }
     }
@@ -142,6 +159,8 @@ get_on :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     yaw:=f32(math.to_degrees(math.atan2(r.report.ahead.y,r.report.ahead.x)))
     h.angles.y+=yaw-s.yaw
     s.yaw=yaw
+    // From behind a little down on it, so that its feet and the ground before them are in the picture.
+    if sh.enabled(h,"cg_thirdPerson") do s.pitch,h.angles.x=14,14
     r.seat=between(r,0,0).at
     sit(s,r,0)
 }
@@ -184,7 +203,7 @@ get_off :: proc(s:^Session,r:^Ride) {
     r.refused=2000
 }
 
-// A new one, upright and with everything full, at the free place nearest to `at`.
+// A new one, upright and with everything full, looking to r.yaw, at the free place nearest to `at`.
 @(private="file")
 set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
     o:=s.space.things
@@ -293,6 +312,12 @@ ride_after :: proc(o:^Things) {
     LOW :: 0.7 // metres from the hips to the lower foot
     if r.report.fallen || r.report.at.z-min(r.report.feet[0].at.z,r.report.feet[1].at.z)<LOW do r.down=true
     r.lying=r.down ? r.lying+1 : 0
+    r.safe_for+=1
+    if !r.down && r.report.up.z>0.97 && r.safe_for>=SAFE {
+        ahead:=r.report.ahead
+        r.safe={{r.now[0].at,f32(math.to_degrees(math.atan2(ahead.y,ahead.x))),true},r.safe[0]}
+        r.safe_for=0
+    }
 }
 
 // The friction of what a foot stands on.

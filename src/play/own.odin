@@ -58,6 +58,9 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
+    range:=c.get(con,"cg_rideRange","6.5",c.ARCHIVE) or_return
+    c.check_range(con,range,2,15,false)
+    c.describe(range,"Metres from the camera to the machine you ride, in third person")
     own.gauge_settings(con) or_return
     // Before default.cfg and the saved profile, with command-line overrides
     // still to be reapplied. A saved zero must survive the next launch.
