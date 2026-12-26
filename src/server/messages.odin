@@ -187,6 +187,7 @@ drop :: proc(s: ^Server,cl: ^Client,reason: string,expire := false) -> core.Kind
     queue(cl,final)
     cancel_fragments(cl)
     cl.state = .Zombie
+    population_changed(s,false)
     delete(cl.userinfo)
     cl.userinfo,cl.name = "",""
     if expire do return .None

@@ -164,6 +164,7 @@ connect :: proc(s: ^Server,from: net.Address,info: string) -> core.Kind {
     if match != nil do match.connected = true
     cl.history = make([]Snapshot,32)
     cl.state = .Connected
+    population_changed(s,true)
     send(s,from,net.connect_reply(buf[:],token))
     return .None
 }

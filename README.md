@@ -32,7 +32,6 @@ For a controller, open the console with the `~` key and enter `padsetup`.
   the original 1.32 client alone (protocol 68) and their demos don't work.
 - It doesn't download maps or mods from servers. Install them first.
 - Some mods run, but only the original game is supported.
-- The server has no bans, which matters if you want to run a public one.
 
 The full list is in [what is supported and what is left out](docs/scope.md).
 

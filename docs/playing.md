@@ -17,12 +17,35 @@ firewall must allow it.
 
 A dedicated server listens on loopback (127.0.0.1) by default, so only the
 same machine can connect. Add `+set net_ip 0.0.0.0` to accept other
-players. It is not announced to the public server list. Dedicated startup reads
+players. Mode 1 keeps the server unlisted. Dedicated startup reads
 `default.cfg`, `q3config.cfg` and `autoexec.cfg` in order, then reapplies
 command-line settings. `+safe` or `+cvar_restart` skips `q3config.cfg`.
 Set `+set fs_homepath` to a writable profile directory to load its configs
 and allow home writes such as `baseq3/games.log`. Without it, the server
 reads the installation and disables home writes.
+
+### Public listing and bans
+
+Use `+set dedicated 2 +set net_ip 0.0.0.0 +map q3dm1` for public listing.
+Make sure the UDP port is reachable. A loopback bind disables listing.
+The server announces itself on map load, every five minutes, on the first
+join, when full or empty, and twice on shutdown. Use `heartbeat` to request
+an immediate update. Set `sv_master1` through `sv_master5` to IPv4 addresses
+or hostnames, optionally followed by a port (default 27950). The first two
+default to `master.quake3arena.com` and `directory.ioquake3.org`. Set unused
+entries to `""` when using a private master.
+
+Use `banaddr 192.0.2.0/24` to block a range and `exceptaddr 192.0.2.5`
+to let one address through. Both commands also accept a player slot and
+an optional prefix length. Bans apply at connection time. Use `clientkick`
+to remove a connected player. `listbans` numbers bans and exceptions
+separately. `bandel` and `exceptdel` take a list number, IPv4 address or
+range. `flushbans` clears both lists.
+
+Changes are saved in `sv_banFile` (default `serverbans.dat`) under the
+current game's home folder. Use `rehashbans` after editing the file.
+Each line holds 0 for a ban or 1 for an exception, the IPv4 address and
+the prefix length, separated by spaces. An empty filename disables saving.
 
 The client stores settings in `~/.local/share/iodinquake3` on Linux and
 `%APPDATA%\iodinquake3` on Windows. Use `+set fs_homepath` with a separate

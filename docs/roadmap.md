@@ -30,7 +30,7 @@ slower.
 | `src/protocol`, `src/net` | Messages, compression and connections |
 | `src/world` | Maps and collision |
 | `src/vm` | The translator and interpreter for game files |
-| `src/server`, `src/bots` | Server and bot library |
+| `src/server`, `src/bots` | Server, IPv4 bans, public listing and bot library |
 | `src/render` | Vulkan renderer, models and shader scripts |
 | `src/sound`, `src/video` | Sound, music and RoQ films |
 | `src/client`, `src/shell`, `src/play` | Client, console, menus and the game window |
