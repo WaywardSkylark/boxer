@@ -58,6 +58,7 @@ userinfo :: proc(s:^Server,cl: ^Client, info: string, remote := true) -> bool {
     snaps := int(c.integer(field(info,"snaps")))
     fps:=clamp(number(s,"sv_fps"),1,1000)
     interval:=field(info,"snaps")=="" ? 50 : 1000/clamp(snaps,1,fps)
+    cl.voice.supported=c.same(field(cl.userinfo,"cl_voipProtocol"),"opus")
     if cl.interval!=interval do cl.next_snapshot=0
     cl.interval=interval
     return true
@@ -210,7 +211,7 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
             info := net.Info{legacy=number(s,"com_protocol")==68,game=game,hostname=value(s,"sv_hostname"),map_name=value(s,"mapname"),
                 clients=public,humans=humans,capacity=len(s.clients)-private,mod=value(s,"fs_game"),
                 gametype=number(s,"g_gametype"),pure=number(s,"sv_pure"),needpass=number(s,"g_needpass"),
-                min_ping=number(s,"sv_minPing"),max_ping=number(s,"sv_maxPing")}
+                min_ping=number(s,"sv_minPing"),max_ping=number(s,"sv_maxPing"),voip=value(s,"sv_voipProtocol")}
             send(s,from,net.info_reply(out[:],info,r.value))
         }
     case .Rcon:

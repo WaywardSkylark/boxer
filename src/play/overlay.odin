@@ -66,6 +66,7 @@ overlay :: proc(p:^Program)->core.Kind {
     w,h:=int(m.config.width),int(m.config.height)
     p.overlay.color= -1
     r.set_color(r.data,nil) or_return
+    voice_meter(p) or_return
     forced:=s.disconnected && s.catcher&2==0 && p.fullscreen==0
     bottom:=forced ? h : int(f32(h)*p.overlay.fraction)
     if bottom>0 {

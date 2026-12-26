@@ -46,6 +46,13 @@ $Game = 'C:\path\to\Quake 3 Arena'
 .\build\iodinquake3.exe +set fs_basepath "$Game"
 ```
 
+Voice chat needs the Opus library when the program runs, not to build it.
+On Linux it comes from the system's opus package. On Windows,
+`tools\build-opus.ps1` compiles `build\opus.dll` from the source in the
+[reference checkout](reference.md#fetch), with the C compiler of the build
+tools. `tools\package.ps1` puts it in the package. Two voice tests are
+skipped with a warning without it.
+
 Both build scripts optimize for speed by default (`-o:speed`). For a debug
 build, run `odin build src -debug -thread-count:2 -out:build/iodinquake3`
 after a build script has run once and made the Vorbis decoder. The same goes

@@ -20,6 +20,7 @@ Program :: struct {
     search:Search,
     downloads:Downloads,
     audio:Audio,
+    voice:Voice,
     movies:[16]^Movie,
     fullscreen:int,
     upload:proc(^Program,int,string,int,int,[]byte)->(i32,core.Kind),
@@ -180,6 +181,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     p.server.host,p.server.send=p,send_server
     p.server.log=proc(host:rawptr,msg:string){ print(&(cast(^Program)host).shell,msg) }
     p.client.host,p.client.send,p.client.fs=p,send_client,&p.fs
+    init_voice(p) or_return
     actual:=media
     if actual.sound==nil {
         p.audio.focused=true
@@ -207,6 +209,7 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
     proto:=get(p,"com_legacyprotocol")
     if c.integer(proto)<=0 do proto=get(p,"com_protocol")
     c.set(con,"protocol",proto,.Engine) or_return
+    voice_settings(p) or_return
     update_guid(p) or_return
     mode_settings(con) or_return
     if p.display!=nil && p.display.interactive do open_window(p) or_return
@@ -263,6 +266,7 @@ leave :: proc(p:^Program,keep_ui:=false)->core.Kind {
     stop_record(p)
     cl.disconnect(&p.client,"")
     if p.initialized do update_guid(p)
+    reset_voice(p)
     unload(p,keep_ui)
     sh.restore_settings(&p.shell)
     server_err:=sv.shutdown(&p.server)
@@ -282,6 +286,7 @@ destroy :: proc(p:^Program) {
     if p.modules.shell!=nil do sh.shutdown(&p.modules)
     close_display(p)
     close_audio(&p.audio)
+    close_voice(p)
     sh.destroy(&p.shell)
     sv.destroy(&p.server)
     net.close(&p.socket)

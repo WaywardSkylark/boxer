@@ -47,5 +47,9 @@ assets remain separate. The project licence covers the engine and tools.
 - Ogg Vorbis sound uses stb_vorbis by Sean Barrett and contributors, which
   is in the public domain. The program contains the decoder from the
   compiler distribution. No source or library file of it ships here.
+- Voice chat loads the Opus codec at runtime, under its
+  [BSD licence](docs/notices/opus.txt). The Windows package includes
+  opus.dll, built from the Opus 1.5.2 source in the pinned reference. On Linux
+  the system's library is used and none ships here.
 - The separate reference build and any tools installed to run comparisons
   retain their own notices. No reference executable is shipped here.
