@@ -6,6 +6,7 @@ import "../../src/lib/cells"
 import "../../src/lib/ecs"
 import "../../src/lib/physics"
 import "../../src/own"
+import "../../src/own/move"
 import "../../src/things"
 import "../../src/things/flat"
 
@@ -59,4 +60,39 @@ picture_order :: proc(t: ^testing.T) {
 			testing.expect_value(t, int(group.first + group.count), n)
 		}
 	}
+}
+
+// A walk can push a sleeping crate even if this picture needs no simulation step.
+@(test)
+push_and_rewind :: proc(t: ^testing.T) {
+	w: things.World
+	testing.expect_value(t, things.init(&w, {size = flat.SIZE, floor = -2048}), things.Error.None)
+	ground := flat.ground({}, SIDE)
+	defer physics.delete_ground(ground)
+	defer things.destroy(&w)
+	text :: `{ "classname" "thing" "what" "crate" "number" "1" "origin" "300 300 16" }`
+	starts, _, err := things.parse(text, {}, flat.SIZE, context.temp_allocator)
+	testing.expect_value(t, err, things.Error.None)
+	testing.expect_value(t, things.enter(&w, {}, ground, starts), things.Error.None)
+	testing.expect_value(t, things.set_active(&w, {}, true), things.Error.None)
+	view := own.Things{world = &w, left = 60}
+	list: own.Things_Look
+	defer delete(list.places)
+	defer delete(list.groups)
+	list.models[0] = 1
+	own.list_things(&view, &list)
+	testing.expect(t, ecs.values(&w.objects, w.body)[0].still)
+	saved: things.Moment
+	defer things.forget_moment(&saved)
+	testing.expect_value(t, things.save_moment(&w, &saved, {}, 1e9), things.Error.None)
+	player := move.State{pos = {269, 300, 24.125}}
+	testing.expect_value(t, own.after(&view, &player, {ms = 8, axes = {127,0,0}}), things.Error.None)
+	testing.expect(t, w.clock == 0)
+	own.list_things(&view, &list)
+	testing.expect(t, list.places[0].at.x > 300)
+	here := [1]things.Here{{{}, ground, starts, 0.8}}
+	testing.expect_value(t, things.go_back(&w, &saved, here[:]), things.Error.None)
+	testing.expect(t, !ecs.values(&w.objects, w.body)[0].still)
+	own.list_things(&view, &list)
+	testing.expect(t, list.places[0].at.x == 300)
 }

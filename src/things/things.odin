@@ -58,6 +58,7 @@ Mover :: struct {
 
 Body :: struct {
 	handle: physics.Handle,
+	still:  bool,          // picture cache: a loose body last seen asleep, never saved
 	loaded: bool,          // a mover far away with a loose thing on it
 }
 
@@ -181,6 +182,15 @@ number_of :: proc(id: ecs.ID) -> u64 {return u64(id.room) << 32 | u64(id.number)
 
 // ---- Time
 
+// Call after a direct impulse between steps. Normal movement is handled by step.
+pushed :: proc(w: ^World, h: physics.Handle) {
+	n, ok := physics.number_of(&w.bodies, h)
+	if !ok do return
+	object, found := ecs.find(&w.objects, {u32(n >> 32), u32(n)})
+	if !found do return
+	if body, yes := ecs.get(&w.objects, object, w.body); yes do body.still = false
+}
+
 // One step of 1/60 second.
 step :: proc(w: ^World) -> Error {
 	if w.bodies.impl == nil do return .Not_Ready
@@ -204,7 +214,9 @@ step :: proc(w: ^World) -> Error {
 		place, _ := ecs.get(&w.objects, object, w.place)
 		place^, _ = physics.place_of(&w.bodies, h)
 		loose := ecs.get(&w.objects, object, w.loose) or_continue
-		if physics.asleep(&w.bodies, h) do loose.home = place^
+		body, _ := ecs.get(&w.objects, object, w.body)
+		body.still = physics.asleep(&w.bodies, h)
+		if body.still do loose.home = place^
 		room, _ := ecs.room_of(&w.objects, object)
 		if under(w, place.at) != room || place.at.z < w.def.floor do append(&w.list, object)
 	}
@@ -462,7 +474,7 @@ add_body :: proc(w: ^World, object: ecs.Handle) -> Error {
 	shapes := d.shapes
 	h, err := physics.create(&w.bodies, {number = number_of(id), kind = d.kind, place = place^, gravity = 1, asleep = true, shapes = shapes[:d.count]})
 	if err != .None do return .Out_Of_Memory if err == .Out_Of_Memory else .Damaged
-	if old, ok := ecs.get(&w.objects, object, w.body); ok do old.handle = h
+	if old, ok := ecs.get(&w.objects, object, w.body); ok do old.handle, old.still = h, false
 	else if ecs.add(&w.objects, object, w.body, Body{handle = h}) != .None {
 		physics.remove(&w.bodies, h)
 		return .Out_Of_Memory

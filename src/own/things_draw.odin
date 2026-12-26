@@ -63,15 +63,20 @@ list_things :: proc(o:^Things,l:^Things_Look) {
             p=place^
         }
         if since!=0 && things.CATALOGUE[t.number].kind!=.Fixed {
-            h:physics.Handle
+            body:^things.Body
             if k<len(bo) && bo[k]==of[k] {
-                h=bodies[k].handle
-            } else if body,ok:=ecs.get(&w.objects,of[k],w.body);ok {
-                h=body.handle
+                body=&bodies[k]
+            } else {
+                body,_=ecs.get(&w.objects,of[k],w.body)
             }
-            if h!=0 && h!=o.under {
-                speed,_,_:=physics.motion_of(&w.bodies,h)
+            if body!=nil && !body.still && body.handle!=o.under {
+                speed,_,_:=physics.motion_of(&w.bodies,body.handle)
                 p.at+=speed*since
+                // Only sleeping loose bodies can stay cached. Lifts can start and
+                // stop without appearing in the moved list on their last step.
+                if things.CATALOGUE[t.number].kind==.Free && speed=={} {
+                    body.still=physics.asleep(&w.bodies,body.handle)
+                }
             }
         }
         l.places[next[t.number]]=p
