@@ -5,7 +5,10 @@ package sound
 
 // WAV views borrow the file. Loaded effects own their resampled storage.
 Wave :: struct { data:[]byte, rate,width,channels:int }
-Effect :: struct { pcm:[]i16 }
+// Stereo effects hold left and right in turn.
+Effect :: struct { pcm:[]i16, channels:int }
+
+frames :: proc(e:^Effect)->int { return e.channels==0 ? 0 : len(e.pcm)/e.channels }
 
 word :: proc(b:[]byte)->int { return int(b[0]) | int(b[1])<<8 }
 long :: proc(b:[]byte)->int { return word(b) | word(b[2:])<<16 }
@@ -40,19 +43,27 @@ wave :: proc(data:[]byte)->(Wave,bool) {
 
 load :: proc(data:[]byte,rate:int)->(Effect,bool) {
     w,ok:=wave(data)
-    if !ok || w.channels!=1 || rate<1 || rate>384000 do return {},false
+    if !ok do return {},false
+    return resample(w,rate)
+}
+
+resample :: proc(w:Wave,rate:int)->(Effect,bool) {
+    if rate<1 || rate>384000 do return {},false
     scale:=f32(w.rate)/f32(rate)
-    count:=int(f32(len(w.data)/w.width)/scale)
+    have:=len(w.data)/(w.width*w.channels)
+    count:=int(f32(have)/scale)
     if count<1 || count>64*1024*1024 do return {},false
-    pcm:=make([]i16,count)
+    pcm:=make([]i16,count*w.channels)
     step:=int(scale*256)
-    for &v,i in pcm {
+    for i in 0..<count {
         j:=(i*step)>>8
-        if j>=len(w.data)/w.width { delete(pcm); return {},false }
-        if w.width==2 { v=i16(word(w.data[2*j:])) }
-        else { v=(i16(w.data[j])-128)*256 }
+        if j>=have { delete(pcm); return {},false }
+        for k in 0..<w.channels {
+            at:=j*w.channels+k
+            pcm[i*w.channels+k]=w.width==2 ? i16(word(w.data[2*at:])) : (i16(w.data[at])-128)*256
+        }
     }
-    return {pcm},true
+    return {pcm,w.channels},true
 }
 
 release :: proc(e:^Effect) {

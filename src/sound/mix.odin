@@ -41,33 +41,39 @@ raw :: proc(m:^Mixer,stream,now,rate,width,channels:int,data:[]byte,volume:f32,e
 
 paint_channel :: proc(ch:^Channel,dst:[]Pair,offset:int,vol:i32) {
     pcm:=ch.effect.pcm
+    wide:=ch.effect.channels
     gain:=ch.gain*vol
     if ch.scale<=1 {
         for &v,i in dst {
-            sample:=i32(pcm[offset+i])
-            v.x+=(sample*gain.x)>>8
-            v.y+=(sample*gain.y)>>8
+            at:=(offset+i)*wide
+            v.x+=(i32(pcm[at])*gain.x)>>8
+            v.y+=(i32(pcm[at+wide-1])*gain.y)>>8
         }
         return
     }
     // Preserve the per-chunk float accumulator and zero-fill the last chunk.
-    base:=offset &~ 1023
+    // A chunk is 1024 samples, so half as many frames in stereo.
+    chunk,count:=1024/wide,len(pcm)/wide
+    base:=offset &~ (chunk-1)
     at:=f32(offset-base)
     for &v in dst {
         a:=int(at)
         at+=ch.scale
         b:=int(at)
-        sum:f32
+        sum:[2]f32
         for j in a..<b {
-            if j==1024 {
-                base+=1024
-                if base>=len(pcm) do base=0
-                at-=1024
+            if j==chunk {
+                base+=chunk
+                if base>=count do base=0
+                at-=f32(chunk)
             }
-            k:=base+(j&1023)
-            if k<len(pcm) do sum+=f32(pcm[k])
+            k:=base+(j&(chunk-1))
+            if k<count {
+                sum.x+=f32(pcm[k*wide])
+                sum.y+=f32(pcm[k*wide+wide-1])
+            }
         }
-        for &side,k in v do side=i32(f32(side)+sum*f32(gain[k])/f32(256*(b-a)))
+        for &side,k in v do side=i32(f32(side)+sum[k]*f32(gain[k])/f32(256*(b-a)))
     }
 }
 
@@ -77,7 +83,7 @@ mix :: proc(m:^Mixer,first:int,out:[]Frame) {
     for &ch,i in m.channels {
         if ch.effect==nil do continue
         if ch.start<0 { ch.start=first; continue }
-        if first-ch.start>=len(ch.effect.pcm) {
+        if first-ch.start>=frames(ch.effect) {
             ch.effect=nil
             m.pool[m.available]=i
             m.available+=1
@@ -96,11 +102,11 @@ mix :: proc(m:^Mixer,first:int,out:[]Frame) {
         for &ch in m.channels {
             if ch.effect==nil || t<ch.start do continue
             j:=t-ch.start
-            count:=min(n,len(ch.effect.pcm)-j)
+            count:=min(n,frames(ch.effect)-j)
             if count>0 do paint_channel(&ch,buf[:count],j,vol)
         }
         for &ch in m.loops[:m.loop_count] {
-            length:=len(ch.effect.pcm)
+            length:=frames(ch.effect)
             if length==0 do continue
             for i:=0; i<n; {
                 j:=(t+i)%length

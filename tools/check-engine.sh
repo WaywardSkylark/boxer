@@ -8,6 +8,8 @@ trap 'rm -rf "$work"' EXIT
 cp -R src "$work/"
 (
     cd "$work"
+    mkdir build
+    ${CC:-cc} -O2 -w -c "$(odin root)/vendor/stb/src/stb_vorbis.c" -o build/stb_vorbis.o
     odin build src -o:speed -thread-count:2 -out:engine -export-dependencies:json -export-dependencies-file:deps.json
     python3 - "$(odin root)" <<'PY'
 from pathlib import Path
@@ -28,9 +30,9 @@ for name in deps["source_files"]:
     local += path.is_relative_to(src)
 for name in deps["load_files"]:
     path = Path(name).resolve()
-    if path.parent != src / "render/shaders" or path.suffix != ".spv":
+    if path != Path("build/stb_vorbis.o").resolve() and (path.parent != src / "render/shaders" or path.suffix != ".spv"):
         raise SystemExit(f"Unexpected embedded input: {path}")
-print(local, "engine files,", len(deps["source_files"]) - local, "toolchain files,", len(deps["load_files"]), "shaders")
+print(local, "engine files,", len(deps["source_files"]) - local, "toolchain files,", len(deps["load_files"]), "embedded files")
 PY
     readelf -d engine | grep NEEDED
 )

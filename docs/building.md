@@ -4,7 +4,10 @@ Use a fresh checkout with a matched Odin compiler and library tree.
 The Linux build runs with Odin dev-2026-12-nightly revision `709b1cf`.
 The compiler needs its normal native linker, the SDL3 bindings and the
 Vulkan bindings from its distribution. The client needs a Vulkan 1.2
-driver and loader. Both modes link SDL3. The compiled shaders are
+driver and loader. Both modes link SDL3 and the Vorbis decoder that comes
+with Odin. The build scripts put it in the build directory: on Linux they
+compile its C source with `cc`, on Windows they copy the library. Odin's own
+directory is not written to. The compiled shaders are
 checked in. Building the program and running the unit tests require no
 game data or ioquake3 checkout.
 
@@ -45,6 +48,7 @@ $Game = 'C:\path\to\Quake 3 Arena'
 
 Both build scripts optimize for speed by default (`-o:speed`). For a debug
 build, run `odin build src -debug -thread-count:2 -out:build/iodinquake3`
-after creating the build directory. On Windows use
+after a build script has run once and made the Vorbis decoder. The same goes
+for the programs under tools that use the client. On Windows use
 `-out:build/iodinquake3.exe`. Both test commands use SDL's dummy audio
 driver and two test threads.
