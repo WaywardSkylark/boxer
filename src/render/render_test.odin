@@ -297,3 +297,24 @@ default_image :: proc(t:^testing.T) {
 		}
 	}
 }
+
+@(test)
+texture_intensity :: proc(t:^testing.T) {
+	data:=[8]byte{0,60,200,49,4,127,128,128}
+	intensify(data[:],1.5)
+	testing.expect(t,data==[8]byte{0,90,255,49,6,190,192,128})
+}
+
+@(test)
+multisample_selection :: proc(t:^testing.T) {
+	mask:=vk.SampleCountFlags{._1,._4,._8}
+	testing.expect(t,sample_count(0,mask)=={._1})
+	testing.expect(t,sample_count(2,mask)=={._1})
+	testing.expect(t,sample_count(3,mask)=={._4})
+	testing.expect(t,sample_count(64,mask)=={._8})
+}
+
+@(test)
+overdraw_counts :: proc(t:^testing.T) {
+	testing.expect(t,stencil_average([]byte{0,1,2,4})==1.75)
+}

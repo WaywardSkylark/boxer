@@ -14,7 +14,7 @@ Pixels :: struct {
 	width, height: int,
 	rgba: []byte,
 }
-Texture :: struct { image: Image, set: vk.DescriptorSet, levels: u32, edge:bool }
+Texture :: struct { width,height:int, image: Image, set: vk.DescriptorSet, levels: u32, edge:bool }
 
 // R_CreateDefaultImage fills all four channels, including alpha.
 grid :: proc() -> Pixels {
@@ -152,7 +152,7 @@ add_picture :: proc(r: ^Renderer, p: Pixels, mipmaps := true, edge := false) -> 
 		return 0, fail(r, "Invalid picture dimensions")
 	}
 	id = len(r.pictures)
-	append(&r.pictures, Texture{})
+	append(&r.pictures, Texture{width=w,height=h})
 	t := &r.pictures[id]
 	for n := max(w,h); n > 0; n /= 2 do t.levels += 1
 	if !mipmaps do t.levels = 1

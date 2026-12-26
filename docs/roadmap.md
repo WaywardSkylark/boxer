@@ -38,9 +38,7 @@ slower.
 
 ## What comes next
 
-- **Faster drawing.** The map is prepared again for every frame. Keeping it
-  on the graphics card would remove most of that work.
+- **Faster drawing.** Static map passes now reuse GPU vertex buffers.
+  Animated and deformed geometry still requires work each frame.
 - **The remaining picture differences.** A few views differ visibly from
   the reference. See [how it is checked](verification.md).
-- **Smoother frames on q3dm8.** One frame of about 30 ms showed up in each
-  measured run.

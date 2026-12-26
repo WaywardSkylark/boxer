@@ -112,7 +112,7 @@ bound_sky_face :: proc(s:^Scene,c:^Camera,n:int) {
 	first:=len(s.indices)
 	indices:[]u32
 	if f.grid!=nil {
-		patch_indices(f.grid,0,c.eye,c.forward,&s.indices)
+		patch_indices(f.grid,0,c.eye,c.forward,&s.indices,s.settings.curve_error)
 		indices=s.indices[first:]
 	} else {
 		indices=transmute([]u32)s.w.indices[surf.first_index:surf.first_index+surf.indices]

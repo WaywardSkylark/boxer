@@ -18,7 +18,10 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	t := &r.target
 	clear: [2]vk.ClearValue
 	clear[0].color.float32 = {0.035, 0.052, 0.11, 1}
-	if r.level.scene!=nil do clear[0].color.float32={0,0,0,1}
+	if r.level.scene!=nil {
+		clear[0].color.float32={0,0,0,1}
+		if r.level.scene.settings.clear_color do clear[0].color.float32={1,0,0.5,1}
+	}
 	clear[1].depthStencil = {1, 0}
 	area := vk.Rect2D{extent = t.size}
 	info := vk.RenderPassBeginInfo{sType = .RENDER_PASS_BEGIN_INFO, renderPass = t.pass, framebuffer = a.framebuffer,
@@ -42,6 +45,7 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 		else { vk.CmdDraw(cmd, 6, 1, 36, 0) }
 	}
 	vk.CmdEndRenderPass(cmd)
+	if t.measure do read_stencil(t,cmd,a.depth.handle)
 	if t.gamma.pass!=0 do gamma_draw(r,cmd,a)
 	if r.capture && t.can_capture do capture_frame(t,cmd,a.color.handle)
 	if r.timing_pool != 0 {
@@ -105,6 +109,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		t.pending = .Idle
 		return false, .None
 	}
+	if t.measure!=measure(r) do r.dirty=true
 	if r.window != nil {
 		if t.pending == .Idle {
 			if r.dirty do resize(r, size) or_return
@@ -130,6 +135,11 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 	record(r, f.cmd, a, draws)
 	submit(r, f, a.finished, t.ready[r.next]) or_return
 	r.next = (r.next+1)%FRAME_COUNT
+	if t.measure {
+		wait(r,f) or_return
+		n:=int(t.size.width)*int(t.size.height)
+		t.overdraw=stencil_average((cast([^]byte)t.stencil.mapped)[:n])
+	}
 	if r.window != nil {
 		info := vk.PresentInfoKHR{sType = .PRESENT_INFO_KHR, swapchainCount = 1, pSwapchains = &t.swapchain,
 			pImageIndices = &index, waitSemaphoreCount = 1, pWaitSemaphores = &a.finished}

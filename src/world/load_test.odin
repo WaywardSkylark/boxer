@@ -297,3 +297,18 @@ trace_options :: proc(t:^testing.T) {
     point_contents(&w,{1,0,0})
     testing.expect(t,w.counters==Counters{})
 }
+
+@(test)
+watched_patch_lifetime :: proc(t:^testing.T) {
+	w:=World{scratch=new(Intersections)}
+	p:=Patch{planes=[]Plane{{normal={1,0,0}}},facets=[]Facet{{}}}
+	for watch in ([]bool{false,true}) {
+		w.debug.watch=watch
+		move:=Work{point=true,start={2,0,0},end={-2,0,0}}
+		move.r.fraction=1
+		patch_trace(&w,&move,&p)
+		testing.expect(t,move.r.fraction<1 && (w.debug.hit==&p)==watch)
+	}
+	destroy(&w)
+	testing.expect(t,w.debug.hit==nil)
+}

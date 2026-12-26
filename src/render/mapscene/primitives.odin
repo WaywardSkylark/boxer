@@ -93,7 +93,7 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Rail_Core,.Lightning:
 		side:=unit(cross(unit(start-c.eye),unit(end-c.eye)))
 		reps:=e.kind==.Lightning ? 4 : 1
-		width:=e.kind==.Lightning ? f32(8) : f32(6)
+		width:=e.kind==.Lightning ? f32(8) : s.settings.core_width
 		for i in 0..<reps {
 			d:=side*width
 			k:=len(s.scratch)
@@ -107,10 +107,12 @@ effect :: proc(g:^Game,c:^Camera,e:^api.Entity) {
 	case .Rail_Rings:
 		right:=perpendicular(dir)
 		up:=cross(dir,right)
-		count:=clamp(int(length/32)-1,1,2048)
+		segment:=max(f32(1),s.settings.segment)
+		radius:=2.828427*(s.settings.rail_width/16)
+		count:=clamp(int(length/segment)-1,1,2048)
 		for i in 0..<count {
-			o:=start+dir*(32*f32(i+int(count>1)))
-			stamp(s,o,right*2.828427,up*2.828427,-dir,color)
+			o:=start+dir*(segment*f32(i+int(count>1)))
+			stamp(s,o,right*radius,up*radius,-dir,color)
 		}
 	case .Beam:
 		right:=perpendicular(dir)*4
@@ -141,7 +143,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.x<= -r.width || r.y<= -r.height || r.x>=g.config.width || r.y>=g.config.height {return clear_scene(g)}
 	if len(s.spans)>=cap(s.spans) {return bad(g,"View limit")}
 	g.view_number+=1
-	c:=view_camera(r)
+	c:=view_camera(r,s.settings.near)
 	if r.flags&api.RDF_HYPERSPACE!=0 {
 		append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,1+int(r.time&255)})
 		return clear_scene(g)
@@ -150,7 +152,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 	if r.flags&api.RDF_NOWORLDMODEL==0 && !s.settings.no_world {
 		if s.w==nil {return bad(g,"Missing world")}
 		if len(s.indices)>524288 || len(s.output)>262144 || len(s.batches)>16384 {return bad(g,"World view budget")}
-		if g.portals {
+		if g.portals && !s.settings.no_portals && !s.settings.no_entities {
 			if sub,ok:=find_portal(g,&c,r);ok {
 				if len(s.spans)+2>cap(s.spans) {return bad(g,"View limit")}
 				first:=len(s.batches)
@@ -176,6 +178,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	s:=&g.scene
 	c:=camera_value
 	g.view=&c
+	clear(&s.lines)
 	defer g.view=nil
 	append(&s.spans,Span{len(s.batches),c,r.x,r.y,r.width,r.height,true,0})
 	s.time=f32(r.time)*0.001
@@ -186,10 +189,10 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		s.area_mask=r.area_mask
 		s.lights=g.lights[:]
 		// Software flare visibility reads depth-writing vertices on the CPU.
-		s.read_depth=g.flares
+		s.read_depth=g.flares || s.settings.tris || s.settings.normals
 		if !s.settings.no_world do draw_world(s,&c,marked)
 	}
-	for &e in g.entities {
+	if !s.settings.no_entities do for &e in g.entities {
 		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}
 		hidden:=!sub && e.renderfx&api.RF_THIRD_PERSON!=0
 		if hidden && g.shadows!=3 {continue}
@@ -197,7 +200,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	}
 	finish_shadow(g,&c)
 	polygons(g,&c)
-	for &e in g.entities {
+	if !s.settings.no_entities do for &e in g.entities {
 		if e.kind!=.Model && e.renderfx&(sub ? api.RF_FIRST_PERSON : api.RF_THIRD_PERSON)==0 do effect(g,&c,&e)
 	}
 	first:=s.spans[len(s.spans)-1].first
@@ -207,7 +210,10 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		if a.sort!=b.sort {return a.sort<b.sort}
 		return a.shader_order<b.shader_order
 	})
+	if !no_world && !s.settings.no_world && s.settings.draw_sun && s.sky_visible do draw_sun(g,&c)
+	if !no_world && s.collision!=nil do patch_lines(s,s.collision.debug.hit)
 	if g.flares && !no_world && !s.settings.no_world do draw_flares(g,&c,r,first,sub)
+	if len(s.lines)>0 do draw_lines(s)
 }
 
 // Expand an entity or world text deformation against the 16 by 16 font.

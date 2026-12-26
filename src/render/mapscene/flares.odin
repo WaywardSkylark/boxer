@@ -87,10 +87,10 @@ draw_flares :: proc(g:^Game,c:^Camera,r:^api.Refdef,first:int,portal:bool) {
 		if f==nil {continue}
 		vis:=!occluded(s,first,c.eye,delta,1-24/dist)
 		if f.visible!=vis {f.change=r.time-1;f.visible=vis}
-		fade:=clamp(f32(r.time-f.change)*0.007,0,1)
+		fade:=clamp(f32(r.time-f.change)*(s.settings.flare_fade/1000),0,1)
 		if !vis do fade=1-fade
 		if fade<=0 {continue}
-		size:=f32(r.width)*(40.0/640+8/dist)
+		size:=f32(r.width)*(s.settings.flare_size/640+8/dist)
 		factor:=dist+size*math.sqrt(f32(150))
 		rgb*=fade*150*size*size/(factor*factor)
 		color:=[4]byte{channel(rgb.x),channel(rgb.y),channel(rgb.z),255}

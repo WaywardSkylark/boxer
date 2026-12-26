@@ -4,6 +4,7 @@ package mapscene
 import "core:math"
 import "core:fmt"
 import "../md3"
+import con "../../console"
 import sh "../script"
 import "core:strings"
 import world "../../world"
@@ -23,12 +24,16 @@ Face :: struct {
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool }
 Scene :: struct {
 	settings:Settings,
+	collision:^world.World,
+	log:^con.Console,
+	lines:[dynamic]Draw_Vertex,
 	stitches:int,
 	dropped:u64,
 	grid: Light_Grid,
 	sun: Vec,
 	spans: [dynamic]Span,
-	area_mask:[32]byte,
+	area_mask,marked_mask:[32]byte,
+	marked_no_vis:bool,
 	pvs_origin:^Vec,
 	text:[8][32]byte,
 	sines: md3.Sines,
@@ -50,6 +55,7 @@ Scene :: struct {
 	max_vertices:int,
 	time:f32,
 	sources: [dynamic]Source,
+	map_first, map_end:int,
 	faces: []Face,
 	light_bounds: []Light_Bounds,
 	vertices: [dynamic]Vertex,
@@ -85,6 +91,7 @@ destroy :: proc(s: ^Scene) {
 	for src in s.sources do delete(src.name)
 	for f in s.faces do if f.grid != nil { free(f.grid) }
 	delete(s.sources)
+	delete(s.lines)
 	delete(s.light_bounds)
 	delete(s.faces)
 	delete(s.vertices)
@@ -98,11 +105,23 @@ destroy :: proc(s: ^Scene) {
 
 // R_ColorShiftLightingBytes. Maps have two bits of headroom. Reserve
 // the display's share until after blending, then normalize by peak.
-lighting :: proc(rgb: [3]byte, bits:=uint(0)) -> [4]byte {
-	gain := int(4)>>bits
-	scale := max(255,gain*int(max(rgb[0],rgb[1],rgb[2])))
+// Negative r_mapGreyScale affects baked lighting alone.
+desaturate :: proc(rgba:[]byte,scale:f32) {
+	for i:=0;i+3<len(rgba);i+=4 {
+		c:=rgba[i:i+3]
+		luma:=0.2126*f32(c[0])+0.7152*f32(c[1])+0.0722*f32(c[2])
+		for &v in c do v=byte(f32(v)+(luma-f32(v))*scale)
+	}
+}
+
+lighting :: proc(rgb: [3]byte, bits:=uint(0),map_bits:=uint(2),grey:=f32(0)) -> [4]byte {
+	// Negative map-to-display shifts lose low bits before normalization.
+	values:[3]int
+	for v,i in rgb do values[i]=(int(v)<<map_bits)>>bits
+	scale := max(255,max(values[0],values[1],values[2]))
 	c: [4]byte
-	for v,i in rgb do c[i] = byte(gain*int(v)*255/scale)
+	for v,i in values do c[i] = byte(v*255/scale)
+	if grey!=0 do desaturate(c[:],abs(grey))
 	c[3] = 255
 	return c
 }
@@ -120,16 +139,16 @@ atlas :: proc(s: ^Scene) -> []byte {
 			u,v:=j%TILE_SIZE,j/TILE_SIZE
 			k:=clamp(v-1,0,127)*128+clamp(u-1,0,127)
 			a := 4*((y+v)*size+x+u)
-			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright)
+			c := lighting({tile[3*k],tile[3*k+1],tile[3*k+2]},s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 			copy(pixels[a:a+4],c[:])
 		}
 	}
 	return pixels
 }
 
-vertex :: proc(v:world.Vertex,lm:int,bits:uint) -> Vertex {
+vertex :: proc(v:world.Vertex,lm:int,bits:uint,map_bits:=uint(2),grey:=f32(0)) -> Vertex {
 	out:=Vertex{pos=v.xyz,normal=v.normal,uv=v.st,lm=v.light,tile=max(0,lm)}
-	out.color=lighting({v.color[0],v.color[1],v.color[2]},bits)
+	out.color=lighting({v.color[0],v.color[1],v.color[2]},bits,map_bits,grey)
 	out.color[3]=v.color[3]
 	return out
 }
@@ -150,6 +169,7 @@ lightmap_index :: proc(surf:^world.Surface) -> int {
 
 build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) -> engine.Kind {
 	s.w, s.cluster, s.tile_count = w,-2,1
+	s.map_first=len(s.sources)
 	s.grid=grid_for_world(w)
 	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
@@ -222,13 +242,13 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			p.origin = (surf.axes[0]+surf.axes[1])*0.5
 			v := p.origin-surf.axes[0]
 			p.radius = math.sqrt(world.dot(v,v))
-			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.settings.overbright)
+			for point,k in verts do g[k/p.width][k%p.width] = vertex(point,lm,s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 			subdivide(g,p,s.settings.subdivisions)
 			for y in 0..<p.height do append(&s.vertices,..g[y][:p.width])
 			s.max_indices += 6*(p.width-1)*(p.height-1)
 		} else {
 			for v in verts {
-				point:=vertex(v,lm,s.settings.overbright)
+				point:=vertex(v,lm,s.settings.overbright,uint(s.settings.map_shift+2),s.settings.map_grey)
 				if surf.kind==1 do point.normal=surf.axes[2]
 				append(&s.vertices,point)
 			}
@@ -277,6 +297,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	reserve(&s.scratch,max(128,len(s.vertices)))
 	reserve(&s.batches,len(s.groups)*41+16)
 	reserve(&s.output,s.max_vertices)
+	s.map_end=len(s.sources)
 	reserve(&s.indices,s.max_indices)
 	return .None
 }
@@ -296,13 +317,16 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 	w := s.w
 	s.leaf = leaf_at(w,s.pvs_origin!=nil ? s.pvs_origin^ : c.eye)
 	here := w.leaves[s.leaf]
-	if s.cluster != int(here.cluster) {
+	locked:=s.settings.lock_pvs && s.cluster!= -2
+	if !locked do s.marked_mask=s.area_mask
+	if !locked && (s.cluster!=int(here.cluster) || s.settings.no_vis!=s.marked_no_vis) {
+		s.marked_no_vis=s.settings.no_vis
 		s.cluster = int(here.cluster)
 		clear(&s.visible)
 		pvs := world.cluster_pvs(w,s.cluster)
 		for i in s.leaf_order {
 			k := int(w.leaves[i].cluster)
-			if s.cluster >= 0 && (k<0 || k>=w.clusters || pvs[k/8] & (1<<uint(k%8)) == 0) { continue }
+			if !s.marked_no_vis && s.cluster >= 0 && (k<0 || k>=w.clusters || pvs[k/8] & (1<<uint(k%8)) == 0) { continue }
 			append(&s.visible,i)
 		}
 	}
@@ -316,7 +340,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 		// Only the server knows which doors are open. This copy of the
 		// map never hears of it, so its own area links say nothing.
 		// R_MarkLeaves bypasses both filters for an outside PVS origin.
-		if s.cluster>=0 && l.area>=0 && l.area<256 && s.area_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
+		if !s.marked_no_vis && s.cluster>=0 && l.area>=0 && l.area<256 && s.marked_mask[l.area/8]&(1<<uint(l.area%8))!=0 {continue}
 		bounds: world.Bounds
 		for b,k in l.bounds do bounds[k] = Vec{f32(b.x),f32(b.y),f32(b.z)}
 		if !in_view(c,bounds) { continue }
@@ -324,6 +348,7 @@ mark :: proc(s: ^Scene, c: ^Camera) {
 			f := &s.faces[n]
 			if f.stamp == s.stamp { continue }
 			f.stamp = s.stamp
+			if f.grid!=nil && s.settings.no_curves {continue}
 			if f.picture<0 {
 				if f.picture==SKY_FACE && !s.settings.fast_sky && in_view(c,s.light_bounds[n].box) {
 					if cull_sky_face(s,c,int(n)) {continue}

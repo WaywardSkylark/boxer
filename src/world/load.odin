@@ -77,6 +77,7 @@ World :: struct {
 	visibility: []byte,
 	fallback: []byte,
 	no_areas, no_curves: bool,
+	debug:struct{watch:bool,hit:^Patch},
 	clusters, stride, areas: int,
 	portals, flood: []i32,
 }

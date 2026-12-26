@@ -55,6 +55,11 @@ rail_core_gradient :: proc(t:^testing.T) {
 		if s.scratch[index].color[0]==63 {dim+=1}
 	}
 	testing.expect(t,len(s.indices)==6 && dim==1)
+	s.settings=defaults
+	s.settings.core_width=11
+	clear(&s.indices);clear(&s.batches);clear(&s.output)
+	effect(&g,&c,&e)
+	testing.expect(t,abs(s.scratch[0].pos.z)==11)
 }
 
 @(test)
@@ -121,4 +126,27 @@ detail_stages :: proc(t:^testing.T) {
 		}
 		testing.expect(t,len(s.sources)==3-int(off))
 	}
+}
+
+@(test)
+inspection_lines :: proc(t:^testing.T) {
+	s:Scene
+	defer destroy(&s)
+	s.settings.tris,s.settings.normals=true,true
+	append(&s.scratch,Vertex{pos={1,0,0},normal={0,0,1}},Vertex{pos={0,1,0}},Vertex{})
+	append(&s.indices,0,1,2)
+	mesh_lines(&s,0,3,nil)
+	testing.expect(t,len(s.lines)==12 && s.lines[7].pos==Vec{1,0,2})
+	reserve(&s.output,12);reserve(&s.indices,15);reserve(&s.batches,1)
+	draw_lines(&s)
+	testing.expect(t,len(s.batches)==1 && s.batches[0].count==12 && s.indices[14]==11)
+	clear(&s.lines)
+	p:=world.Patch{planes=[]world.Plane{
+		{normal={0,0,1}},{normal={1,0,0},dist=1},{normal={-1,0,0},dist=1},
+		{normal={0,1,0},dist=1},{normal={0,-1,0},dist=1},
+	},facets=[]world.Facet{{surface=0,n=5}}}
+	for i in 0..<4 do p.facets[0].border[i]=i+1
+	patch_lines(&s,&p)
+	testing.expect(t,len(s.lines)==8)
+	for v in s.lines do testing.expect(t,abs(v.pos.x)==1 && abs(v.pos.y)==1 && v.pos.z==0)
 }

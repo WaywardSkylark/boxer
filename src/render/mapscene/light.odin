@@ -47,7 +47,7 @@ grid_for_world :: proc(w:^world.World) -> Light_Grid {
 	return g
 }
 
-sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0)) -> (l:api.Lighting,ok:bool) {
+sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0),map_bits:=uint(2),grey:=f32(0),ambient:=f32(0.6),directed:=f32(1)) -> (l:api.Lighting,ok:bool) {
 	if len(g.samples)==0 {return}
 	cell:[3]int
 	frac:Vec
@@ -69,7 +69,7 @@ sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0)) -> 
 		}
 		b:=g.samples[at.x+g.dim.x*(at.y+g.dim.y*at.z)]
 		if (b[0]|b[1]|b[2])==0 {continue}
-		a,d:=lighting({b[0],b[1],b[2]},bits),lighting({b[3],b[4],b[5]},bits)
+		a,d:=lighting({b[0],b[1],b[2]},bits,map_bits,grey),lighting({b[3],b[4],b[5]},bits,map_bits,grey)
 		total+=weight
 		for i in 0..<3 {
 			l.ambient[i]+=weight*f32(a[i])
@@ -78,9 +78,17 @@ sample_light :: proc(g:^Light_Grid,table:^md3.Sines,point:Vec,bits:=uint(0)) -> 
 		l.direction+=md3.normal(table,u16(b[7])<<8|u16(b[6]))*weight
 	}
 	if total>0 && total<0.99 {l.ambient*=1/total;l.directed*=1/total}
-	l.ambient*=0.6
+	l.ambient*=ambient
+	l.directed*=directed
 	l.direction=unit(l.direction)
 	return l,true
+}
+
+grid_light :: proc(s:^Scene,point:Vec) -> (api.Lighting,bool) {
+	o:=&s.settings
+	a,d:=o.ambient,o.directed
+	if !o.light_scales {a,d=0.6,1}
+	return sample_light(&s.grid,&s.sines,point,o.overbright,uint(o.map_shift+2),o.map_grey,a,d)
 }
 
 entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> Inputs {
@@ -89,7 +97,7 @@ entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> In
 	ok:bool
 	bits:=s.settings.overbright
 	gain:=identity_light(bits)
-	if !no_world do l,ok=sample_light(&s.grid,&s.sines,point,bits)
+	if !no_world do l,ok=grid_light(s,point)
 	if !ok {
 		dir:=s.sun
 		if (dir==Vec{}) do dir=unit({0.45,0.3,0.9})
@@ -104,6 +112,7 @@ entity_inputs :: proc(s:^Scene,e:^api.Entity,lights:[]Light,no_world:bool) -> In
 		l.directed+=light.color*power
 		dir+=unit(v)*power
 	}
+	if s.settings.debug_light && e.renderfx&api.RF_FIRST_PERSON!=0 do log_light(s,l)
 	dir=unit(dir)
 	for axis,i in e.axis do l.direction[i]=world.dot(dir,axis)
 	return {e,l}
@@ -123,9 +132,10 @@ light_image :: proc() -> (data:[16*16*4]byte) {
 	return
 }
 
-project_vertex :: proc(v:^Vertex,l:Light) -> (out:Draw_Vertex,clip:int) {
+project_vertex :: proc(v:^Vertex,l:Light,backs:=true) -> (out:Draw_Vertex,clip:int) {
 	d:=(l.origin-v.pos)*(1/l.radius)
 	out.pos=v.pos
+	if !backs && world.dot(l.origin-v.pos,v.normal)<0 do clip=63
 	out.uv={0.5+d.x,0.5+d.y}
 	if out.uv.x<0 {clip|=1} else if out.uv.x>1 {clip|=2}
 	if out.uv.y<0 {clip|=4} else if out.uv.y>1 {clip|=8}
@@ -179,7 +189,7 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:
 			mask:=63
 			for &out,j in tri {
 				clip:int
-				out,clip=project_vertex(&vertices[s.indices[k+j]-slot],l)
+				out,clip=project_vertex(&vertices[s.indices[k+j]-slot],l,!s.settings.no_light_backs)
 				mask&=clip
 			}
 			if mask!=0 {continue}

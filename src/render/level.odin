@@ -84,6 +84,14 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
 }
 
+// LightScaleTexture operates after picmip reduction and before generating mips.
+intensify :: proc(rgba:[]byte,scale:f32) {
+	if scale<=1 {return}
+	for i:=0;i<len(rgba);i+=4 {
+		for &v in rgba[i:i+3] do v=byte(min(255,f32(v)*scale))
+	}
+}
+
 // Registration is append-only for a level. Existing descriptor sets and
 // pipelines remain valid for earlier frames still in flight.
 sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
@@ -109,8 +117,12 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			l.missing += 1
 			continue
 		}
+		if level.settings.map_grey>0 && i>=level.map_first && i<level.map_end && !source.video {
+			ms.desaturate(p.rgba,level.settings.map_grey)
+		}
 		// Sky and explicitly unscaled stages retain level zero.
 		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
+		if source.flags&sh.MIP!=0 do intensify(base.rgba,r.textures.intensity)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}
@@ -165,7 +177,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			vk.CmdSetScissor(cmd,0,1,&rect)
 			if view.clear_depth && rect.extent.width!=0 && rect.extent.height!=0 {
 				clear:=vk.ClearAttachment{aspectMask={.DEPTH}}
-				if has_stencil(r) do clear.aspectMask+={.STENCIL}
+				if has_stencil(r) && !r.target.measure do clear.aspectMask+={.STENCIL}
 				clear.clearValue.depthStencil={1,0}
 				area:=vk.ClearRect{rect=rect,layerCount=1}
 				vk.CmdClearAttachments(cmd,1,&clear,1,&area)
@@ -179,11 +191,13 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		}
 		if i==len(s.batches) {break}
 		batch:=s.batches[i]
+		if s.settings.debug_sort>0 && batch.sort>s.settings.debug_sort {continue}
 		if set_depth_range(&vp,batch.sky,batch.weapon) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
 		if last!=batch.mode {
 			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
+			if s.modes[batch.mode].offset do vk.CmdSetDepthBias(cmd,s.settings.units,0,s.settings.factor)
 			last=batch.mode
 		}
 		mvp:=batch.sky ? camera.sky : camera.transform
@@ -196,6 +210,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		else if batch.picture==ms.DLIGHT {id=l.dlight}
 		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
 		else if batch.picture>=0 {id=l.pictures[batch.picture]}
+		if s.settings.no_bind do id=l.dlight
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		buffer:=batch.fixed ? l.fixed.handle : vb.handle
 		if buffer!=bound {
@@ -229,6 +244,28 @@ game_frame :: proc(r:^Renderer,g:^ms.Game) -> (drawn:bool,kind:engine.Kind) {
 	if !g.ready || r.level.scene!=&g.scene {return false,fail(r,"Unattached game scene")}
 	sync_images(r,g.files) or_return
 	sync_video(r,g) or_return
+	if g.scene.settings.images!=0 do show_images(r,g) or_return
 	if r.target.pass!=0 && len(r.level.pipelines)!=len(g.scene.modes) do create_pipeline(r) or_return
 	return frame(r,{u32(g.config.width),u32(g.config.height)},nil)
+}
+
+// Show the registered level images in rows of twenty, optionally scaled
+// relative to a 512 pixel image. The white shader supplies the 2D quad.
+show_images :: proc(r:^Renderer,g:^ms.Game)->engine.Kind {
+	s:=&g.scene
+	clear(&s.batches);clear(&s.spans);clear(&s.output);clear(&s.indices)
+	g.color=255
+	w,h:=f32(g.config.width)/20,f32(g.config.height)/15
+	for id,i in r.level.pictures {
+		if i>=300 {break}
+		x,y:=w,h
+		if s.settings.images==2 {
+			x*=f32(r.pictures[id].width)/512
+			y*=f32(r.pictures[id].height)/512
+		}
+		start:=len(s.batches)
+		ms.draw_stretch_pic(g,w*f32(i%20),h*f32(i/20),x,y,0,0,1,1,g.beam) or_return
+		if len(s.batches)>start do s.batches[start].picture=i
+	}
+	return .None
 }

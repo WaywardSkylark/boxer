@@ -25,7 +25,7 @@ Game :: struct {
 	bsp:world.World,
 	tokens:string,
 	ready,loading:bool,
-	beam:api.Handle,
+	beam, sun_shader:api.Handle,
 	default_model_material:Material,
 	flares:bool,
 	shadows:int,
@@ -157,6 +157,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 	name:=shader_stem(m.name)
 	p:=&m.group.program
 	if body,ok:=sh.lookup(&g.scene.library,name);ok && sh.parse(body,p) {
+		log_shader(&g.scene,path)
 		sh.finish(p,g.scene.settings.no_detail)
 	} else {
 		if !picture_exists(g.files,path) {
@@ -345,7 +346,7 @@ lerp_tag :: proc(data:rawptr,out:^api.Orientation,id:api.Handle,start,end:i32,t:
 light_for_point :: proc(data:rawptr,point:Vec,out:^api.Lighting) -> (bool,engine.Kind) {
 	s:=&game(data).scene
 	ok:bool
-	out^,ok=sample_light(&s.grid,&s.sines,point,s.settings.overbright)
+	out^,ok=grid_light(s,point)
 	return ok,.None
 }
 in_pvs :: proc(data:rawptr,a,b:Vec) -> (bool,engine.Kind) {

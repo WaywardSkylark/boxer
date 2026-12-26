@@ -24,6 +24,8 @@ Display :: struct {
     shot_numbers:map[string][2]int,
     paste:string,
     watched:int,
+    last_cluster:int,
+    cluster_shown:bool,
     updates,shown:int,
     resize_at:int,
     relative,alt_enter:bool,
@@ -306,6 +308,7 @@ present :: proc(p:^Program)->core.Kind {
     if d!=nil && d.window!=nil {
         d.gpu.capture=d.shot.pending
         drawn:=render.game_frame(&d.gpu,&d.scene) or_return
+        if drawn do graphics_stats(p)
         if drawn && d.shot.pending do save_shot(p)
         if !drawn do sdl.Delay(8)
         if c.find(&p.shell.console,"r_fullscreen").modified {

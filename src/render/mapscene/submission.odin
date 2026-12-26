@@ -72,15 +72,16 @@ material :: proc(g:^Game,id:api.Handle) -> ^Material {
 	return m
 }
 
-view_camera :: proc(r:^api.Refdef) -> Camera {
+view_camera :: proc(r:^api.Refdef,near:=f32(4)) -> Camera {
 	f,right,up:=r.view_axis[0],-r.view_axis[1],r.view_axis[2]
 	x:=1/math.tan(r.fov_x*(math.PI/360))
 	y:=1/math.tan(r.fov_y*(math.PI/360))
 	c:=Camera{eye=r.view_origin,forward=f,right=right,up=up,
 	          planes={f+right*x,f-right*x,f+up*y,f-up*y,f}}
-	z:=f32(262144.0/262140)
+	n:=near>0 ? near : 4
+	z:=262144/(262144-n)
 	c.sky={right.x*x,right.y*x,right.z*x,0,-up.x*y,-up.y*y,-up.z*y,0,
-	       f.x*z,f.y*z,f.z*z,-4*z,f.x,f.y,f.z,0}
+	       f.x*z,f.y*z,f.z*z,-n*z,f.x,f.y,f.z,0}
 	c.transform=c.sky*la.matrix4_translate_f32(-c.eye)
 	return c
 }
@@ -116,6 +117,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 	for &d in p.deforms[:p.deform_count] do deform(s.scratch[:],&d,c,t,input)
 	for &stage,i in p.stages[:p.count] {
 		pass:=&m.group.passes[i]
+		if s.settings.lightmap && i>0 && p.stages[i-1].lightmap {break}
 		image:=pass.pictures[animation(&stage,t)]
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
@@ -130,6 +132,9 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 			s.output[base+j]={pos,uv,color}
 		}
 		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order,false})
+	}
+	if g.view!=nil && (s.settings.tris || s.settings.normals) {
+		mesh_lines(s,first,count,transform ? input.entity : nil)
 	}
 	if inline_lights do project_lights(s,&m.group,first,count,input.entity)
 	if extra {
@@ -182,13 +187,13 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 		model:=g.bsp.models[mesh.inline_id]
 		for i in model.first_surface..<model.first_surface+model.surfaces {
 			f:=&s.faces[i]
-			if f.picture<0 {continue}
+			if f.picture<0 || (f.grid!=nil && s.settings.no_curves) {continue}
 			if int(f.count)>cap(s.scratch) {overflow(s);continue}
 			surf:=&g.bsp.surfaces[i]
 			first:=len(s.indices)
 			if f.grid!=nil {
 				if 6*(f.grid.width-1)*(f.grid.height-1)>cap(s.indices)-first {overflow(s);continue}
-				patch_indices(f.grid,0,obj.eye,obj.forward,&s.indices)
+				patch_indices(f.grid,0,obj.eye,obj.forward,&s.indices,s.settings.curve_error)
 			} else {
 				if int(surf.indices)>cap(s.indices)-first {overflow(s);continue}
 				for n in g.bsp.indices[surf.first_index:surf.first_index+surf.indices] do append(&s.indices,u32(n))

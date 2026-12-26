@@ -95,9 +95,12 @@ device. In fullscreen, set `r_displayRefresh` to a rate in Hz (1–200)
 and run `vid_restart` to request the closest SDL mode at the selected
 resolution. Zero leaves the rate to SDL.
 
-Stereo, driver gamma and most GL1 debug
-and tuning variables (including r_fullbright, r_lightmap and r_nocurves)
-are outside the target.
+See [graphics controls](playing.md#graphics-controls) for lighting, rails,
+multisampling and map inspection. Vulkan has no GL extension switches,
+GL command log (`r_logFile`) or front/back buffer selection (`r_drawBuffer`).
+The renderer uses a single view per eye position without stereo output
+and corrects gamma in the frame. The collision overlay shows surface
+outlines only. Expanded collision hulls and bot debug polygons are omitted.
 
 The screenshot and screenshotJPEG commands save TGA and JPEG files under
 the current game's screenshots directory. Capture requires a readable
