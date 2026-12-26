@@ -299,3 +299,38 @@ feet_go_where_they_are_sent :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+// Measure the furthest point after release. Sliding back into position at
+// the end must not hide a long stop. Try several phases of the stride.
+@(test)
+brakes_on_the_strip :: proc(t: ^testing.T) {
+	for grip in ([3]f32{0.8, 0.5, 0.25}) {
+		y: Yard
+		yard(t, &y, 0.5, grip = grip)
+		defer physics.destroy(&y.w)
+		ahead := Wish{move = {1, 0}}
+		start := go(t, &y, ahead, 600)
+		testing.expect(t, !start.fell && start.last > 1.8)
+		for phase in 0 ..< 4 {
+			if phase > 0 do go(t, &y, ahead, 9)
+			bytes, err := physics.save(&y.w)
+			testing.expect_value(t, err, physics.Error.None)
+			defer delete(bytes)
+			m := y.m
+			from := feel(&y.m, &y.w, &y.d, METRE).at
+			far := 0.0
+			quiet := 0
+			for _ in 0 ..< 20 * 60 {
+				if go(t, &y, {}, 1).fell do break
+				f := feel(&y.m, &y.w, &y.d, METRE)
+				far = max(far, linalg.length(f.at.xy - from.xy))
+				quiet = quiet + 1 if !y.m.gait.walks && linalg.length(f.speed) < 0.1 && f.axes[2].z > 0.9962 else 0
+				if quiet >= 60 do break
+			}
+			testing.expectf(t, quiet == 60 && far <= (2.5 if grip == 0.8 else 5.0), "grip %.2f release %d: %.3f m, quiet for %d ticks", grip, phase, far, quiet)
+			y.m = m
+			_, bad := physics.load(&y.w, bytes)
+			testing.expect_value(t, bad, physics.Error.None)
+		}
+	}
+}

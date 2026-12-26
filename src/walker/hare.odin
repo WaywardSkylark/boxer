@@ -58,7 +58,11 @@ HARE :: Design {
 		.Ankle    = {HARE_ANKLE, -0.9, 0.9},
 	},
 	swings  = HARE_LEG_SWING,
-	gait    = {forward = 2, back = 0.45, aside = 0.4, turning = 0.6, pull = 0.5, gaining = 0.33, braking = 0.5, lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
+	gait    = {forward = 2, back = 0.45, aside = 0.4, turning = 0.6, pull = 0.5, gaining = 0.33,
+		// Gravel holds about 0.67 times the load, wet earth 0.47. Neither
+		// reliably holds a braking step at 1.25 m/s².
+		braking = 0.5, firm_braking = 1.25, brake_from = 1.5, brake_ease = 0.75, brake_end = 0.25, brake_grip = 0.75,
+		lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
 	damping = 600,
 	grip    = 0.9,
 }
