@@ -58,6 +58,7 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
+    own.gauge_settings(con) or_return
     // Before default.cfg and the saved profile, with command-line overrides
     // still to be reapplied. A saved zero must survive the next launch.
     if p.own.menu {
@@ -256,7 +257,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
         own.view(s,&m.render,&m.config,h) or_return
     }
     own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
-    own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height)) or_return
+    own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height),h) or_return
     present(p) or_return
     pump(p)
     return .None

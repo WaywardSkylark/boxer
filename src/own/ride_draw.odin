@@ -58,11 +58,12 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
 }
 
 // Over everything else, after draw.
-draw_ride_text :: proc(d:Canvas)->core.Kind {
+draw_ride_text :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
     s:=d.s
     if d.r.draw_stretch_pic==nil || d.scale<=0 || s.page!=.Walk || s.space.things==nil || s.space.things.ride==nil do return .None
     r:=s.space.things.ride
     if !r.here do return .None
+    if r.on do draw_gauges(d,h,&r.report,&r.gauges) or_return
     label:=""
     way:=s.player.pos-r.now[0].at
     switch {

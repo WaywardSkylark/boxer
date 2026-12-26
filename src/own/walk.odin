@@ -155,5 +155,6 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,
         view_origin=eye,view_axis=axis,
         fov_x=fov,fov_y=math.atan(math.tan(fov*(math.PI/360))*f32(cfg.height)/f32(cfg.width))*(360/math.PI)}
+    if riding(s) do s.space.things.ride.gauges.view=def
     return r.render_scene(r.data,&def)
 }

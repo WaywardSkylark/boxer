@@ -36,6 +36,7 @@ Ride :: struct {
     steps:[MOST_STEPS]walker.Report,
     count:int,
     report:walker.Report, // the newest
+    gauges:Gauge_State,
 }
 
 MACHINE :: 1<<61 // number of its first body, and joint. No cell has such a room
@@ -121,7 +122,7 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
 
 @(private="file")
 get_on :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
-    r.on,r.turns=true,false
+    r.on,r.turns,r.gauges=true,false,{}
     // It looks where the machine looks.
     yaw:=f32(math.to_degrees(math.atan2(r.report.ahead.y,r.report.ahead.x)))
     h.angles.y+=yaw-s.yaw
