@@ -94,6 +94,10 @@ build/iodinquake3 +set dedicated 1 +set fs_basepath "$GAME" +set net_ip 127.0.0.
 
 Choose Multiplayer, select Favorites, refresh, select the local server and join.
 
+## Protected settings in the stock menus
+
+Run `build/play-test "$GAME" "$home" "$home/trace" options` with a fresh temporary home. It clicks Automatic Downloading in the stock Game Options menu and checks the saved value, then chooses Defaults. The stock keys and settings must return while protected settings keep the player's choice.
+
 ## Startup playback
 
 Run `sh tools/reference-play/startup.sh "$GAME"` with the same test binary. It uses a single temporary home. The explicit intro must reach the renderer on the first frame and leave the first-run flag untouched. A launch with only settings plays the logo, chains the intro via nextmap and archives com_introplayed. The next launch plays just the logo. A non-video startup command suppresses both. The check decodes the logo to completion and skips the longer intro after verifying its first draw.

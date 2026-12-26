@@ -44,6 +44,32 @@ mutable :: proc(path: string) -> bool {
 	return true
 }
 
+// The first line of a config file that a game module wrote.
+MODULE_MARK :: "// written by a game module\n"
+
+// Whether a script is not the player's own: from a package, or written by a
+// game module.
+foreign_script :: proc(fs: ^System, name, text: string) -> bool {
+	return strings.has_prefix(text,MODULE_MARK) || suffix(which(fs,name),".pk3")
+}
+
+// What a module's append to a config file starts from.
+marked_script :: proc(fs: ^System, path: string) -> (data: [dynamic]byte, ok: bool) {
+	full := strings.join([]string{fs.home,path},"/")
+	defer delete(full)
+	old: []byte
+	defer delete(old)
+	if os.exists(full) {
+		if !disk_path(full,len(fs.home),.Regular) do return
+		err: os.Error
+		old,err = os.read_entire_file(full,context.allocator)
+		if err != nil do return
+	}
+	if !strings.has_prefix(string(old),MODULE_MARK) do append(&data,MODULE_MARK)
+	append(&data,..old)
+	return data,true
+}
+
 write_home :: proc(fs: ^System, path: string, data: []byte) -> engine.Kind {
 	if fs.home == "" || !mutable(path) {
 		return engine.raise_error(fs.errors, .Drop, "Refused home file path")

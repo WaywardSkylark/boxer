@@ -15,6 +15,8 @@ browser_transport :: proc(t:^testing.T) {
     h.runtime.engine=&e
     h.shell=new(Shell)
     defer free(h.shell)
+    settings:c.Variables
+    h.shell.console.variables=&settings
     defer clear_browser(&h.browser)
     data:[2048]byte
     ui:=fake(h,true,data[:])

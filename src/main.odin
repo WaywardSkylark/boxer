@@ -100,7 +100,9 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
     }
     for cfg in ([]string{"default.cfg",files.PROFILE_NAME,"autoexec.cfg"}) {
         if safe && cfg==files.PROFILE_NAME do continue
-        if text,ok:=sv.read_script(s,cfg); ok {
+        if text,untrusted,ok:=sv.read_script(s,cfg); ok {
+            s.console.untrusted=untrusted
+            defer s.console.untrusted=false
             if !c.insert(&s.console,text) do return core.raise_error(&e.errors,.Drop,"Startup config too large")
             c.execute(&s.console) or_return
         }

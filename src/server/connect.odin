@@ -220,6 +220,10 @@ query :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
         else {
             s.redirecting,s.redirect_n,s.redirect_peer = true,0,from
             defer s.redirecting = false
+            // The player at a listen server keeps their protected settings.
+            untrusted := s.console.untrusted
+            defer s.console.untrusted = untrusted
+            s.console.untrusted |= number(s,"dedicated") == 0
             c.execute_line(&s.console,r.extra) or_return
             notice(s,from,string(s.redirect[:s.redirect_n]))
         }

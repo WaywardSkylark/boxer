@@ -67,6 +67,7 @@ run :: proc(p:^play.Program)->core.Kind {
         observe=proc(_:rawptr,_:^sh.Media_Call)->i32 {calls+=1; return 0}}
     if len(os.args)>4 && os.args[4]=="developer" { p.trace=nil; return developer(p,media) }
     if len(os.args)>4 && os.args[4]=="pad" do return pad_menu(p,media)
+    if len(os.args)>4 && os.args[4]=="options" { p.trace=nil; return options_menu(p,media) }
     if len(os.args)>5 && os.args[4]=="padsetup" { p.trace=nil; return pad_setup_game(p,media,os.args[5]=="reload") }
     if len(os.args)>5 && os.args[4]=="audio" do return audio_settings(p,media)
     if len(os.args)>5 && os.args[4]=="modes" do return graphics_menu(p,media,os.args[5])

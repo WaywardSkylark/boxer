@@ -47,7 +47,10 @@ remove_command :: proc(c: ^Console, name: string, restricted: bool) -> engine.Ki
 execute_line :: proc(c: ^Console, line: string) -> engine.Kind {
 	if c.errors.pending != .None do return c.errors.pending
 	storage: [1024]string
-	args := tokenize(line, storage[:])
+	return dispatch(c,line,tokenize(line, storage[:]))
+}
+
+dispatch :: proc(c: ^Console, line: string, args: []string) -> engine.Kind {
 	if len(args) == 0 do return .None
 	// End of array is the head of C's move-to-front list.
 	for cmd, i in c.commands {
@@ -94,8 +97,11 @@ exec :: proc(c: ^Console, name: string, quiet: bool) {
 		s = string(buf[:n])
 	}
 	if c.read != nil {
-		if text,ok := c.read(c.host,s); ok {
+		if text,untrusted,ok := c.read(c.host,s); ok {
 			if !quiet do say(c,"execing %s\n",s)
+			was := c.untrusted
+			defer c.untrusted = was
+			c.untrusted |= untrusted
 			insert(c,text)
 			return
 		}
@@ -126,6 +132,9 @@ builtin :: proc(c: ^Console, args: []string) -> engine.Kind {
 			return .None
 		}
 		value := v != nil ? v.value : ""
+		untrusted := c.untrusted
+		defer c.untrusted = untrusted
+		c.untrusted |= v != nil && v.untrusted
 		s := strings.concatenate({value,"\n"})
 		defer delete(s)
 		insert(c,s)
@@ -141,6 +150,13 @@ builtin :: proc(c: ^Console, args: []string) -> engine.Kind {
 		} else if v != nil {
 			if v.flags & USER_CREATED != 0 { unset(c,v) } else { say(c,"Error: %s: Variable %s is not user created.\n",cmd,v.name) }
 		}
+	case same(cmd,"untrusted"):
+		untrusted := c.untrusted
+		defer c.untrusted = untrusted
+		c.untrusted = true
+		text := strings.join(args[1:]," ")
+		defer delete(text)
+		return dispatch(c,text,args[1:])
 	case same(cmd,"cvar_restart"):
 		restart(c,false)
 	case same(cmd,"toggle"):
@@ -173,7 +189,7 @@ builtin :: proc(c: ^Console, args: []string) -> engine.Kind {
 			defer delete(text)
 			target := set(c,name,text) or_return
 			// C switches on the original fourth byte, even after a refused write.
-			if len(cmd) > 3 {
+			if len(cmd) > 3 && !(c.untrusted && target.flags & PROTECTED != 0) {
 				flag: u32
 				switch cmd[3] {
 				case 'a': flag = ARCHIVE

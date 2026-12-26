@@ -18,12 +18,12 @@ print_text :: proc(host: rawptr, text: string) {
 	assert(err == nil && n == len(text))
 }
 
-read_script :: proc(_: rawptr, name: string) -> (string,bool) {
+read_script :: proc(_: rawptr, name: string) -> (string,bool,bool) {
 	switch name {
-	case "a.cfg": return "record a;execq b.cfg;record end",true
-	case "b.cfg": return "wait 2;record b;seta fromFile yes",true
+	case "a.cfg": return "record a;execq b.cfg;record end",false,true
+	case "b.cfg": return "wait 2;record b;seta fromFile yes",false,true
 	}
-	return "",false
+	return "",false,false
 }
 
 record :: proc(c: ^con.Console,args: []string) -> engine.Kind {
@@ -107,6 +107,7 @@ main :: proc() {
 	defer free(c)
 	con.init(c,&e)
 	defer con.destroy(c)
+	con.remove_command(c,"untrusted",false) // not in the C code
 	c.host,c.read,c.forward,c.print = &h,read_script,forward,print_text
 	con.register(c,"record",record)
 	text := string(data)

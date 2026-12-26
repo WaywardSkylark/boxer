@@ -45,6 +45,7 @@ Shell :: struct {
     module_key: proc(s:^Shell,key:int,down:bool),
     module_mouse: proc(s:^Shell,dx,dy:i32),
     bindings: [KEY_COUNT]string,
+    untrusted: [KEY_COUNT]bool, // bindings that a game module chose
     down: [KEY_COUNT]bool,
     console_key_down:bool,
     wheel:f32,
@@ -88,6 +89,10 @@ destroy :: proc(s:^Shell) {
 
 bind_key :: proc(s:^Shell, key:int, text:string) {
     if key<0 || key>=KEY_COUNT do return
+    from_module:=s.console.untrusted
+    // The controls menu writes every key it shows, also the unchanged ones.
+    if from_module && s.bindings[key]==text do return
+    s.untrusted[key]=from_module
     c.replace(&s.bindings[key],text)
     s.console.modified |= c.ARCHIVE
 }
@@ -102,7 +107,7 @@ binding_key :: proc(s:^Shell, text:string) -> int {
 write_bindings :: proc(s:^Shell, out:^strings.Builder) {
     strings.write_string(out,"unbindall\n")
     for text,i in s.bindings {
-        if text!="" do fmt.sbprintf(out,"bind %s \"%s\"\n",key_name(i),text)
+        if text!="" do c.write_line(&s.console,out,s.untrusted[i],"bind",key_name(i),text)
     }
 }
 
@@ -238,6 +243,10 @@ key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
     }
     defer route_key(s,k,down)
     if s.disconnected && s.catcher==0 do return
+    // The key also goes up while a module clears the keys.
+    untrusted:=s.console.untrusted
+    defer s.console.untrusted=untrusted
+    s.console.untrusted=s.untrusted[k]
     text := s.bindings[k]
     text = text[:min(len(text),1023)]
     for text!="" {

@@ -8,12 +8,13 @@ import "../core"
 
 @(test)
 restart_socket :: proc(t:^testing.T) {
-    con:c.Console
+    con:=new(c.Console)
+    defer free(con)
     errors:core.Errors
-    c.init(&con,&errors)
-    defer c.destroy(&con)
-    c.get(&con,"net_ip","127.0.0.1",c.LATCH|c.PROTECTED)
-    port,_:=c.get(&con,"net_port","0",c.LATCH|c.PROTECTED)
+    c.init(con,&errors)
+    defer c.destroy(con)
+    c.get(con,"net_ip","127.0.0.1",c.LATCH|c.PROTECTED)
+    port,_:=c.get(con,"net_port","0",c.LATCH|c.PROTECTED)
     loop,_:=parse("127.0.0.1",0)
     sock,peer:Socket
     defer close(&sock)
@@ -23,12 +24,12 @@ restart_socket :: proc(t:^testing.T) {
         return
     }
     old:=sock.local
-    testing.expect(t,restart(&sock,&con)==.None && sock.local==old)
-    c.set(&con,"net_port","65536")
-    testing.expect(t,restart(&sock,&con)==.None && sock.local==old && port.integer==0)
+    testing.expect(t,restart(&sock,con)==.None && sock.local==old)
+    c.set(con,"net_port","65536")
+    testing.expect(t,restart(&sock,con)==.None && sock.local==old && port.integer==0)
     dest:=peer.local
     close(&peer)
-    c.set(&con,"net_port",fmt.tprintf("%d",dest.port))
-    testing.expect(t,port.latched && restart(&sock,&con)==.None && sock.local==dest && !port.latched)
+    c.set(con,"net_port",fmt.tprintf("%d",dest.port))
+    testing.expect(t,port.latched && restart(&sock,con)==.None && sock.local==dest && !port.latched)
     testing.expect(t,open(&peer,old) && send(&peer,dest,[]byte{42}) && wait_readable(&sock,1000))
 }

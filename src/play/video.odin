@@ -171,9 +171,8 @@ media_command :: proc(con:^c.Console,args:[]string)->core.Kind {
 
 end_movie :: proc(p:^Program)->core.Kind {
     close_movie(p,p.fullscreen-1)
-    if next:=get(p,"nextmap"); next!="" {
-        c.add(&p.shell.console,next)
-        c.add(&p.shell.console,"\n")
+    if next:=c.find(&p.shell.console,"nextmap"); next!=nil && next.value!="" {
+        c.add_value(&p.shell.console,next)
         c.set(&p.shell.console,"nextmap","",.Engine) or_return
     } else if p.shell.disconnected && p.modules.ui.started {
         sh.invoke(&p.modules.ui.image,7,1) or_return

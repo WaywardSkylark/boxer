@@ -72,13 +72,13 @@ read :: proc(p:^Program,path:string)->(data:[dynamic]byte,found:bool,err:core.Ki
     data=files.read(&p.fs,&f) or_return
     return data,true,.None
 }
-script :: proc(host:rawptr,name:string)->(string,bool) {
+script :: proc(host:rawptr,name:string)->(text:string,untrusted,ok:bool) {
     p:=owner(host)
-    data,ok,err:=read(p,name)
+    data,found,err:=read(p,name)
     defer delete(data)
-    if !ok || err!=.None do return "",false
+    if !found || err!=.None do return
     c.replace(&p.script,string(data[:]))
-    return p.script,true
+    return p.script,files.foreign_script(&p.fs,name,p.script),true
 }
 
 settings :: proc(con:^c.Console,args:[]string,commands:bool)->core.Kind {

@@ -6,6 +6,7 @@ import "core:strings"
 import "core:testing"
 import c "../console"
 import "../files"
+import sh "../shell"
 
 @(test)
 repeat_start :: proc(t:^testing.T) {
@@ -109,4 +110,42 @@ demo_ending :: proc(t:^testing.T) {
     testing.expect(t,media_command(con,{"cinematic","end.RoQ"})==.None)
     p.real+=100
     testing.expect(t,advance_movie(p,0)==2 && p.fullscreen==0)
+}
+
+// A menu may ask for the restart that loads the player's own files.
+@(test)
+own_config_after_a_menu :: proc(t:^testing.T) {
+    home,err:=os.make_directory_temp("","own-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(home)
+    defer os.remove_all(home)
+    dir:=strings.concatenate({home,"/baseq3"})
+    defer delete(dir)
+    testing.expect(t,os.make_directory(dir)==nil)
+    p:=new(Program)
+    defer free(p)
+    defer delete(p.script)
+    p.shell.owner=p
+    testing.expect(t,sh.init(&p.shell,&p.engine.errors)==.None)
+    defer sh.destroy(&p.shell)
+    con:=&p.shell.console
+    con.read=script
+    files.init(&p.fs,&p.engine.errors,home)
+    defer files.destroy(&p.fs)
+    testing.expect(t,files.add_game(&p.fs,home,"baseq3")==.None)
+    secret,_:=c.get(con,"secret","0",c.PROTECTED)
+    path:=strings.concatenate({dir,"/autoexec.cfg"})
+    defer delete(path)
+    for mark,i in ([]string{"",files.MODULE_MARK}) {
+        text:=strings.concatenate({mark,"secret 1\nbind v secret 2\n"})
+        defer delete(text)
+        testing.expect(t,os.write_entire_file(path,transmute([]byte)text)==nil)
+        c.set(con,"secret","0",.Engine)
+        con.untrusted=true
+        testing.expect(t,execute_configs(p,false)==.None && con.untrusted)
+        con.untrusted=false
+        testing.expect(t,secret.value==(i==0 ? "1" : "0") && p.shell.untrusted['v']==(i==1))
+        sh.bind_key(&p.shell,'v',"")
+    }
 }

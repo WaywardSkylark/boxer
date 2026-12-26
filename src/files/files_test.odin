@@ -176,6 +176,8 @@ order_and_pure :: proc(t: ^testing.T) {
 	}
 	f, ok := open(&s, "vm/cgame.qvm")
 	testing.expect(t, ok && f.pak == first && first.refs == {.General, .CGame})
+	testing.expect(t, foreign_script(&s, "vm/cgame.qvm", "") && !foreign_script(&s, "test.cfg", ""))
+	testing.expect(t, foreign_script(&s, "test.cfg", MODULE_MARK))
 	if ok {
 		defer close(&f)
 		data, kind := read(&s, &f)

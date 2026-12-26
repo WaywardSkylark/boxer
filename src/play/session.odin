@@ -179,9 +179,8 @@ demo_message :: proc(p:^Program)->core.Kind {
     case .End:
         report_demo(p)
         leave(p) or_return
-        if next:=get(p,"nextdemo"); next!="" {
-            c.add(&p.shell.console,next)
-            c.add(&p.shell.console,"\n")
+        if next:=c.find(&p.shell.console,"nextdemo"); next!=nil && next.value!="" {
+            c.add_value(&p.shell.console,next)
             c.set(&p.shell.console,"nextdemo","",.Engine) or_return
         }
         return menu(p)

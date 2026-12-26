@@ -32,6 +32,8 @@ Var :: struct {
 	number, low, high: f32,
 	modified, latched, bounded, integral: bool,
 	host_only: bool,
+	// Whether a game module chose the value, or the default.
+	untrusted, untrusted_initial: bool,
 	next, prev, hash_next: ^Var,
 }
 
@@ -42,6 +44,10 @@ Variables :: struct {
 	count: int,
 	first, cheats: ^Var,
 	modified: u32,
+	// The text or trap that runs now comes from a game module or a server.
+	// It cannot change protected settings. The consoles that share the
+	// settings share this too.
+	untrusted: bool,
 }
 
 // A listen server shares cvar handles, latches and dirty flags with the
@@ -51,9 +57,10 @@ Console :: struct {
 	borrowed, remote: bool,
 	errors: ^engine.Errors,
 	queue: [128*1024]byte,
+	origins: [128*1024]bool, // untrusted, for each byte in the queue
 	used, wait: int,
 	host: rawptr,
-	read: proc(host: rawptr, name: string) -> (string, bool),
+	read: proc(host: rawptr, name: string) -> (text: string, untrusted, ok: bool),
 	print: proc(host: rawptr, text: string),
 	forward: proc(host: rawptr, line: string, args: []string),
 	commands: [dynamic]Command,
@@ -68,7 +75,7 @@ init :: proc(c: ^Console, errors: ^engine.Errors, owner: ^Console = nil) {
 	}
 	c.errors = errors
 	c.cheats, _ = get(c, "sv_cheats", "1", ROM|SYSTEMINFO)
-	for name in ([]string{"cmdlist","exec","execq","vstr","echo","wait","print","toggle","set","sets","setu","seta","reset","unset","cvarlist","cvar_modified","cvar_restart"}) do register(c,name,builtin)
+	for name in ([]string{"cmdlist","exec","execq","vstr","echo","wait","print","toggle","set","sets","setu","seta","reset","unset","cvarlist","cvar_modified","cvar_restart","untrusted"}) do register(c,name,builtin)
 }
 
 destroy :: proc(c: ^Console) {
@@ -213,20 +220,24 @@ get :: proc(c: ^Console, name, value: string, bits: u32) -> (^Var, engine.Kind) 
 		if v.flags & USER_CREATED != 0 {
 			v.flags &~= USER_CREATED
 			replace(&v.initial,value)
+			v.untrusted_initial = c.untrusted
 			if bits & ROM != 0 {
 				replace(&v.pending,v.initial)
 				v.latched = true
+				v.untrusted |= c.untrusted
 			}
 		} else if v.initial == "" {
 			replace(&v.initial,value)
+			v.untrusted_initial = c.untrusted
 		}
 		if v.flags & SERVER_CREATED == 0 do bits &~= SERVER_CREATED
 		if bits & SERVER_CREATED == 0 do v.flags &~= SERVER_CREATED
 		v.flags |= bits
 		if v.latched {
-			pending := v.pending
+			pending, untrusted := v.pending, v.untrusted
 			v.pending, v.latched = "", false
 			change(c,v,pending,true)
+			v.untrusted |= untrusted
 			delete(pending)
 		}
 		c.modified |= bits
@@ -238,6 +249,7 @@ get :: proc(c: ^Console, name, value: string, bits: u32) -> (^Var, engine.Kind) 
 	v := new(Var)
 	v.handle, v.flags = i32(i), bits
 	v.host_only = c.borrowed
+	v.untrusted, v.untrusted_initial = c.untrusted, c.untrusted
 	v.name, v.initial = strings.clone(name), strings.clone(value)
 	assign(v,value)
 	c.slots[i] = v
@@ -256,13 +268,17 @@ change :: proc(c: ^Console, v: ^Var, value: string, force: bool, spelling := "")
 	name := spelling == "" ? v.name : spelling
 	buf: [256]byte
 	value := validate(v,value,buf[:],c)
+	if !force && (v.latched || value != v.value) && refused(c,v) do return
 	if v.latched {
 		if value == v.value {
 			clear_latch(v)
 			return
 		}
 		if value == v.pending do return
-	} else if value == v.value do return
+	} else if value == v.value {
+		v.untrusted &&= c.untrusted
+		return
+	}
 	// Even refused writes set the global dirty mask.
 	c.modified |= v.flags
 	if !force {
@@ -275,6 +291,7 @@ change :: proc(c: ^Console, v: ^Var, value: string, force: bool, spelling := "")
 		if v.flags & LATCH != 0 {
 			replace(&v.pending,value)
 			v.latched, v.modified = true,true
+			v.untrusted |= c.untrusted
 			v.changes += 1
 			say(c,"%s will be changed upon restarting.\n",name)
 			return
@@ -282,6 +299,19 @@ change :: proc(c: ^Console, v: ^Var, value: string, force: bool, spelling := "")
 	}
 	assign(v,value)
 	clear_latch(v)
+	v.untrusted = c.untrusted
+}
+
+refused :: proc(c: ^Console, v: ^Var) -> bool {
+	if !c.untrusted || v.flags & PROTECTED == 0 do return false
+	say(c,"%s is protected. A game module or server cannot change it.\n",v.name)
+	return true
+}
+
+// Back to the default, whoever chose that.
+restore :: proc(c: ^Console, v: ^Var, force: bool, name := "") {
+	change(c,v,v.initial,force,name)
+	v.untrusted |= v.untrusted_initial
 }
 
 Source :: enum { Console, Engine, Restricted }
@@ -289,6 +319,9 @@ set :: proc(c: ^Console, name, value: string, source := Source.Console) -> (^Var
 	if bad_name(name) do say(c,"invalid cvar name string: %s\n",name)
 	name := bad_name(name) ? "BADNAME" : name
 	v := find(c,name)
+	untrusted := c.untrusted
+	defer c.untrusted = untrusted
+	c.untrusted |= source == .Restricted
 	if v == nil do return get(c,name,value,source == .Console ? USER_CREATED : 0)
 	if source == .Restricted && v.flags & PROTECTED != 0 {
 		buf: [4096]byte
@@ -318,7 +351,7 @@ describe :: proc(v: ^Var, text: string) {
 reset :: proc(c: ^Console, name: string, force := false) {
 	if bad_name(name) do say(c,"invalid cvar name string: %s\n",name)
 	key := bad_name(name) ? "BADNAME" : name
-	if v := find(c,key); v != nil do change(c,v,v.initial,force,key)
+	if v := find(c,key); v != nil do restore(c,v,force,key)
 }
 
 unset :: proc(c: ^Console, v: ^Var) {
@@ -343,7 +376,7 @@ restart :: proc(c: ^Console, unset_vm: bool) {
 		if v.flags & USER_CREATED != 0 || (unset_vm && v.flags & VM_CREATED != 0) {
 			unset(c,v)
 		} else if v.flags & (ROM|INIT|NORESTART) == 0 {
-			change(c,v,v.initial,false)
+			restore(c,v,false)
 		}
 		v = next
 	}
@@ -353,7 +386,7 @@ reset_cheats :: proc(c: ^Console) {
 	for v := c.first; v != nil; v = v.next {
 		if v.flags & CHEAT != 0 {
 			clear_latch(v)
-			change(c,v,v.initial,true)
+			restore(c,v,true)
 		}
 	}
 }

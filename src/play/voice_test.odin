@@ -184,6 +184,15 @@ voice_commands :: proc(t:^testing.T) {
     }
     c.execute_line(con,"set cl_voipUseVAD 1")
     testing.expect(t,number(p,"cl_voipUseVAD")==1)
+    // Nor with the commands.
+    for line in ([]string{"+voiprecord","+VOIPrecord 5 0","voip ignore 3","set cl_voipSend 1","toggle cl_voipUseVAD"}) {
+        c.execute_line(con,"-voiprecord; set cl_voipUseVAD 0")
+        c.set(con,"cl_voipUseVAD","0",.Engine)
+        con.untrusted=true
+        c.execute_line(con,line)
+        con.untrusted=false
+        testing.expectf(t,number(p,"cl_voipSend")==0 && number(p,"cl_voipUseVAD")==0 && !v.speakers[3].ignored,"%s",line)
+    }
     p.voice.ready=false
 }
 
@@ -207,6 +216,20 @@ voice_microphone :: proc(t:^testing.T) {
     testing.expect(t,talk(p)==.None && mic.device!=0 && p.voice.sending && voice_volume(p)==f32(0.2))
     c.execute_line(con,"-voiprecord")
     testing.expect(t,talk(p)==.None && mic.device==0 && !p.voice.sending && voice_volume(p)==1)
+    // A module holds up the console, or takes the key while it is down.
+    sh.bind_key(&p.shell,'v',"+voiprecord")
+    for steal in ([]string{"wait 9999\n","bind v echo\n","/*"}) {
+        sh.bind_key(&p.shell,'v',"+voiprecord")
+        sh.key_event(&p.shell,'v',true,1)
+        testing.expect(t,c.execute(con)==.None && talk(p)==.None && mic.device!=0)
+        con.untrusted=true
+        c.add(con,steal)
+        con.untrusted=false
+        c.execute(con)
+        sh.key_event(&p.shell,'v',false,2)
+        testing.expectf(t,talk(p)==.None && mic.device==0 && !p.voice.sending,"%s",steal)
+        con.used,con.wait=0,0
+    }
     // Voice activation reopens it. Losing the server closes it.
     c.set(con,"cl_voipUseVAD","1",.Engine)
     testing.expect(t,talk(p)==.None && mic.device!=0 && number(p,"cl_voipSend")==1)

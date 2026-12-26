@@ -135,15 +135,15 @@ output :: proc(host: rawptr, text: string) {
     }
 }
 
-read_script :: proc(host: rawptr, name: string) -> (string,bool) {
+read_script :: proc(host: rawptr, name: string) -> (text: string,untrusted,ok: bool) {
     s := cast(^Server)host
-    if s.fs == nil do return "",false
+    if s.fs == nil do return
     file,found,err := files.read_file(s.fs,s.engine,name)
-    if !found || err != .None do return "",false
+    if !found || err != .None do return
     defer files.free_file(s.fs,&file)
-    if len(file.bytes) >= len(s.console.queue) do return "",false
+    if len(file.bytes) >= len(s.console.queue) do return
     c.replace(&s.exec_buffer,string(file.bytes))
-    return s.exec_buffer,true
+    return s.exec_buffer,files.foreign_script(s.fs,name,s.exec_buffer),true
 }
 
 forward :: proc(host: rawptr,line: string,args: []string) {

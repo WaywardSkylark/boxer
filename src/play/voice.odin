@@ -30,6 +30,7 @@ Voice :: struct {
     mute_all:bool,
     encoder:^opus.Encoder,
     sending,refused:bool,
+    held:int, // the key that opened the microphone, plus one
     power:f32,
 }
 
@@ -45,6 +46,9 @@ init_voice :: proc(p:^Program)->core.Kind {
     c.register(con,"voip",voice_command)
     for name in ([]string{"+voiprecord","-voiprecord"}) {
         c.register(con,name,proc(con:^c.Console,args:[]string)->core.Kind {
+            if untrusted_voice(con) do return .None
+            down:=args[0][0]=='+'
+            owner(con.host).voice.held=down && len(args)>1 ? int(c.integer(args[1]))+1 : 0
             _,err:=c.set(con,"cl_voipSend",args[0][0]=='+' ? "1" : "0",.Engine)
             return err
         })
@@ -52,6 +56,12 @@ init_voice :: proc(p:^Program)->core.Kind {
     p.voice.link.hear=hear
     p.client.voice=&p.voice.link
     return reset_voice(p)
+}
+
+// Only the player's own text opens the microphone or mutes somebody.
+untrusted_voice :: proc(con:^c.Console)->bool {
+    if con.untrusted do c.say(con,"Voice chat: a game module or server cannot use the voice commands\n")
+    return con.untrusted
 }
 
 // Forget the players of the last connection and close the microphone.
@@ -113,6 +123,12 @@ stop_talking :: proc(p:^Program)->core.Kind {
 talk :: proc(p:^Program)->core.Kind {
     v,x,mic:=&p.voice,&p.client,&p.audio.capture
     on:=voice_settings(p) or_return
+    // A module can delay the console or bind the key anew while it is down,
+    // and -voiprecord then comes late or never.
+    if v.held>0 && (v.held>len(p.shell.down) || !p.shell.down[v.held-1]) {
+        v.held=0
+        c.set(&p.shell.console,"cl_voipSend","0",.Engine) or_return
+    }
     wanted:=number(p,"cl_voipSend")!=0 || number(p,"cl_voipUseVAD")!=0
     allowed:=on && p.audio.enabled && x.state==.Active && !x.playback && cl.voice_enabled(x) &&
         number(p,"sv_paused")==0 && sh.value(&p.shell,"cl_voipCaptureMult")!=0
@@ -240,6 +256,7 @@ hear :: proc(host:rawptr,in_:^protocol.Voice) {
 }
 
 voice_command :: proc(con:^c.Console,args:[]string)->core.Kind {
+    if untrusted_voice(con) do return .None
     p:=owner(con.host)
     v,x:=&p.voice,&p.client
     reason:=""
