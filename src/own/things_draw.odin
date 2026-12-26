@@ -49,13 +49,30 @@ list_things :: proc(o:^Things,l:^Things_Look) {
     }
     resize(&l.places,total)
     since:=f32(o.left)/(1000*things.STEPS_A_SECOND)
+    // All three parts usually enter and leave together. Check their owners in
+    // case a saved world loaded them in a different order.
+    places,po:=ecs.values(&w.objects,w.place),ecs.owners(&w.objects,w.place)
+    bodies,bo:=ecs.values(&w.objects,w.body),ecs.owners(&w.objects,w.body)
     for t,k in all {
         if l.models[t.number]==0 do continue
-        place,_:=ecs.get(&w.objects,of[k],w.place)
-        p:=place^
-        if body,ok:=ecs.get(&w.objects,of[k],w.body);ok && body.handle!=o.under {
-            speed,_,_:=physics.motion_of(&w.bodies,body.handle)
-            p.at+=speed*since
+        p:things.Place
+        if k<len(po) && po[k]==of[k] {
+            p=places[k]
+        } else {
+            place,_:=ecs.get(&w.objects,of[k],w.place)
+            p=place^
+        }
+        if since!=0 && things.CATALOGUE[t.number].kind!=.Fixed {
+            h:physics.Handle
+            if k<len(bo) && bo[k]==of[k] {
+                h=bodies[k].handle
+            } else if body,ok:=ecs.get(&w.objects,of[k],w.body);ok {
+                h=body.handle
+            }
+            if h!=0 && h!=o.under {
+                speed,_,_:=physics.motion_of(&w.bodies,h)
+                p.at+=speed*since
+            }
         }
         l.places[next[t.number]]=p
         next[t.number]+=1
