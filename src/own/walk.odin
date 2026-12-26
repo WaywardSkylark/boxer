@@ -99,7 +99,12 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
     }
     if !found do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: the map has no player start.",s.path))
     s.space={world=world,brushes=s.models[:]}
-    if r.register_model!=nil do s.figure=r.register_model(r.data,"models/player.md3") or_return
+    s.figure.yaw=s.yaw
+    if r.register_model!=nil {
+        for file,part in ([Part]string{.Lower="lower.md3",.Upper="upper.md3",.Head="head.md3"}) {
+            s.figure.models[part]=r.register_model(r.data,strings.concatenate({FIGURE,file},context.temp_allocator)) or_return
+        }
+    }
     page(s,.Walk)
     return .None
 }
@@ -119,6 +124,7 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     things:=s.space.things
     if things!=nil do carry(things,&s.player,collision(&s.space))
     s.player=move.advance(s.player,input,collision(&s.space))
+    animate(&s.figure,&s.player,s.yaw,s.noclip,ms)
     if things!=nil && after(things,&s.player,input)!=.None do s.valley.broken=true
 }
 
@@ -126,17 +132,6 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
 behind :: proc(space:^Space,eye:move.Vec,axis:[3]move.Vec)->move.Vec {
     t:=trace(space,eye,eye-axis[0]*110+{0,0,14},{-5,-5,-5},{5,5,5})
     return t.solid ? eye : t.end
-}
-
-// The player as others see them: 56 units high standing, 40 crouched.
-figure :: proc(s:^Session)->api.Entity {
-    at:=s.player.pos-move.Vec{0,0,24}
-    e:=api.Entity{model=s.figure,origin=at,old_origin=at,axis=move.axes(s.yaw,0),renderfx=api.RF_MINLIGHT,shader_rgba={255,255,255,255}}
-    if s.player.crouch {
-        e.axis[2]*=40.0/56
-        e.non_normalized_axes=1
-    }
-    return e
 }
 
 view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
@@ -150,7 +145,7 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
         head:=eye
         eye=behind(&s.space,head,axis)
         // From closer the camera would be inside it.
-        if e:=figure(s); s.figure!=0 && move.length(eye-head)>40 do r.add_entity(r.data,&e) or_return
+        if move.length(eye-head)>40 do draw_figure(s,r) or_return
     }
     fov:=clamp(sh.value(h,"cg_fov"),60,130)
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,

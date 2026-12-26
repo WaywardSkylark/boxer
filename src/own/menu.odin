@@ -29,7 +29,7 @@ Session :: struct {
     player:move.State,
     pitch,yaw:f32,
     noclip:bool,
-    figure:api.Handle, // 0: no model of the player
+    figure:Figure,
     models:[dynamic]Brush,
     space:Space,
     valley:^Valley, // nil for a map in one piece

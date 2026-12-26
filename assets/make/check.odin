@@ -55,7 +55,7 @@ check :: proc(folders: []string) {
 		need(folders, fmt.tprintf("levelshots/%s.tga", stem), stem, &missing)
 		need(folders, fmt.tprintf("scripts/%s.arena", stem), stem, &missing)
 	}
-	for name in ([]string{"default.cfg", "gfx/2d/bigchars.tga", "menu/background.tga", "menu/cursor.tga", "menu/select.wav", "menu/move.wav", "models/player.md3"}) do need(folders, name, "the program", &missing)
+	for name in ([]string{"default.cfg", "gfx/2d/bigchars.tga", "menu/background.tga", "menu/cursor.tga", "menu/select.wav", "menu/move.wav", "models/players/rabbit/lower.md3", "models/players/rabbit/upper.md3", "models/players/rabbit/head.md3", "models/players/rabbit/rabbit.tga", "models/players/rabbit/rabbit_part2.tga"}) do need(folders, name, "the program", &missing)
 	for name in ([]string{"gfx/2d/bigchars", "console", "white"}) do if _, ok := q3shader.lookup(&lib, name); !ok do fail("no shader", name)
 	if missing > 0 do os.exit(1)
 	fmt.printfln("%d maps and %d shaders: nothing is missing", len(bsps), len(lib.definitions))

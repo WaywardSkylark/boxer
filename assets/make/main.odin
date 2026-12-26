@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Makes what goes into the two test packages. Run by tools/make-paks.sh.
-//   make files BASE MAPS            the font, pictures, sounds and the player's figure, into two folders
+//   make files BASE MAPS            the font, pictures and sounds, into two folders
 //   make levelshot IN.png OUT.tga   a map's picture for the menu
 //   make undate MAP.bsp             take the compiler's date out, so that equal sources give equal files
 //   make check BASE MAPS            everything the maps and scripts name is there
@@ -37,7 +37,6 @@ main :: proc() {
 		font(args[1])
 		pictures(args[1], args[2])
 		sounds(args[1])
-		figure(args[1])
 	case len(args) == 3 && args[0] == "levelshot":
 		img, err := png.load_from_file(args[1], {.alpha_add_if_missing})
 		if err != nil || img.depth != 8 || img.channels != 4 do fail("cannot use", args[1])
