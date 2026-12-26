@@ -50,3 +50,45 @@ can't be used here: it needs a match with bots, and a walk has no server. `cpu` 
 the graphics processor out. *Walk* is one 16 ms step of the player, *Picture* builds the picture's
 triangles, *Submit* hands them over, *Gpu* draws them. Without a window these follow one another;
 in a window the last can overlap the next picture.
+
+### Resident terrain
+
+Use `build/valley-measure ROOT HOME valley_small cells FOLDER` with an existing output
+folder. The offscreen test cancels a partial upload, swaps visible cells 50 times,
+checks that the page count stays level and that removed slots retire, and saves
+a stepped border with two skirts from low and high viewpoints. On a floating-point
+depth buffer, two plates 1/8 unit apart at 65,000 units must stay in the right order.
+Enable the Vulkan validation layer for this run when it is installed.
+
+Terrain callers use `src/render/cells.odin` on the main thread between frames.
+
+1. Register each opaque single-pass material with `ms.register_material(game, path, -3, true)`
+   before finishing the level. Supply final world positions, UVs and vertex colours.
+   Indices address the whole cell. A part's first and count are in indices. Include
+   skirts in the geometry on both sides of a detail boundary. Animated water and
+   deformations stay in the base scene.
+2. After map attachment call `render.add_cell(renderer, mesh)`. Keep all mesh slices
+   valid and immutable until `cell_ready` or removal. The renderer copies at most
+   2 MiB per submitted frame across all cells. To lower that, set
+   `renderer.level.cells.budget` in bytes, at least four, rounded down to a word.
+   The default is restored by zero.
+3. Added cells start hidden. Keep a coarse piece resident at its real height.
+   Once the detailed piece is ready, call `show_cell` for both pieces before the
+   next frame to swap them. A failed show leaves the selection unchanged.
+4. `remove_cell` invalidates a handle immediately, even during upload. Source
+   data can then be released. Device space is reused after the last submission
+   fence and empty pages are retained until level teardown.
+
+A level can hold 4,096 slots and 256 MiB of device pages including pending
+retirements. Pages are at least 8 MiB and a cell needs one contiguous range.
+Each cell has at most 64 parts. `.No_Room` means a limit or fragmentation kept
+the cell out. Keep the coarse piece visible and retry after eviction. `.Invalid`
+means the mesh or material cannot be used. Handles expire at level teardown.
+The original BSP and entity limits still apply per base map. Streamed geometry
+does not consume the map's vertex or entity slots.
+
+Standalone maps use reversed depth, clearing to zero and comparing nearer values
+as greater. Floating-point depth keeps precision at long distances. Fixed-point
+depth on older hardware has coarser spacing at the far end. A map with no PVS
+can also keep its opaque triangle indices resident. Curves, remaps, animation,
+projected lights and debug geometry retain the existing paths when needed.

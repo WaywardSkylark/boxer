@@ -33,11 +33,13 @@ read_views :: proc(path:string)->(views:[dynamic]View) {
         fmt.eprintln("cannot read",path,err)
         os.exit(1)
     }
+    defer delete(data)
     text:=string(data)
     for line in strings.split_lines_iterator(&text) {
         parts:=strings.fields(line)
+        defer delete(parts)
         if len(parts)!=6 do continue
-        v:=View{name=parts[0]}
+        v:=View{name=strings.clone(parts[0])}
         numbers:[5]f32
         for &x,i in numbers do x,_=strconv.parse_f32(parts[i+1])
         v.eye,v.pitch,v.yaw={numbers[0],numbers[1],numbers[2]},numbers[3],numbers[4]
@@ -216,6 +218,9 @@ run :: proc(p:^play.Program)->core.Kind {
     }
     loaded:=milliseconds(from)
     views:=read_views(fmt.tprintf("%s/base/maps/%s.cameras",root,name))
+    defer delete(views)
+    defer {for v in views do delete(v.name)}
+    if mode=="cells" do return cell_check(p,os.args[5])
     if mode=="check" {
         if !check(p,views[:]) do os.exit(1)
         return .None
@@ -251,17 +256,24 @@ tracker:mem.Tracking_Allocator
 main :: proc() {
     ok:=false
     if len(os.args)==5 do ok=os.args[4]=="check" || os.args[4]=="cpu" || os.args[4]=="gpu"
-    if len(os.args)==6 do ok=os.args[4]=="pictures"
+    if len(os.args)==6 do ok=os.args[4]=="pictures" || os.args[4]=="cells"
     if !ok {
-        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu\n       measure ROOT HOME MAP pictures FOLDER")
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu\n       measure ROOT HOME MAP pictures|cells FOLDER")
         os.exit(2)
     }
+    original:=context.allocator
     mem.tracking_allocator_init(&tracker,context.allocator)
     context.allocator=mem.tracking_allocator(&tracker)
     p:=new(play.Program)
     result:=run(p)
     if result!=.None {
         for e in ([2]^core.Errors{&p.engine.errors,&p.local.errors}) do fmt.eprintln(result,string(e.message[:e.length]))
-        os.exit(1)
     }
+    play.destroy(p)
+    free(p)
+    context.allocator=original
+    for _,a in tracker.allocation_map do fmt.eprintln("unreleased",a.location)
+    clean:=len(tracker.allocation_map)==0
+    mem.tracking_allocator_destroy(&tracker)
+    if result!=.None || !clean do os.exit(1)
 }
