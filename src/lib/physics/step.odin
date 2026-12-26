@@ -108,6 +108,10 @@ wake :: proc(s: ^State, slot: u32) {
 // Wakes what rests on something that isn't free itself.
 wake_on :: proc(s: ^State, slot: u32) {
 	for k in s.resting do if k.other == slot do wake(s, k.owner)
+	for l in s.links do if l.a == slot || l.b == slot {
+		wake(s, l.a)
+		wake(s, l.b)
+	}
 }
 
 by_number :: proc(s: ^State) {
@@ -143,6 +147,14 @@ before :: proc(s: ^State, o1, x1: u32, p1, q1, t1: i32, o2, x2: u32, p2, q2, t2:
 
 // Takes the bodies that leave off all lists of a step.
 forget_leaving :: proc(s: ^State) {
+	untie(s)
+	joints := 0
+	for l in s.links do if !s.slots[l.a].leaving && !s.slots[l.b].leaving {
+		s.links[joints] = l
+		joints += 1
+	}
+	resize(&s.links, joints)
+	tie(s)
 	for list in ([2]^[dynamic]Kept{&s.kept, &s.resting}) {
 		n := 0
 		for k in list do if !s.slots[k.owner].leaving && !s.slots[k.other].leaving {
@@ -232,6 +244,7 @@ find_pairs :: proc(s: ^State, dt: f32) -> bool {
 					o := &s.slots[leaf.a]
 					q := &o.pieces[leaf.b]
 					if (o.kind == .Free && !o.asleep && o.number < b.number) || !boxes_meet(&p, q) do continue
+					if b.link != 0 && kept_apart(s, slot, u32(leaf.a)) do continue
 					pair := Pair{slot, u32(leaf.a), i32(k), leaf.b}
 					if o.asleep && press(s, pair, near) {
 						wake(s, u32(leaf.a))
@@ -250,6 +263,7 @@ find_pairs :: proc(s: ^State, dt: f32) -> bool {
 				for leaf in next(&w) {
 					o := &s.slots[leaf.a]
 					if !o.asleep || !boxes_meet(&p, &o.pieces[leaf.b]) do continue
+					if o.link != 0 && kept_apart(s, u32(leaf.a), slot) do continue
 					if press(s, {u32(leaf.a), slot, leaf.b, i32(k)}, near) {
 						wake(s, u32(leaf.a))
 						again = true
@@ -324,7 +338,6 @@ find_contacts :: proc(s: ^State, dt: f32) -> bool {
 // The highest speed and spin in a sub-step of h.
 @(private = "file")
 limits :: proc(s: ^State, h: f32) -> (speed, spin: f32) {return s.def.metre * FASTEST, SPIN_MOST / h}
-@(private = "file")
 at_most :: proc(v: V3, most: f32) -> V3 {
 	l := length(v)
 	if l <= most do return v
@@ -395,7 +408,7 @@ prepare :: proc(s: ^State) -> bool {
 		s.sorted[counts[s.batch[i]]] = u32(i)
 		counts[s.batch[i]] += 1
 	}
-	return true
+	return prepare_links(s)
 }
 
 hit :: #force_inline proc "contextless" (x, y: ^Mover, p: ^Point, blow: V3) {
@@ -425,38 +438,43 @@ solve :: proc(s: ^State, h: f32) {
 			x.speed += s.def.gravity * (b.factor * h)
 			gyrate(b, x, h)
 			x.speed, x.spin = at_most(x.speed, fastest), at_most(x.spin, most_spin)
+			if b.link != 0 do x.loosening = turned(b.loosening, x.turn)
 		}
+		start_links(s, h)
 		for i in s.sorted {
 			c := &s.contacts[i]
 			x, y := &s.movers[c.a], &s.movers[c.b]
 			for &p in c.points[:c.n] do if p.push != 0 do hit(x, y, &p, c.normal * p.push + c.t1 * p.rub[0] + c.t2 * p.rub[1])
 		}
 		for relax in ([2]bool{false, true}) {
-			for i in s.sorted {
-				c := &s.contacts[i]
-				x, y := &s.movers[c.a], &s.movers[c.b]
-				r, m, l := rate, share, less
-				if c.b == 0 || y.lightness == 0 do r, m, l = rate_0, share_0, less_0
-				// Rubbing first: what holds bodies apart has the last word.
-				for &p in c.points[:c.n] {
-					v := y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra)
-					new := p.rub - {dot(v, c.t1) * p.give_1, dot(v, c.t2) * p.give_2}
-					limit := c.friction * p.push
-					if long := new[0] * new[0] + new[1] * new[1]; long > limit * limit do new *= limit / root(long)
-					d := new - p.rub
-					p.rub = new
-					hit(x, y, &p, c.t1 * d[0] + c.t2 * d[1])
-				}
-				for &p in c.points[:c.n] {
-					gap := p.gap + slop + dot(c.normal, y.moved + cross(y.turned, p.rb) - x.moved - cross(x.turned, p.ra))
-					bias, mass, back := f32(0), f32(1), f32(0)
-					if gap > 0 do bias = gap / h                       // it may close in this sub-step, no more
-					else if !relax do bias, mass, back = max(gap * r, -out), m, l
-					v := dot(c.normal, y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra))
-					new := max(p.push - p.give_n * mass * (v + bias) - back * p.push, 0)
-					d := new - p.push
-					p.push, p.most = new, max(p.most, new)
-					hit(x, y, &p, c.normal * d)
+			for round in 0 ..< (ROUNDS if len(s.rows) > 0 else 1) {
+				solve_links(s, h, relax, rate_0, share_0, less_0)
+				for i in (s.sorted[:] if round == 0 else s.again[:]) {
+					c := &s.contacts[i]
+					x, y := &s.movers[c.a], &s.movers[c.b]
+					r, m, l := rate, share, less
+					if c.b == 0 || y.lightness == 0 do r, m, l = rate_0, share_0, less_0
+					// Rubbing first: what holds bodies apart has the last word.
+					for &p in c.points[:c.n] {
+						v := y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra)
+						new := p.rub - {dot(v, c.t1) * p.give_1, dot(v, c.t2) * p.give_2}
+						limit := c.friction * p.push
+						if long := new[0] * new[0] + new[1] * new[1]; long > limit * limit do new *= limit / root(long)
+						d := new - p.rub
+						p.rub = new
+						hit(x, y, &p, c.t1 * d[0] + c.t2 * d[1])
+					}
+					for &p in c.points[:c.n] {
+						gap := p.gap + slop + dot(c.normal, y.moved + cross(y.turned, p.rb) - x.moved - cross(x.turned, p.ra))
+						bias, mass, back := f32(0), f32(1), f32(0)
+						if gap > 0 do bias = gap / h                       // it may close in this sub-step, no more
+						else if !relax do bias, mass, back = max(gap * r, -out), m, l
+						v := dot(c.normal, y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra))
+						new := max(p.push - p.give_n * mass * (v + bias) - back * p.push, 0)
+						d := new - p.push
+						p.push, p.most = new, max(p.most, new)
+						hit(x, y, &p, c.normal * d)
+					}
 				}
 			}
 			if relax do continue
@@ -467,7 +485,9 @@ solve :: proc(s: ^State, h: f32) {
 				q := x.turn
 				x.turn = lengthened(q + quaternion(x = x.spin.x * h / 2, y = x.spin.y * h / 2, z = x.spin.z * h / 2, w = 0) * q)
 			}
+			follow_links(s)
 		}
+		count_links(s, h * f32(s.def.sub_steps))
 	}
 	defer for &x in s.movers[1:] do x.speed, x.spin = at_most(x.speed, fastest), at_most(x.spin, most_spin)
 	from := s.def.metre * BOUNCES_FROM
@@ -558,6 +578,7 @@ settle :: proc(s: ^State, dt: f32) {
 		if pressed do append(&s.next_kept, k)
 	}
 	s.kept, s.next_kept = s.next_kept, s.kept
+	settle_links(s)
 	fall_asleep(s)
 }
 
@@ -597,6 +618,18 @@ fall_asleep :: proc(s: ^State) {
 		case o.kind == .Driven && (o.speed != 0 || o.spin != 0):
 			s.slots[k.owner].still = 0
 		}
+	}
+	for r in s.rows {
+		l := r.link
+		a, b := &s.slots[l.a], &s.slots[l.b]
+		if a.kind == .Free && b.kind == .Free {
+			i, j := top(s, l.a), top(s, l.b)
+			if i != j do s.slots[max(i, j)].ring = min(i, j)
+			continue
+		}
+		free, o := a, b
+		if a.kind != .Free do free, o = b, a
+		if o.speed != 0 || o.spin != 0 do free.still = 0
 	}
 	for slot in s.awake {
 		s.slots[top(s, slot)].busy = 1
