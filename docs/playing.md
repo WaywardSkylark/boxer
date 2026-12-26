@@ -123,6 +123,55 @@ chat is off.
 sets how loud that player is, and `voip muteall` and `voip unmuteall` are for
 everybody. `status` on the server lists the numbers.
 
+## Graphics controls
+
+For a brighter map, try `r_mapOverBrightBits 3` and `vid_restart`. The
+default is 2. These controls also take effect on `vid_restart`.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `r_fullbright` | 0 | 1 replaces map lightmaps with white. Scripted effects still apply. |
+| `r_intensity` | 1 | Multiplies RGB in mipmapped textures before generating mip levels. |
+| `r_greyscale` | 0 | Fades the entire frame to grey at 1. |
+| `r_mapGreyScale` | 0 | 1 desaturates map images, fog and baked light. Negative values affect baked light alone. |
+| `r_ext_multisample` | 0 | Try 4 for smoother edges. The renderer chooses a supported sample count. Higher counts use more graphics memory. |
+
+`r_lightmap 1` shows the lighting pass immediately. `r_dlightBacks 0`
+excludes triangles facing away from a projected light. `r_railWidth` (16),
+`r_railCoreWidth` (6) and `r_railSegmentLength` (32) change the width and
+spacing of rail effects. `r_drawSun 1` draws the sun shader in sky views.
+`r_lodCurveError` (250) controls how many subdivisions survive at a
+distance. It requires cheats.
+
+### Inspecting a map
+
+Use `devmap q3dm1` for a local game with cheats. Set a switch to 1 to
+enable it and 0 to turn it off unless noted below.
+
+- `r_showtris` outlines triangles and `r_shownormals` draws vertex normals.
+  `r_debugSurface 1` outlines the last collision patch hit. Set
+  `r_debugSurfaceUpdate 0` to freeze it. The overlay stops at 131072 lines
+  or the space left in the frame buffers.
+- `r_nocurves`, `r_noportals`, `r_drawentities 0` and `r_drawworld 0`
+  isolate scene elements. `r_novis` bypasses visibility and door masks.
+  `r_lockpvs` freezes the current visibility set while the camera moves.
+- `r_singleShader 1` followed by `vid_restart` uses the default material
+  on non-sky map surfaces. `r_nobind` replaces texture bindings with
+  the light texture. `r_clear` clears the background pink.
+  `r_debugSort` limits draws to a positive shader sort key or lower.
+- `r_showImages` shows the first 300 level image slots. Mode 2 scales the
+  tiles by image size. `r_printShaders` prints explicit shader names on
+  load. `r_debugLight` prints first-person ambient and directed lighting.
+- `r_showcluster` prints cluster and area changes. `r_speeds` shows draw
+  counts (1), patches and models (2), cluster (3), dynamic lights (4),
+  far plane (5) or flares (6). With `r_speeds 1`, `r_measureOverdraw 1`
+  counts fragments per pixel using stencil readback. This slows rendering,
+  requires stencil and cannot run with multisampling or `cg_shadows 2`.
+- `r_ambientScale` (0.6) and `r_directedScale` (1) scale grid lighting.
+  `r_znear` (4) moves the near clipping plane. `r_offsetFactor` (-1) and
+  `r_offsetUnits` (-2) control depth bias for decals. `r_flareSize` (40)
+  and `r_flareFade` (7) tune surface flares with `r_flares 2`.
+
 ## Frame pacing
 
 A fresh profile defaults to `r_swapInterval 0` (vsync off). A saved value
