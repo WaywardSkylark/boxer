@@ -13,7 +13,7 @@ import w "../world"
 import "move"
 
 Brush :: struct { index:int, entity:api.Entity, bounds:w.Bounds }
-Space :: struct { world:^w.World, brushes:[]Brush, cells:^Cells }
+Space :: struct { world:^w.World, brushes:[]Brush, cells:^Cells, things:^Things }
 
 // Where an object can stop anything. The engine checks a curve's bounds only for a moving box, so
 // an object with curves is always asked.
@@ -50,7 +50,7 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
         test:=w.transformed_trace(space.world,start,end,{mins,maxs},b.index,mask,b.entity.origin,{})
         if test.allsolid || test.fraction<t.fraction do t=test
     }
-    return {t.fraction,t.endpos,t.plane.normal,t.allsolid,t.surface_flags&2!=0}
+    return trace_things(space.things,start,end,mins,maxs,{t.fraction,t.endpos,t.plane.normal,t.allsolid,t.surface_flags&2!=0})
 }
 
 contents :: proc(data:rawptr,point:move.Vec)->i32 {
@@ -115,7 +115,10 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     if hold(s) do return
     input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
         axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
+    things:=s.space.things
+    if things!=nil do carry(things,&s.player,collision(&s.space))
     s.player=move.advance(s.player,input,collision(&s.space))
+    if things!=nil && after(things,&s.player,input)!=.None do s.valley.broken=true
 }
 
 view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {

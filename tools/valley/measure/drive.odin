@@ -8,6 +8,7 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 import "../../../src/core"
+import "../../../src/lib/ecs"
 import "../../../src/own"
 import "../../../src/own/move"
 import "../../../src/play"
@@ -75,8 +76,8 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
     settle(p,draw) or_return
     fmt.printf(", all %d cells after %.0f ms, %.1f MB\n",s.valley.report.ready,milliseconds(from),megabytes(s.valley.report.bytes))
 
-    quiet,busy,walks,pictures,gpu,whole:[dynamic]f64
-    defer { delete(quiet); delete(busy); delete(walks); delete(pictures); delete(gpu); delete(whole) }
+    quiet,busy,walks,pictures,gpu,whole,steps:[dynamic]f64
+    defer { delete(quiet); delete(busy); delete(walks); delete(pictures); delete(gpu); delete(whole); delete(steps) }
     late,no_ground,changes,most,torn:=0,0,0,0,0
     begin:=time.tick_now()
     k:=0
@@ -96,6 +97,11 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
             under:=space.trace(space.data,s.player.pos,s.player.pos-{0,0,120},{-15,-15,-24},{15,15,32})
             _=move.advance(s.player,{ms=16,yaw=math.atan2(way.y,way.x)*(180/math.PI),axes={127,0,0}},space)
             append(&walks,milliseconds(from))
+            if s.space.things!=nil {
+                from=time.tick_now()
+                if own.after(s.space.things,&s.player,{ms=16})!=.None do s.valley.broken=true
+                append(&steps,milliseconds(from))
+            }
             if under.fraction==1 do no_ground+=1
         }
         if draw {
@@ -117,6 +123,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
     percentiles("cells, nothing changed",quiet[:])
     percentiles("cells, some changed",busy[:])
     percentiles("walk",walks[:])
+    percentiles("things",steps[:])
     percentiles("drawing, main thread",pictures[:])
     percentiles("drawing, graphics card",gpu[:])
     percentiles("everything in a picture",whole[:])
@@ -146,7 +153,12 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
     fmt.println("MB after each of five times there and back: cells, program, graphics card")
     for k in 0..<5 do fmt.printf("  %.1f  %.1f  %.0f\n",megabytes(bytes[k]),megabytes(program[k]),megabytes(card[k]))
     slice.sort(all)
-    ok:=s.valley.held==0 && no_ground==0 && torn==0 && changes>0 && all[(99*len(all)-1)/100]<=LIMIT &&
+    lost:=0
+    if s.space.things!=nil {
+        lost=s.space.things.world.lost
+        fmt.printf("things: %d loaded, %d lost\n",len(ecs.owners(&s.space.things.world.objects,s.space.things.world.place)),lost)
+    }
+    ok:=s.valley.held==0 && no_ground==0 && torn==0 && lost==0 && !s.valley.broken && changes>0 && all[(99*len(all)-1)/100]<=LIMIT &&
         bytes[4]<=bytes[0] && program[4]<=program[0]+64<<10 && card[4]<=card[0]
     fmt.println(ok ? "drive: passed" : "drive: FAILED")
     if !ok do os.exit(1)

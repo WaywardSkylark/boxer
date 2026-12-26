@@ -27,6 +27,9 @@ crouches or swims down. Escape or Start pauses the walk. The console
 accepts `noclip`, `showmove 1` for position, speed and frame time,
 `showmove 0`, `map_restart 0` and `disconnect`.
 
+A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
+after the walk (src/own/things.odin). With none near, the walk is the same to the bit.
+
 As in Quake III, you can start with a circle jump and gain speed in the air by strafe jumping.
 
 ## Movement boundary

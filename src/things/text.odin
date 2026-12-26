@@ -11,13 +11,15 @@ Start :: struct {
 	number, what: u32,
 	place:        Place,
 	mover:        Mover,        // of a lift
+	settle:       bool,         // of a loose thing: it falls into place when its cell is first active
 }
 
 // Reads the objects out of the entity text of a cell's map:
 //
 //	{ "classname" "thing" "what" "crate" "number" "17" "origin" "100 200 16" "angles" "0 90 0" }
 //
-// The number is the object's for good, from 1 up and once in a cell. A crate lies where it is until something touches it, so its place has to be right.
+// The number is the object's for good, from 1 up and once in a cell. A crate lies where it is until something touches it, so its place has to be right,
+// or it has "settle" "1".
 // A lift also has "to" (its other end), "travel" (seconds from end to end) and maybe "loops" "1".
 // Other classes are left alone. Only reads its arguments: for the loading thread. The caller frees the list.
 // `at` is the entry with the error, from 0.
@@ -31,7 +33,7 @@ parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.al
 		if open.kind != .Open do return nil, at, .Bad_Text
 		class, what: string
 		s := Start{place = {turn = 1}}
-		placed, fine, ended: bool
+		placed, goes, fine, ended: bool
 		fine = true
 		seconds: f32
 		for {
@@ -56,7 +58,10 @@ parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.al
 				angles: [3]f32
 				angles, ok = three(v.text)
 				s.place.turn = turn_of(angles)
-			case "to":        s.mover.to, ok = three(v.text)
+			case "to":
+				s.mover.to, ok = three(v.text)
+				goes = ok
+			case "settle":    s.settle = v.text == "1"
 			case "travel":    seconds, ok = strconv.parse_f32(v.text)
 			case "loops":     s.mover.loops = v.text == "1"
 			}
@@ -71,7 +76,7 @@ parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.al
 		if !known do return nil, at, .Unknown_Thing
 		if cells.from_world({}, s.place.at, size).cell != cell do return nil, at, .Outside
 		if CATALOGUE[s.what].kind == .Driven {
-			if !(seconds >= STEP && seconds <= 86400) do return nil, at, .Bad_Text
+			if !goes || !(seconds >= STEP && seconds <= 86400) do return nil, at, .Bad_Text
 			s.mover.from, s.mover.travel = s.place.at, u32(seconds * STEPS_A_SECOND + 0.5)
 		}
 		for other in list do if other.number == s.number do return nil, at, .Number_Twice

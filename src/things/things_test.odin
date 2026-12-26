@@ -107,6 +107,16 @@ moved_stays_moved :: proc(t: ^testing.T) {
 	run(t, &s, 100)
 	testing.expect_value(t, place(&s, {0, 0}, 1), there)
 
+	// One that is to settle falls when its cell is active, and not before.
+	s.texts[{1, 0}] = `{ "classname" "thing" "what" "crate" "number" "1" "origin" "6000 2000 60" "settle" "1" }`
+	come(t, &s, {1, 0}, active = false)
+	run(t, &s, 100)
+	testing.expect_value(t, place(&s, {1, 0}, 1).at.z, 60)
+	set_active(&s.w, {1, 0}, true)
+	run(t, &s, 300)
+	testing.expect(t, resting(&s, {1, 0}, 1) && abs(place(&s, {1, 0}, 1).at.z - 16) < 0.5)
+	go(t, &s, {1, 0})
+
 	// Taken away in the air: it hangs where it was, and falls once the cell is active again.
 	throw(&s, {0, 0}, 1, {0, 0, 400})
 	run(t, &s, 20)
@@ -117,7 +127,7 @@ moved_stays_moved :: proc(t: ^testing.T) {
 	set_active(&s.w, {0, 0}, true)
 	run(t, &s, 600)
 	testing.expect(t, resting(&s, {0, 0}, 1) && abs(place(&s, {0, 0}, 1).at.z - 16) < 0.5)
-	everyone(t, &s, 1)
+	everyone(t, &s, 2)
 }
 
 @(test)
@@ -303,6 +313,9 @@ bad_text :: proc(t: ^testing.T) {
 		{`{ "classname" "thing" "what" "crate" "number" "1" "origin" "1 nan 16" }`, .Bad_Text, 0},
 		{`{ "classname" "thing" "what" "crate" "number" "4294967296" "origin" "1 1 16" }`, .Bad_Text, 0},
 		{`{ "classname" "thing" "what" "lift" "number" "1" "origin" "1 1 16" "to" "1 1 99" }`, .Bad_Text, 0},
+		{`{ "classname" "thing" "what" "lift" "number" "1" "origin" "1 1 16" "travel" "5" }`, .Bad_Text, 0},
+		{`{ "classname" "thing" "what" "lift" "number" "1" "origin" "1 1 16" "to" "1 1" "travel" "5" }`, .Bad_Text, 0},
+		{`{ "classname" "thing" "what" "lift" "number" "1" "origin" "1 1 16" "to" "1 1 99" "travel" "5" }`, .None, 1},
 		{`{ "classname" "thing" "what" "crate" "number" "1" "origin" "1 1 16"`, .Bad_Text, 0},
 		{`{ "classname" "thing" "what"`, .Bad_Text, 0},
 		{`} {`, .Bad_Text, 0},

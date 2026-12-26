@@ -61,6 +61,12 @@ A cell is drawn as its coarse piece from `far.bsp` until the real one is on the 
 in the same picture (src/own/valley_draw.odin). The base map must name every material the cells use: opaque, one stage,
 no animation. Colours come from the vertices, a lightmap in a cell is ignored.
 
+**Things:** every 32 m along the road two crates and a barrel lie beside it, or in every sixth place a lift goes up and down.
+They are in the entity text of their cell (src/things/text.odin says how) and settle on the ground when it loads. You can
+push them, stand on them and ride the lift. **They aren't drawn yet.** For physics only the ground is solid: things roll
+through houses, trees and posts. The counts `ground`, `rim` and `things` at the end of a line of the list say how much memory
+they need. A list without them has no things.
+
 ## Checking and measuring
 
 ```sh
@@ -72,7 +78,10 @@ build/valley-measure ROOT HOME valley_large_cells drive-draw  # also draws, with
 `drive` moves along the road at 30 m/s in real time, without a window. It fails if the ground was missing
 once, if cells took over 2 ms of the main thread (99th percentile), or if memory grew after five times there and back.
 With drawing it also fails if a cell was ever shown as none or both of its pieces.
-It also prints how long reading one file took.
+It also prints how long reading one file took, and fails if a thing got lost.
+
+`build/valley-rest base small` (from tools/valley/rest) loads all cells, lets every thing settle for 20 seconds, compares its height
+with the ground of the walk, and pushes each one. It fails if a thing got lost or under 95% could be pushed.
 
 `build/valley-same base small` (from tools/valley/same) compares the valley in one map, written with 0 objects, with its
 cells: every triangle, and every step of a walk along the road and of 1,500 jumps over borders and corners of cells.

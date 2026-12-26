@@ -290,7 +290,7 @@ main :: proc() {
     text:=string(list)
     for line in strings.split_lines_iterator(&text) {
         f:=strings.fields(line)
-        if len(f)!=8 && len(f)!=12 do stop("not a list of cells:",line)
+        if len(f)<8 do stop("not a list of cells:",line)
         if p.cells.worlds==nil {
             n:[3]int
             for &x,k in n do x,_=strconv.parse_int(f[3+2*k])

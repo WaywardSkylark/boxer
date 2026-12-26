@@ -10,6 +10,9 @@ import "core:testing"
 import "core:time"
 import "../core"
 import "../files"
+import "../lib/cells"
+import "../lib/ecs"
+import "../things"
 import w "../world"
 import "move"
 
@@ -17,7 +20,8 @@ CELL_SIZE :: 4096
 SIDE :: 12 // cells
 
 // A map file with one block: a cell's floor with its top at 0, or for the base a ceiling.
-tiny :: proc(lo,hi:move.Vec)->[]byte {
+// With `text`, its things, it also has the two models for physics: the floor, and a triangle beyond each side.
+tiny :: proc(lo,hi:move.Vec,text:="")->[]byte {
     shaders:=[1]w.Shader{{contents=1}}
     planes:[6]w.Disk_Plane
     sides:[6]w.Side
@@ -32,14 +36,20 @@ tiny :: proc(lo,hi:move.Vec)->[]byte {
     nodes:=[1]w.Node{{plane=1,children={-1,-1}}}
     leaves:=[1]w.Leaf{{brushes=1}}
     ids:=[1]i32{0}
-    models:=[1]w.Model{{bounds={lo,hi},brushes=1}}
+    models:=[3]w.Model{{bounds={lo,hi},brushes=1},{first_surface=0,surfaces=1},{first_surface=1,surfaces=1}}
+    a,b,c,d:=move.Vec{lo.x,lo.y,hi.z},move.Vec{hi.x,lo.y,hi.z},hi,move.Vec{lo.x,hi.y,hi.z}
+    east,north:=move.Vec{hi.x-lo.x,0,0},move.Vec{0,hi.y-lo.y,0}
+    vertices:=[8]w.Vertex{{xyz=a},{xyz=b},{xyz=c},{xyz=d},{xyz=a-north},{xyz=b+east},{xyz=c+north},{xyz=d-east}}
+    indices:=[18]i32{0,2,1,0,3,2, 0,1,4,1,2,5,2,3,6,3,0,7} // clockwise from above
+    surfaces:=[2]w.Surface{{fog= -1,kind=1,vertices=8,indices=6},{fog= -1,kind=1,vertices=8,first_index=6,indices=12}}
     brushes:=[1]w.Disk_Brush{{0,6,0}}
-    entities:="{}\x00\x00"
+    entities:=text=="" ? "{}\x00\x00" : strings.concatenate({text,strings.repeat(" ",(7-len(text)%4)%4,context.temp_allocator),"\x00"},context.temp_allocator)
     h:=w.Header{magic={'I','B','S','P'},version=46}
     lumps:[17][]byte
     lumps[0],lumps[1],lumps[2]=transmute([]byte)entities,slice.to_bytes(shaders[:]),slice.to_bytes(planes[:])
     lumps[3],lumps[4],lumps[6]=slice.to_bytes(nodes[:]),slice.to_bytes(leaves[:]),slice.to_bytes(ids[:])
-    lumps[7],lumps[8],lumps[9]=slice.to_bytes(models[:]),slice.to_bytes(brushes[:]),slice.to_bytes(sides[:])
+    lumps[7],lumps[8],lumps[9]=slice.to_bytes(models[:text=="" ? 1 : 3]),slice.to_bytes(brushes[:]),slice.to_bytes(sides[:])
+    if text!="" do lumps[10],lumps[11],lumps[13]=slice.to_bytes(vertices[:]),slice.to_bytes(indices[:]),slice.to_bytes(surfaces[:])
     out:=make([dynamic]byte,size_of(h),context.temp_allocator)
     for l,i in lumps {
         h.lumps[i]={i32(len(out)),i32(len(l))}
@@ -51,7 +61,7 @@ tiny :: proc(lo,hi:move.Vec)->[]byte {
 
 Trial :: struct { root:string, fs:files.System, errors:core.Errors, base:w.World, s:Session }
 
-open_trial :: proc(t:^testing.T,name:string)->^Trial {
+open_trial :: proc(t:^testing.T,name:string,text:="",counts:="")->^Trial {
     r:=new(Trial)
     err:os.Error
     r.root,err=os.make_directory_temp("","cells-*",context.allocator)
@@ -62,14 +72,18 @@ open_trial :: proc(t:^testing.T,name:string)->^Trial {
     fmt.sbprintf(&list,"cells 1 size %d from %d count %d\n",CELL_SIZE,-SIDE/2,SIDE)
     for y in -SIDE/2..<SIDE/2 do for x in -SIDE/2..<SIDE/2 {
         at:=move.Vec{f32(x),f32(y),0}*CELL_SIZE
-        data:=tiny(at-{0,0,64},at+{CELL_SIZE,CELL_SIZE,0})
+        // Only the cell 0 0 has things, the others have ground for them.
+        data:=tiny(at-{0,0,64},at+{CELL_SIZE,CELL_SIZE,0},text=="" ? "" : x==0 && y==0 ? text : "{ \"classname\" \"worldspawn\" }")
         testing.expect(t,os.write_entire_file(fmt.tprintf("%s/trial/%d_%d.bsp",maps,x,y),data)==nil)
-        fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1 vertices 0 indices 0\n",x,y,len(data))
+        fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1 vertices %d indices %d",x,y,len(data),text=="" ? 0 : 8,text=="" ? 0 : 18)
+        if text!="" do fmt.sbprintf(&list," %s",x==0 && y==0 && counts!="" ? counts : x==0 && y==0 ? "ground 2 rim 4 things 2" : "ground 2 rim 4 things 0")
+        fmt.sbprint(&list,"\n")
     }
     testing.expect(t,os.write_entire_file(fmt.tprintf("%s/trial.list",maps),list.buf[:])==nil)
     files.init(&r.fs,&r.errors,r.root)
     testing.expect(t,files.add_game(&r.fs,r.root,"base")==.None)
     testing.expect(t,w.load(&r.base,tiny({-9e4,-9e4,5000},{9e4,9e4,5064}),&r.errors)==.None)
+    r.base.models[0].bounds[0].z= -1000 // as the sky of a real one, it encloses the cells
     r.s.path=strings.clone(name)
     r.s.page=.Walk
     r.s.space.world=&r.base
@@ -198,4 +212,89 @@ map_in_one_piece :: proc(t:^testing.T) {
     testing.expect_value(t,start_cells(&r.s,&r.fs,&r.errors),core.Kind.None)
     testing.expect(t,r.s.valley==nil && !hold(&r.s))
     testing.expect_value(t,move_cells(&r.s,&r.errors),core.Kind.None)
+}
+
+CRATES :: `
+    { "classname" "thing" "what" "crate" "number" "1" "origin" "300 64 16" }
+    { "classname" "thing" "what" "lift" "number" "2" "origin" "2000 2000 4" "to" "2000 2000 300" "travel" "7" "loops" "1" }`
+
+// Through the files, the loader and the walk: a crate is pushed, its cell goes and comes, and it is where it was left.
+@(test)
+things_in_cells :: proc(t:^testing.T) {
+    for no_loader in ([2]bool{true,false}) {
+        r:=open_trial(t,"trial",CRATES)
+        defer close_trial(r)
+        s:=&r.s
+        testing.expect_value(t,start_cells(s,&r.fs,&r.errors,no_loader),core.Kind.None)
+        share:=no_loader ? time.Duration(0) : time.Millisecond
+        until_ground(t,r,share)
+        world:=s.valley.things.world
+        crate :: proc(world:^things.World)->(p:things.Place,ok:bool) {
+            h:=ecs.find(&world.objects,{cells.number_of({0,0}),1}) or_return
+            return (ecs.get(&world.objects,h,world.place) or_return)^,true
+        }
+        walk :: proc(t:^testing.T,s:^Session,yaw,forward:f32,steps:int) {
+            for _ in 0..<steps {
+                input:=move.Input{ms=16,yaw=yaw,axes={forward,0,0}}
+                carry(s.space.things,&s.player,collision(&s.space))
+                s.player=move.advance(s.player,input,collision(&s.space))
+                testing.expect_value(t,after(s.space.things,&s.player,input),things.Error.None)
+            }
+        }
+        for s.valley.report.waiting>0 do until_ground(t,r,share)
+        walk(t,s,0,127,120)
+        walk(t,s,0,0,120)
+        left,_:=crate(world)
+        testing.expectf(t,left.at.x>330 && s.player.pos.x<left.at.x-30,"%v, player %v",left.at,s.player.pos)
+
+        // Away until the cell is gone, and back.
+        s.player.pos={-22000,-22000,24.125}
+        s.player.velocity={}
+        for _ in 0..<2000 {
+            until_ground(t,r,share)
+            if _,there:=crate(world);!there && s.valley.report.waiting==0 do break
+        }
+        _,there:=crate(world)
+        testing.expect(t,!there)
+        s.player.pos={64,64,24.125}
+        for until_ground(t,r,share);s.valley.report.waiting>0; do until_ground(t,r,share)
+        again,_:=crate(world)
+        testing.expect_value(t,again,left)
+        walk(t,s,0,127,120)
+        again,_=crate(world)
+        testing.expect(t,again.at.x>left.at.x+20)
+        testing.expect(t,world.lost==0 && !s.valley.broken)
+    }
+}
+
+@(test)
+bad_things :: proc(t:^testing.T) {
+    Case :: struct { text,counts,reason:string }
+    // More than fits into what a cell without things has to spare.
+    many:=strings.builder_make()
+    defer strings.builder_destroy(&many)
+    for k in 1..=600 do fmt.sbprintf(&many,"{{ \"classname\" \"thing\" \"what\" \"crate\" \"number\" \"%d\" \"origin\" \"300 64 16\" }}\n",k)
+    for bad in ([?]Case{
+        {`{ "classname" "thing" "what" "crown" "number" "1" "origin" "300 64 16" }`,"","its cell 0_0: it has a thing nobody knows."},
+        {`{ "classname" "thing" "what" "crate" "number" "1" "origin" "5000 64 16" }`,"","its cell 0_0: a thing lies outside the cell."},
+        {strings.to_string(many),"ground 0 rim 0 things 0","its cell 0_0: no memory for its things."},
+        {strings.to_string(many),"ground 2 rim 4 things 600",""},
+        {CRATES,"ground 2 rim 4","its list of cells is damaged."},
+        {CRATES,"ground 2 rim -4 things 2","its list of cells is damaged."},
+        {CRATES,"ground 2 rim 4 things 99999999","its list of cells is damaged."},
+    }) {
+        r:=open_trial(t,"trial",bad.text,bad.counts)
+        defer close_trial(r)
+        kind:=start_cells(&r.s,&r.fs,&r.errors,true)
+        for _ in 0..<400 {
+            if kind!=.None do break
+            kind=move_cells(&r.s,&r.errors,0)
+        }
+        message:=string(r.errors.message[:r.errors.length])
+        if bad.reason=="" {
+            testing.expectf(t,kind==.None && !hold(&r.s),"600 things: %v %s",kind,message)
+            continue
+        }
+        testing.expectf(t,kind==.Drop && strings.has_prefix(message,fmt.tprintf("Cannot load trial: %s",bad.reason)),"%s: %v %s",bad.reason,kind,message)
+    }
 }

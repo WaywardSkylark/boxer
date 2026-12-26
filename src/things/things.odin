@@ -429,7 +429,7 @@ create :: proc(w: ^World, room: u32, s: Start) -> Error {
 	oops[0] = ecs.add(&w.objects, object, w.thing, Thing{s.what})
 	oops[1] = ecs.add(&w.objects, object, w.place, s.place)
 	#partial switch CATALOGUE[s.what].kind {
-	case .Free:   oops[2] = ecs.add(&w.objects, object, w.loose, Loose{home = s.place})
+	case .Free:   oops[2] = ecs.add(&w.objects, object, w.loose, Loose{home = s.place, settle = s.settle})
 	case .Driven: oops[2] = ecs.add(&w.objects, object, w.mover, s.mover)
 	}
 	for e in oops do if e != .None do return .Out_Of_Memory

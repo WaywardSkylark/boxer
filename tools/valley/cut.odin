@@ -309,6 +309,11 @@ far_file :: proc(v:^Valley)->^Map {
     return m
 }
 
+triangles_of :: proc(m:^Map,model:int)->(count:int) {
+    for s in m.surfaces[m.models[model].first_surface:][:m.models[model].surfaces] do count+=int(s.indices)/3
+    return
+}
+
 start_text :: proc(name:string,at:Point)->string {
     return fmt.tprintf("{{\n\"classname\" \"worldspawn\"\n\"message\" \"%s\"\n}}\n{{\n\"classname\" \"info_player_start\"\n\"origin\" \"%.1f %.1f %.1f\"\n\"angle\" \"0\"\n}}\n\x00",
         name,at.x,at.y,at.z+40)
@@ -334,13 +339,17 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point) {
         x,y:=i-side/2,j-side/2
         middle:=Point{(f64(x)+0.5)*SPAN*CELL,(f64(y)+0.5)*SPAN*CELL,0}
         middle.z=ground(v.land,middle.x,middle.y)
-        bytes:=save(m,start_text("A cell of the test valley",middle),fmt.tprintf("%s/%d_%d.bsp",cells,x,y))
+        text:=start_text("A cell of the test valley",middle)
+        more,loose:=loose_text(v.land,x,y)
+        text=fmt.tprintf("%s%s\x00",text[:len(text)-1],more)
+        bytes:=save(m,text,fmt.tprintf("%s/%d_%d.bsp",cells,x,y))
         if bytes>LARGEST_FILE {
             fmt.eprintf("cell %d %d takes %d bytes, more than %d\n",x,y,bytes,LARGEST_FILE)
             os.exit(1)
         }
-        fmt.sbprintf(&list,"%d %d file %d planes %d brushes %d vertices %d indices %d\n",
-            x,y,bytes,len(m.planes),len(m.brushes),len(m.vertices),len(m.indices))
+        fmt.sbprintf(&list,"%d %d file %d planes %d brushes %d vertices %d indices %d ground %d rim %d things %d\n",
+            x,y,bytes,len(m.planes),len(m.brushes),len(m.vertices),len(m.indices),
+            triangles_of(m,1),triangles_of(m,2),loose)
         total+=bytes
         largest=max(largest,bytes)
         virtual.arena_free_all(&arena)
