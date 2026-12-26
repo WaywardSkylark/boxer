@@ -29,7 +29,7 @@ server_setting :: proc(name:string)->bool {
     for prefix in ([]string{"g_","sv_","bot_"}) {
         if len(name)>=len(prefix) && c.same(name[:len(prefix)],prefix) do return true
     }
-    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale","vm_game"}) {
+    for key in ([]string{"rconPassword","fraglimit","capturelimit","timelimit","dmflags","timescale","vm_game","com_protocol","com_legacyprotocol"}) {
         if c.same(name,key) do return true
     }
     return false
@@ -57,7 +57,7 @@ connect :: proc(p:^Program,address:string,peer:net.Address)->core.Kind {
     defer delete(info)
     nonce:i32
     crypto.rand_bytes((cast(^[4]byte)&nonce)[:])
-    if !cl.begin(&p.client,peer,info,u16(nonce),nonce,p.real,i32(number(p,"com_protocol")),get(p,"com_gamename")) do return fail(p,"Invalid userinfo")
+    if !cl.begin(&p.client,peer,info,u16(nonce),nonce,p.real,i32(number(p,"com_protocol")),get(p,"com_gamename"),i32(number(p,"com_legacyprotocol"))) do return fail(p,"Invalid userinfo")
     if peer.address==nil do p.client.state=.Connecting
     s.console.modified &~= c.USERINFO
     p.last_send=p.real-1000
@@ -108,12 +108,13 @@ stop_record :: proc(p:^Program) {
     finish_record(p,!p.recorder.failed)
 }
 
-demo_path :: proc(name:string)->string {
-    return strings.concatenate({"demos/",name,strings.has_suffix(name,".dm_71") ? "" : ".dm_71"})
+demo_path :: proc(name:string,legacy:=false)->string {
+    ext:=legacy ? ".dm_68" : ".dm_71"
+    return strings.concatenate({"demos/",name,files.suffix(name,ext) ? "" : ext})
 }
 record :: proc(p:^Program,name:string)->core.Kind {
     if p.demo_stream!=nil || p.client.playback || p.client.state!=.Active do return .None
-    path:=demo_path(name)
+    path:=demo_path(name,p.client.channel.legacy)
     defer delete(path)
     target:=strings.concatenate({current_game(p),"/",path})
     defer delete(target)
@@ -251,7 +252,7 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
         buf:[32]byte
         for i in 0..<10000 {
             name:=fmt.bprintf(buf[:],"demo%04d",i)
-            path:=demo_path(name)
+            path:=demo_path(name,p.client.channel.legacy)
             f,ok:=files.open(&p.fs,path)
             delete(path)
             if !ok do return record(p,name)
@@ -261,11 +262,20 @@ command :: proc(con:^c.Console,args:[]string)->core.Kind {
     case c.same(cmd,"demo"):
         if arg=="" do return .None
         leave(p) or_return
-        path:=demo_path(arg)
-        defer delete(path)
-        data,found:=read(p,path) or_return
+        explicit:=strings.last_index(strings.to_lower(arg,context.temp_allocator),".dm_")>=0
+        if explicit && !files.suffix(arg,".dm_68") && !files.suffix(arg,".dm_71") do return fail(p,"Unsupported demo protocol")
+        found:=false
+        for legacy in ([2]bool{true,false}) {
+            if explicit && legacy!=files.suffix(arg,".dm_68") do continue
+            path:=demo_path(arg,legacy)
+            defer delete(path)
+            data,ok:=read(p,path) or_return
+            if !ok do continue
+            p.demo,p.remaining=data,data[:]
+            found=true
+            break
+        }
         if !found do return fail(p,"Cannot open demo")
-        p.demo,p.remaining=data,data[:]
         p.shell.disconnected=false
         p.played=0
         p.benchmark={}

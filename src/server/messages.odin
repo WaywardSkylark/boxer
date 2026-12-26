@@ -118,7 +118,11 @@ send_payload :: proc(s:^Server,cl:^Client,payload:[]byte) {
 }
 
 transmit :: proc(s:^Server,cl:^Client,m:^p.Message) {
-    send_payload(s,cl,m.data[:p.size(m)])
+    payload:=m.data[:p.size(m)]
+    if cl.channel.legacy {
+        p.legacy_message(payload,4,cl.channel.challenge~cl.channel.outgoing,string(cl.last_line[:cl.line_length]))
+    }
+    send_payload(s,cl,payload)
 }
 
 prime :: proc(s: ^Server,cl: ^Client) -> core.Kind {

@@ -119,6 +119,7 @@ packet :: proc(buf: []byte, text: string) -> []byte {
 }
 
 Info :: struct {
+    legacy:bool,
     game, hostname, map_name, mod, voip: string,
     clients, humans, capacity, gametype, pure, needpass, min_ping, max_ping: int,
 }
@@ -148,7 +149,7 @@ info_reply :: proc(out: []byte, info: Info, challenge: string) -> []byte {
     n := 0
     set_key(buf[:],&n,"challenge",challenge)
     set_key(buf[:],&n,"gamename",info.game)
-    set_key(buf[:],&n,"protocol","71")
+    set_key(buf[:],&n,"protocol",info.legacy ? "68" : "71")
     set_key(buf[:],&n,"hostname",info.hostname)
     set_key(buf[:],&n,"mapname",info.map_name)
     set_key(buf[:],&n,"clients",fmt.bprint(num[:],info.clients))
@@ -182,9 +183,9 @@ status_reply :: proc(out: []byte, info, challenge: string, players: []Player) ->
     return out[:pos]
 }
 
-challenge_reply :: proc(out: []byte, challenge, echo: i32) -> []byte {
+challenge_reply :: proc(out: []byte, challenge, echo: i32, version:=71) -> []byte {
     buf: [96]byte
-    return packet(out,fmt.bprintf(buf[:],"challengeResponse %d %d 71",challenge,echo))
+    return packet(out,fmt.bprintf(buf[:],"challengeResponse %d %d %d",challenge,echo,version))
 }
 
 connect_reply :: proc(out: []byte, challenge: i32) -> []byte {

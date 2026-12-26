@@ -31,7 +31,7 @@ Client :: struct {
     fragments:[p.MAX_MESSAGE]byte,
     retry,last,timeout:int,
     strikes:int,
-    nonce,protocol:i32,
+    nonce,protocol,legacy_protocol:i32,
     gamename:Line,
     seq,ack,message,server_seq:i32,
     outgoing,incoming:[64]Line,
@@ -54,7 +54,7 @@ Client :: struct {
     demo_status:Demo_Status,
 }
 
-begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:int,protocol:i32=71,gamename:string="Quake3Arena")->bool {
+begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:int,protocol:i32=71,gamename:string="Quake3Arena",legacy_protocol:i32=68)->bool {
     if len(gamename)>128 || strings.contains_any(gamename," \n\r\x00") do return false
     if len(info)>930 || strings.contains_any(info,"\";\n\r\x00") do return false
     // The peer and info may point into the previous connection during reconnect.
@@ -66,15 +66,15 @@ begin :: proc(cl:^Client,peer:net.Address,info:string,qport:u16,nonce:i32,now:in
     cancel_download(cl)
     mem.zero(cl,size_of(Client))
     cl.send,cl.host,cl.fs=send,host,fs
-    cl.protocol,cl.gamename=protocol,game
+    cl.protocol,cl.gamename,cl.legacy_protocol=protocol,game,legacy_protocol
     cl.state,cl.peer,cl.info,cl.nonce=.Challenging,address,saved,nonce
-    cl.channel=p.Channel{client=true,qport=qport,outgoing=1,storage=cl.fragments[:]}
+    cl.channel=p.Channel{client=true,legacy=protocol==68,qport=qport,outgoing=1,storage=cl.fragments[:]}
     cl.retry,cl.last,cl.timeout=now,now,200000
     return true
 }
 
 reconnect :: proc(cl:^Client,nonce:i32,now:int)->bool {
-    return begin(cl,cl.peer,text(&cl.info),cl.channel.qport,nonce,now,cl.protocol,text(&cl.gamename))
+    return begin(cl,cl.peer,text(&cl.info),cl.channel.qport,nonce,now,cl.protocol,text(&cl.gamename),cl.legacy_protocol)
 }
 
 emit :: proc(cl:^Client,data:[]byte) {
@@ -98,7 +98,7 @@ tick :: proc(cl:^Client,now:int) {
         emit(cl,net.packet(buf[:],fmt.bprintf(line[:],"getchallenge %d %s",cl.nonce,text(&cl.gamename))))
         return
     }
-    info:=fmt.bprintf(line[:],"connect \"\\challenge\\%d\\qport\\%d\\protocol\\%d%s\"",cl.channel.challenge,cl.channel.qport,cl.protocol,text(&cl.info))
+    info:=fmt.bprintf(line[:],"connect \"\\challenge\\%d\\qport\\%d\\protocol\\%d%s\"",cl.channel.challenge,cl.channel.qport,cl.channel.legacy ? 68 : cl.protocol,text(&cl.info))
     net.packet(buf[:],"connect ")
     tree:p.Adaptive
     tail,ok:=p.compress(&tree,transmute([]byte)info[8:],buf[12:])
@@ -164,6 +164,9 @@ write_packet :: proc(cl:^Client,dup:=1,no_delta:=false)->bool {
         }
     }
     if !p.write_bits(&m,5,8) do return false
+    if cl.channel.legacy {
+        p.legacy_message(data[:p.size(&m)],12,cl.channel.challenge~cl.id~cl.message,text(&cl.incoming[cl.server_seq&63]))
+    }
     cl.sent[seq&31]=cl.cmd_num
     buf:[p.MAX_PACKET]byte
     for {
@@ -190,10 +193,21 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
     if string(data[:4])=="\xff\xff\xff\xff" {
         argv:[8]string
         args:=c.tokenize(string(data[4:]),argv[:])
+        if len(args)==0 do return false
+        if args[0]=="connectResponse" && cl.state==.Connecting && cl.channel.legacy && len(args)==1 {
+            cl.state,cl.last=.Connected,now
+            return true
+        }
         if len(args)<2 do return false
         value:=c.integer(args[1])
-        if args[0]=="challengeResponse" && cl.state==.Challenging && len(args)>=4 &&
-           c.integer(args[2])==cl.nonce && c.integer(args[3])==cl.protocol {
+        if args[0]=="challengeResponse" && cl.state==.Challenging {
+            // Original servers omit the echo and protocol. The peer was
+            // checked above. A modern response must echo our nonce.
+            ver:=len(args)>=4 ? c.integer(args[3]) : i32(68)
+            legacy:=(ver==68 && cl.legacy_protocol==68) || (cl.protocol==68 && (ver==68 || ver==71))
+            if !legacy && (ver!=cl.protocol || len(args)<4) do return false
+            if len(args)>=4 && c.integer(args[2])!=cl.nonce do return false
+            cl.channel.legacy=legacy
             cl.channel.challenge=value
             cl.state,cl.retry=.Connecting,now
             return true
@@ -211,6 +225,12 @@ packet :: proc(cl:^Client,from:net.Address,data:[]byte,now:int)->bool {
     if cl.state<.Connected do return false
     payload,status:=p.receive(&cl.channel,data)
     if status!=.Complete do return false
+    if cl.channel.legacy {
+        m:=p.Message{data=payload}
+        ack,ok:=p.read_bits(&m,32)
+        if !ok || ack<0 || ack>cl.seq do return false
+        p.legacy_message(payload,4,cl.channel.challenge~cl.channel.incoming,text(&cl.outgoing[ack&63]))
+    }
     cl.last=now
     if !parse(cl,cl.channel.incoming,payload) {
         disconnect(cl,"Malformed server message")

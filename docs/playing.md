@@ -7,7 +7,7 @@ to the command.
 | --- | --- |
 | Start a single-player arena | `+spmap q3dm1` |
 | Host a local match with a bot | `+map q3dm1 +addbot sarge 4` |
-| Join a protocol 71 server | `+connect 127.0.0.1:27960` |
+| Join a protocol 68 or 71 server | `+connect 127.0.0.1:27960` |
 | Start a dedicated server | `+set dedicated 1 +set net_port 27960 +map q3dm1` |
 | Play a recorded demo | `+demo walk` |
 
@@ -78,7 +78,13 @@ the prefix length, separated by spaces. An empty filename disables saving.
 The client stores settings in `~/.local/share/iodinquake3` on Linux and
 `%APPDATA%\iodinquake3` on Windows. Use `+set fs_homepath` with a separate
 writable directory to isolate a profile or give a dedicated server a home.
-In the console, `record walk` and `stoprecord` create a protocol 71 demo.
+Connections negotiate protocol 71 or the original 1.32 protocol 68.
+Use `+set com_legacyprotocol 0` to disable fallback or `+set com_protocol 68`
+to use only protocol 68.
+
+In the console, `record walk` and `stoprecord` create `walk.dm_68` or
+`walk.dm_71` according to the session. Use `demo walk` to try 68 then 71,
+or specify the full name, for example `demo walk.dm_71`.
 Use `status` and `kick allbots` on the server.
 
 Enter `padsetup` in the game console to enable a controller and analog sticks.

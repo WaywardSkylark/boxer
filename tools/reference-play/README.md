@@ -156,3 +156,9 @@ Use `version` for two versions of the same package and `https` or `invalid`
 for UDP fallback when a mirror cannot be used.
 The UDP test can use ioq3ded as SERVER. Use `reference` with ioquake3 as
 CLIENT to test reception by that engine with offscreen software rendering.
+
+Run `python3 tools/reference-play/legacy.py GAME SERVER CLIENT REF_BIN`
+with the same game path and Odin executables as the download test. REF_BIN
+contains ioq3ded and ioquake3. Each client joins the other engine's
+protocol 68 server, records a demo and checks playback through the Odin
+client. The reference client uses offscreen software rendering.

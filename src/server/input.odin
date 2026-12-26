@@ -31,6 +31,9 @@ decode :: proc(s: ^Server,cl: ^Client,data: []byte,input: ^Incoming) -> bool {
     input.received = cl.received
     if m.failed || input.message < 0 || input.message >= cl.channel.outgoing ||
        input.ack < cl.ack || input.ack > cl.sequence || cl.sequence-input.ack >= 64 { return false }
+    if cl.channel.legacy {
+        p.legacy_message(data,12,cl.channel.challenge~input.id~input.message,cl.reliable[input.ack&63])
+    }
     op := read(&m,8)
     for op == 4 {
         if input.count >= 64 do return false
@@ -106,6 +109,7 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
     cl.old_time = 0
     for line in input.lines[:input.count] {
         cl.received += 1
+        if cl.channel.legacy do cl.line_length=copy(cl.last_line[:],line)
         client_command(s,cl,line) or_return
         if cl.state == .Zombie do return .None
     }
@@ -139,7 +143,7 @@ execute :: proc(s: ^Server,cl: ^Client,input: ^Incoming) -> core.Kind {
 packet :: proc(s: ^Server, from: net.Address, data: []byte) -> core.Kind {
     if s.engine.errors.pending != .None do return s.engine.errors.pending
     if net.connectionless(data) do return query(s,from,data)
-    if len(data) < 10 do return .None
+    if len(data) < 6 do return .None
     qport := u16(data[4]) | u16(data[5])<<8
     for &cl in s.clients {
         if cl.bot || cl.state < .Connected || cl.address.address != from.address || cl.channel.qport != qport do continue

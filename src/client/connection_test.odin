@@ -109,3 +109,23 @@ missing_frame :: proc(t:^testing.T) {
         testing.expect(t,(s.latest==nil)==(delta==1))
     }
 }
+
+@(test)
+legacy_handshake :: proc(t:^testing.T) {
+    x:=new(Client)
+    defer free(x)
+    peer,_:=net.parse("127.0.0.1")
+    buf:[128]byte
+    testing.expect(t,begin(x,peer,"",9,11,0))
+    testing.expect(t,!packet(x,{},net.packet(buf[:],"challengeResponse 987"),1))
+    testing.expect(t,packet(x,peer,net.packet(buf[:],"challengeResponse 987"),1) && x.channel.legacy)
+    testing.expect(t,packet(x,peer,net.packet(buf[:],"connectResponse"),2) && x.state==.Connected)
+    testing.expect(t,reconnect(x,12,3))
+    testing.expect(t,packet(x,peer,net.challenge_reply(buf[:],111,12),4) && !x.channel.legacy)
+    testing.expect(t,!packet(x,peer,net.packet(buf[:],"connectResponse"),5))
+    testing.expect(t,begin(x,peer,"",9,13,6,71,"Quake3Arena",0))
+    testing.expect(t,!packet(x,peer,net.challenge_reply(buf[:],111,13,68),7))
+    testing.expect(t,!packet(x,peer,net.packet(buf[:],"challengeResponse 111"),8))
+    testing.expect(t,begin(x,peer,"",9,14,9,68))
+    testing.expect(t,packet(x,peer,net.challenge_reply(buf[:],111,14,71),10) && x.channel.legacy)
+}

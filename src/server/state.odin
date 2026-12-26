@@ -40,6 +40,8 @@ Client :: struct {
     pure, delayed, dropping: bool,
     ping, old_time: i32,
     last: p.Command,
+    last_line: [1024]byte,
+    line_length: int,
     received, sequence, ack, message, delta, gamestate: i32,
     reliable: [64]string,
     pending: [1024]bool,
@@ -168,6 +170,7 @@ init :: proc(s: ^Server,e: ^core.Engine,fs: ^files.System,capacity: int) -> core
         {"sv_maxclients",fmt.bprint(buf[:],capacity),c.SERVERINFO|c.LATCH},
         {"sv_privateClients","0",c.SERVERINFO},{"sv_privatePassword","",0},
         {"sv_hostname","UnnamedPlayer",c.SERVERINFO},{"mapname","",c.SERVERINFO|c.ROM},
+        {"com_protocol","71",c.INIT},{"com_legacyprotocol","68",c.INIT},
         {"protocol","71",c.SERVERINFO|c.ROM},{"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},
         {"sv_serverid","0",c.SYSTEMINFO|c.ROM},{"sv_pure","1",c.SYSTEMINFO|c.LATCH},
         {"sv_allowDownload","0",c.SERVERINFO},{"sv_dlURL","",c.SERVERINFO|c.ARCHIVE},
@@ -273,6 +276,8 @@ begin_level :: proc(s: ^Server, name: string, id, feed: i32) -> core.Kind {
     s.level.id,s.level.feed,s.level.loading = id,feed,true
     buf: [32]byte
     _,err := c.set(&s.console,"sv_serverid",fmt.bprint(buf[:],id),.Engine)
+    if err != .None do return err
+    _,err = c.set(&s.console,"protocol",number(s,"com_protocol")==68 ? "68" : "71",.Engine)
     if err != .None do return err
     _,err = c.set(&s.console,"mapname",name,.Engine)
     if err != .None do return err

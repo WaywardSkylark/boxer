@@ -14,7 +14,7 @@ Windows. This page explains the main choices and lists what comes next.
 | Engine code | Odin, including the bot library. Only comparison tools use C |
 | Renderer | Vulkan 1.2. There is no OpenGL |
 | Libraries | SDL3, the system libraries and the Vulkan loader. See the [notices](../NOTICE.md) |
-| Compatibility | Quake III's maps, models, settings and network protocol 71 |
+| Compatibility | Quake III's maps, models, settings and network protocols 68 and 71 |
 | Systems | Linux x86-64 and Windows x64 |
 
 The game files are translated to x86-64 machine code while they load. Set
