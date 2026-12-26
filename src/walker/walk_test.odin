@@ -385,10 +385,10 @@ landing_on_a_lift :: proc(t: ^testing.T) {
 	testing.expect_value(t, e, physics.Error.None)
 	foot := [3]f64{-0.6, 0, 0.12}
 	target := [3]f64{0.15, 0, 0.12}
-	testing.expect(t, step_around_edge(&y.m, &y.w, &target, foot, {1,0,0}, 0.5, METRE))
+	testing.expect(t, step_around_edge(&y.m, &y.w, &y.d, &target, foot, {1,0,0}, 0.5, METRE))
 	testing.expect(t, target.x > 0.3 && abs(target.z - 0.27) < 1e-5)
 	testing.expect_value(t, physics.set_motion(&y.w, lift, {0,0,-0.1 * METRE}, {}), physics.Error.None)
-	testing.expect(t, step_around_edge(&y.m, &y.w, &target, foot, {1,0,0}, 0.5, METRE))
+	testing.expect(t, step_around_edge(&y.m, &y.w, &y.d, &target, foot, {1,0,0}, 0.5, METRE))
 	testing.expect(t, abs(target.z - 0.17) < 1e-5)
 	_, found := ledge(&y.m, &y.w, {3,0,0}, 0, METRE)
 	testing.expect(t, !found)
