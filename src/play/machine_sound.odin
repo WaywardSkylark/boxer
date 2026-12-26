@@ -5,6 +5,7 @@ import "core:math/linalg"
 import "core:slice"
 import ms "../machine_sound"
 import s "../sound"
+import "../sound/output"
 import "../things"
 import "../walker"
 
@@ -15,6 +16,16 @@ Machine_Sound :: struct { sound:ms.Sound, heard:ms.Heard, running:bool }
 // The last ones of their kind. The local walk has no voice chat and no game with objects of these numbers.
 MACHINE_STREAM :: 126
 MACHINE_ENTITY :: 1020
+
+ride_sound :: proc(p:^Program) {
+    a,walk:=&p.audio,&p.own.session
+    if !p.own.walking || !a.enabled || walk.space.things==nil do return
+    ride:=walk.space.things.ride
+    if ride==nil do return
+    s.listen(&a.mixer,0,walk.ear[0],walk.ear[1])
+    still:=walk.page!=.Walk || !ride.here
+    machine_sound(&a.mixer,&p.own.machine,ride.steps[:ride.count],&ride.design,a.cursor,output.wanted(&a.device,a.mixer.rate),still)
+}
 
 // Between the walk and pump. `steps` are those since the last picture, none is fine. `count` samples will be mixed. `still`: the
 // game stands, then it falls silent without a click.

@@ -17,6 +17,7 @@ import "../world"
 Local :: struct {
     menu,walking,missing_game,hidden:bool,
     session:own.Session,
+    machine:Machine_Sound,
     key:proc(^sh.Shell,int,bool),
 }
 
@@ -276,6 +277,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
     own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height),h) or_return
     present(p) or_return
+    ride_sound(p)
     pump(p)
     return .None
 }
@@ -309,4 +311,5 @@ end_own :: proc(p:^Program) {
     p.shell.module_key=p.own.key
     own.clear(&p.own.session)
     p.own.walking=false
+    p.own.machine={}
 }

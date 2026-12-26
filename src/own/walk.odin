@@ -150,6 +150,7 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
         // From closer the camera would be inside it.
         if move.length(eye-head)>40 do draw_figure(s,r) or_return
     }
+    s.ear={eye,axis[1]}
     draw_ride(s,r,riding(s) && !sh.enabled(h,"cg_thirdPerson")) or_return
     fov:=clamp(sh.value(h,"cg_fov"),60,130)
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,
