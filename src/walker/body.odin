@@ -32,6 +32,8 @@ Design :: struct {
 	hip:                     f64,                // height of the sideways and turning axes above the forward one
 	ankle:                   f64,                // depth of the ankle below the forward axis, rod in
 	joints:                  [Joint]Turning,     // the slider's comes from `power`
+	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
+	gait:                    Gait_Def,
 	damping:                 f64,                // of the slider: newton for each metre a second
 	grip:                    f64,
 }
@@ -39,13 +41,17 @@ Design :: struct {
 Machine :: struct {
 	first: u64,           // number of the chassis, the legs' parts follow. The joints have the same numbers from here
 	power: Power,
+	gait:  Gait,
+	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
+	record: Record,
 }
 
-// What the motors of one leg should do, and its air. The slider has no motor.
+// What the motors of one leg should do, and its air. The slider's motor is the leg lift: newton and metres, only with `lift`.
 Pose :: struct {
 	at:     [Joint]f64,       // radians: the motor goes there and holds it
 	torque: [Joint]f64,       // or, for those in `free`, it only turns with this much, whatever the place
 	free:   bit_set[Joint],
+	lift:   bool,
 	speed:  f64,              // no faster than this on the way to `at`, radians a second
 	order:  Leg_Order,
 }
@@ -117,7 +123,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 // Before the world's step.
 before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, dt: f64, metre: f32) -> physics.Error {
 	motors: [JOINTS]Motor_Def
-	asked, speeds, most: [JOINTS]f64
+	asked, likely, speeds, most: [JOINTS]f64
 	each: for leg in 0 ..< LEGS do for joint in Joint {
 		i := leg * len(Joint) + int(joint)
 		state := physics.state_of(w, joint_number(m, leg, joint)) or_continue
@@ -125,12 +131,18 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		speeds[i] = f64(state.speed)
 		if joint == .Slide {
 			speeds[i] /= f64(metre)
-			motors[i] = {torque = 1, fastest = 1}      // it has none
+			m.fast[leg] = poses[leg].lift
+			if m.fast[leg] do motors[i] = d.swings
+			if .Slide in poses[leg].free do asked[i] = poses[leg].torque[.Slide]
+			if poses[leg].lift do asked[i] = math.copy_sign(motors[i].torque, poses[leg].at[joint] - f64(state.position / metre))
+			likely[i] = f64(state.motor / metre)
 			continue
 		}
+		// A motor that holds a place may use all it has, and mostly needs about what it needed last.
+		likely[i] = poses[leg].torque[joint] if joint in poses[leg].free else f64(state.motor / (metre * metre))
 		asked[i] = poses[leg].torque[joint] if joint in poses[leg].free else math.copy_sign(motors[i].torque, poses[leg].at[joint] - f64(state.position))
 	}
-	motor_limits(&m.power, &d.power, motors[:], asked[:], speeds[:], most[:], dt)
+	motor_limits(&m.power, &d.power, motors[:], asked[:], likely[:], speeds[:], most[:], dt)
 
 	slides: [LEGS]f64
 	orders: [LEGS]Leg_Order
@@ -146,6 +158,15 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			p := pushes[leg]
 			drive.stiffness, drive.rest = f32(p.stiffness), f32(p.rest) * metre
 			drive.damping = f32(d.damping)
+			if .Slide in poses[leg].free {
+				i := leg * len(Joint) + int(joint)
+				drive.motor = {mode = .Speed, wish = f32(math.copy_sign(motors[i].fastest, asked[i])) * metre, most = f32(most[i]) * metre}
+			}
+			if poses[leg].lift {
+				drive.damping = 0         // that is air pressed through the valves, which are open now
+				i := leg * len(Joint) + int(joint)
+				drive.motor = {mode = .Position, wish = f32(poses[leg].at[joint]) * metre, fastest = f32(motors[i].fastest) * metre, most = f32(most[i]) * metre}
+			}
 		} else {
 			pose := &poses[leg]
 			drive.motor = {mode = .Position, wish = f32(pose.at[joint]), fastest = f32(pose.speed)}
@@ -170,6 +191,7 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 		m.power.book.lost[.Damping] -= damped
 		if joint == .Slide {
 			lengths[leg], work[leg] = f64(state.position) / f64(metre), f64(state.work.spring) * joules
+			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
 			motor_step(&m.power, &d.power, d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
 		}

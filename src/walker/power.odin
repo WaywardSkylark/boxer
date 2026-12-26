@@ -45,6 +45,7 @@ Power_Def :: struct {
 	piston:         f64,        // square metres
 	stroke:         f64,        // metres the rod comes out
 	dead:           f64,        // metres of cylinder behind the piston when the rod is in
+	vent:           f64,        // the same for the way out, which is much wider: a swinging leg has to breathe
 	valve:          f64,        // air through an open valve: joules a second for each pascal of difference
 
 	spring:         f64,        // newton for each metre
@@ -166,7 +167,7 @@ before_step :: proc "contextless" (p: ^Power, d: ^Power_Def, orders: [LEGS]Leg_O
 		if order.empty > 0 {
 			had := in_cylinder(d, leg^)
 			room := room_behind(d, leg.rod)
-			leg.air -= through(leg.air - OUTSIDE * room, d.valve * min(order.empty, 1) * h / room)
+			leg.air -= through(leg.air - OUTSIDE * room, d.vent * min(order.empty, 1) * h / room)
 			p.book.lost[.Used_Air] += had - in_cylinder(d, leg^)
 		}
 		if !leg.locked {
@@ -222,16 +223,18 @@ after_step :: proc "contextless" (p: ^Power, d: ^Power_Def, lengths, work: [LEGS
 
 // ---- Electricity
 
-// The torque each motor may use in the coming step, for those it is asked for and the speeds it turns at.
-motor_limits :: proc "contextless" (p: ^Power, d: ^Power_Def, motors: []Motor_Def, asked, speeds, most: []f64, dt: f64) {
+// The torque each motor may use in the coming step, for those it is asked for and the speeds it turns at. `likely` is what it
+// will about need of it: all of them together have to stay under the peak.
+motor_limits :: proc "contextless" (p: ^Power, d: ^Power_Def, motors: []Motor_Def, asked, likely, speeds, most: []f64, dt: f64) {
 	watts := f64(0)
 	for m, i in motors {
 		speed := abs(speeds[i])
 		most[i] = min(abs(asked[i]), m.torque)
 		if asked[i] * speeds[i] > 0 do most[i] = min(most[i], m.torque * clamp(2 - 2 * speed / m.fastest, 0, 1))
-		part := most[i] / m.torque
+		need := min(abs(likely[i]), most[i])
+		part := need / m.torque
 		watts += m.heat * part * part
-		if asked[i] * speeds[i] > 0 do watts += most[i] * speed
+		if asked[i] * speeds[i] > 0 do watts += need * speed
 	}
 	share := f64(1)
 	if watts > d.motors_peak do share = d.motors_peak / watts
