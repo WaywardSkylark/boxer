@@ -5,11 +5,12 @@ import "core:fmt"
 import "core:math"
 import "core:strings"
 
+TRUNKS := [3]string{"cedar","broad_tree","fruit_tree"} // as model numbers them, and src/things names them
 HEAP_APART :: 1024.0 // along the road
 
-// The things of a cell that can move, as src/things reads them: beside the road, halfway between two posts, by turns a heap of
-// two crates and a barrel, or a lift.
-loose_text :: proc(l:^Land,x,y:int)->(text:string,number:int) {
+// The things of a cell, as src/things reads them: beside the road, halfway between two posts, by turns a heap of two crates
+// and a barrel, or a lift. Then the trunks of its trees.
+loose_text :: proc(l:^Land,trees:[]Thing,x,y:int)->(text:string,number:int) {
     out:strings.Builder
     put :: proc(out:^strings.Builder,number:^int,what:string,at:Point,more:string) {
         number^+=1
@@ -42,6 +43,11 @@ loose_text :: proc(l:^Land,x,y:int)->(text:string,number:int) {
         }
         for i in 0..<2 do put(&out,&number,"crate",over(l,p+{f64(i)*40-20,-20,0},16)+{0,0,18},"\"settle\" \"1\"\n")
         put(&out,&number,"barrel",over(l,p+{0,20,0},12)+{0,0,18},"\"settle\" \"1\"\n")
+    }
+    for t in trees {
+        number+=1
+        fmt.sbprintf(&out,"{{\n\"classname\" \"thing\"\n\"what\" \"%s\"\n\"number\" \"%d\"\n\"origin\" \"%.3f %.3f %.3f\"\n}}\n",
+            TRUNKS[t.kind],number,t.at.x,t.at.y,t.at.z)
     }
     return strings.to_string(out),number
 }

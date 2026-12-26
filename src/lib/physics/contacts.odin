@@ -204,10 +204,34 @@ crossing :: #force_inline proc "contextless" (b: ^[9]four, n1, n2, d: V3, solid:
 	return u32(transmute(u8)simd.extract_msbs(yes))
 }
 
+// The edges of a solid, four by four: how they run, and the turned normals of the faces to both sides. For many triangles
+// against the same solid they are laid out once.
+Edge_Lanes :: [MAX_EDGES / 4][9]simd.f32x4
+Edges :: struct {
+	lanes: ^Edge_Lanes,      // whoever makes them holds the lanes apart: in one struct with `ready` the compiler clears them all
+	ready: bool,
+}
+
+@(private = "file")
+pack_edges :: proc(b: ^Convex, out: ^Edge_Lanes) {
+	solid := len(b.faces) > 0
+	for g in 0 ..< (len(b.edges) + 3) / 4 {
+		part: [9][4]f32
+		for e, k in b.edges[4 * g:min(4 * g + 4, len(b.edges))] {
+			d := b.points[e.b] - b.points[e.a]
+			m1, m2 := -b.normals[e.left] if solid else 0, -b.normals[e.right] if solid else 0
+			part[0][k], part[1][k], part[2][k] = d.x, d.y, d.z
+			part[3][k], part[4][k], part[5][k] = m1.x, m1.y, m1.z
+			part[6][k], part[7][k], part[8][k] = m2.x, m2.y, m2.z
+		}
+		for x, k in part do out[g][k] = transmute(four)x
+	}
+}
+
 // The direction in which they are furthest apart, or least deep. It stops early when that is more than the margin.
 // a has faces. A face is taken unless a pair of edges is clearly better, so that the answer doesn't flicker.
 @(private = "file")
-part_them :: proc(a, b: ^Convex, margin: f32) -> (axis: Axis) {
+part_them :: proc(a, b: ^Convex, margin: f32, edges: ^Edges = nil) -> (axis: Axis) {
 	face, gap := face_axis(a, b, margin)
 	axis = {a.normals[face], gap, .A_Face, face, 0}
 	if gap > margin do return
@@ -223,20 +247,11 @@ part_them :: proc(a, b: ^Convex, margin: f32) -> (axis: Axis) {
 	// Only edges that can be the nearest features of the two: seen as arcs between the normals of their faces on a ball,
 	// a's arc and the mirrored arc of b have to cross. Few pass, so four of b's are tried at once. For a line without
 	// faces every direction square to it counts.
-	lanes: [MAX_EDGES / 4][9]four = ---
-	groups := (len(b.edges) + 3) / 4
-	solid := len(b.faces) > 0
-	for g in 0 ..< groups {
-		part: [9][4]f32
-		for e, k in b.edges[4 * g:min(4 * g + 4, len(b.edges))] {
-			d := b.points[e.b] - b.points[e.a]
-			m1, m2 := -b.normals[e.left] if solid else 0, -b.normals[e.right] if solid else 0
-			part[0][k], part[1][k], part[2][k] = d.x, d.y, d.z
-			part[3][k], part[4][k], part[5][k] = m1.x, m1.y, m1.z
-			part[6][k], part[7][k], part[8][k] = m2.x, m2.y, m2.z
-		}
-		for x, k in part do lanes[g][k] = transmute(four)x
-	}
+	own: Edge_Lanes = ---
+	lanes := &own if edges == nil else edges.lanes
+	if edges == nil || !edges.ready do pack_edges(b, lanes)
+	if edges != nil do edges.ready = true
+	groups, solid := (len(b.edges) + 3) / 4, len(b.faces) > 0
 	for ea, i in a.edges {
 		p := a.points[ea.a]
 		da := a.points[ea.b] - p
@@ -409,7 +424,7 @@ allowed :: proc(mesh: ^Mesh_Data, triangle: int, t: ^Convex, n: V3) -> bool {
 	return true
 }
 
-triangle_touches :: proc(mesh: ^Mesh_Data, triangle: int, t, b: ^Convex, margin: f32, all: ^[dynamic]Touch = nil) -> (m: Manifold) {
+triangle_touches :: proc(mesh: ^Mesh_Data, triangle: int, t, b: ^Convex, margin: f32, all: ^[dynamic]Touch = nil, edges: ^Edges = nil) -> (m: Manifold) {
 	// Solid from the front only: what has its middle behind it isn't stopped.
 	up := t.normals[0]
 	middle: V3
@@ -421,7 +436,7 @@ triangle_touches :: proc(mesh: ^Mesh_Data, triangle: int, t, b: ^Convex, margin:
 		if m.n > 0 && !(dot(m.normal, up) > 0 && allowed(mesh, triangle, t, m.normal)) do m.n = 0
 		return
 	}
-	axis := part_them(t, b, margin)
+	axis := part_them(t, b, margin, edges)
 	if axis.gap > margin do return
 	if axis.kind != .A_Face && !(dot(axis.normal, up) > 0 && allowed(mesh, triangle, t, axis.normal)) {
 		axis = {kind = .A_Face}

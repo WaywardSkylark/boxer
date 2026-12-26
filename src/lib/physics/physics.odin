@@ -539,6 +539,9 @@ Bodies :: struct {
 	movers:          [dynamic]Mover,
 	sorted:          [dynamic]u32,
 	batch:           [dynamic]u8,
+	turns:           [dynamic]Turn_Of,
+	wides:           [dynamic]Wide,
+	softness:        Softness,
 	rows:            [dynamic]Row,
 	again:           [dynamic]u32,
 }
@@ -584,6 +587,7 @@ prepare_state :: proc(s: ^State) {
 	s.awake.allocator, s.driven.allocator, s.moved.allocator = a, a, a
 	s.kept.allocator, s.next_kept.allocator, s.resting.allocator = a, a, a
 	s.pairs.allocator, s.contacts.allocator, s.movers.allocator, s.sorted.allocator, s.batch.allocator = a, a, a, a, a
+	s.turns.allocator, s.wides.allocator = a, a
 	s.links.allocator, s.rows.allocator, s.again.allocator = a, a, a
 	s.nearby.allocator, s.facets.allocator, s.corners.allocator, s.queue.allocator = a, a, a, a
 	tree_init(&s.fixed, a)
@@ -614,6 +618,8 @@ empty_state :: proc(s: ^State) {
 	delete(s.movers)
 	delete(s.sorted)
 	delete(s.batch)
+	delete(s.turns)
+	delete(s.wides)
 	delete(s.links)
 	delete(s.rows)
 	delete(s.again)

@@ -54,12 +54,14 @@ mesh_contacts :: proc(s: ^State, pair: Pair, margin: f32) -> bool {
 
 	ba, bb: Buffer = ---, ---
 	c := convex_of(s, p.solid, {0, r.turn}, &bb)
+	lanes: Edge_Lanes = ---
+	edges := Edges{lanes = &lanes}
 	for triangle in s.nearby {
 		if room(&s.corners, len(s.corners) + 2 * MAX_HULL_CORNERS) != nil do return false
 		t := triangle_of(mesh, int(triangle), &ba)
 		for &x in ba.points[:3] do x -= r.at
 		first := len(s.corners)
-		m := triangle_touches(mesh, int(triangle), &t, &c, margin, &s.corners)
+		m := triangle_touches(mesh, int(triangle), &t, &c, margin, &s.corners, &edges)
 		append(&s.corners, ..m.touches[:m.n])
 		if len(s.corners) == first do continue
 		f := Facet{triangle = triangle, first = i32(first), count = i32(len(s.corners) - first), normal = m.normal, flat = level(m.normal, mesh.normals[triangle])}

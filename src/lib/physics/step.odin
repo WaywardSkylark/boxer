@@ -120,6 +120,7 @@ by_number :: proc(s: ^State) {
 	s.unsorted = false
 	sort_by(s.awake[:], s, proc(s: ^State, a, b: ^u32) -> bool {return s.slots[a^].number < s.slots[b^].number})
 	// Their contacts come along.
+	old := len(s.kept)
 	kept := 0
 	for k in s.resting {
 		if s.slots[k.owner].asleep {
@@ -129,7 +130,22 @@ by_number :: proc(s: ^State) {
 	}
 	if kept == len(s.resting) do return
 	resize(&s.resting, kept)
-	sort_kept(s, s.kept[:])
+	// The old ones are in order. So sort the new ones, and put both together from the end. next_kept has room for all.
+	news := &s.next_kept
+	clear(news)
+	append(news, ..s.kept[old:])
+	sort_kept(s, news[:])
+	for at := len(s.kept) - 1; len(news) > 0; at -= 1 {
+		b := &news[len(news) - 1]
+		if old > 0 {
+			if a := &s.kept[old - 1]; before(s, b.owner, b.other, b.piece, b.on, b.triangle, a.owner, a.other, a.piece, a.on, a.triangle) {
+				s.kept[at] = a^
+				old -= 1
+				continue
+			}
+		}
+		s.kept[at] = pop(news)
+	}
 }
 
 sort_kept :: proc(s: ^State, list: []Kept) {
@@ -279,11 +295,24 @@ find_pairs :: proc(s: ^State, dt: f32) -> bool {
 find_contacts :: proc(s: ^State, dt: f32) -> bool {
 	clear(&s.contacts)
 	near := s.def.metre * NEAR
-	begun := 0                    // the owner's first contact
-	owner := u32(0)
 	kept := 0
-	for pair, i in s.pairs {
-		if pair.owner != owner do owner, begun = pair.owner, len(s.contacts)
+	// The owners come by number already. With each one's pairs in order the contacts are too.
+	for begun := 0; begun < len(s.pairs); {
+		end := begun + 1
+		for end < len(s.pairs) && s.pairs[end].owner == s.pairs[begun].owner do end += 1
+		mine := s.pairs[begun:end]
+		begun = end
+		for x in 1 ..< len(mine) {
+			c := mine[x]
+			y := x
+			for y > 0 && before(s, c.owner, c.other, c.piece, c.on, 0, mine[y - 1].owner, mine[y - 1].other, mine[y - 1].piece, mine[y - 1].on, 0) {
+				mine[y] = mine[y - 1]
+				y -= 1
+			}
+			mine[y] = c
+		}
+	}
+	for pair in s.pairs {
 		a, b := &s.slots[pair.owner], &s.slots[pair.other]
 		margin := near + ahead(s, a, dt) + ahead(s, b, dt)
 		p, q := &a.pieces[pair.piece], &b.pieces[pair.on]
@@ -294,18 +323,6 @@ find_contacts :: proc(s: ^State, dt: f32) -> bool {
 			c.friction, c.bounce = root(p.friction * q.friction), max(p.bounce, q.bounce)
 			for t, k in found.touches[:found.n] do c.points[k] = {ra = t.at - a.centre, rb = t.at - b.centre, gap = t.gap}
 			if _, e := append(&s.contacts, c); e != nil do return false
-		}
-		if i + 1 < len(s.pairs) && s.pairs[i + 1].owner == owner do continue
-		// The owners come by number already, so only each one's own few have to be sorted.
-		mine := s.contacts[begun:]
-		for x in 1 ..< len(mine) {
-			c := mine[x]
-			y := x
-			for y > 0 && before(s, c.owner, c.other, c.piece, c.on, c.triangle, mine[y - 1].owner, mine[y - 1].other, mine[y - 1].piece, mine[y - 1].on, mine[y - 1].triangle) {
-				mine[y] = mine[y - 1]
-				y -= 1
-			}
-			if y != x do mine[y] = c
 		}
 	}
 	// What the same points pushed in the last step.
@@ -368,6 +385,7 @@ prepare :: proc(s: ^State) -> bool {
 	if resize(&s.movers, 1 + len(s.awake) + len(s.driven)) != nil do return false
 	if resize(&s.sorted, len(s.contacts)) != nil do return false
 	if resize(&s.batch, len(s.contacts)) != nil do return false
+	if room(&s.turns, len(s.contacts)) != nil || room(&s.wides, len(s.contacts) / 4) != nil do return false
 	if room(&s.resting, len(s.resting) + len(s.contacts)) != nil do return false
 	// Everything that rests may wake at once, when no memory can be asked for.
 	if room(&s.kept, len(s.resting) + len(s.contacts)) != nil do return false
@@ -445,8 +463,11 @@ solve :: proc(s: ^State, h: f32) {
 		return w / a, b / (1 + b), 1 / (1 + b)
 	}
 	swings := min(STIFF, 0.25 / h)
-	rate, share, less := soft(swings, h)
-	rate_0, share_0, less_0 := soft(2 * swings, h)        // the ground gives less
+	for &give, i in s.softness {
+		rate, share, less := soft(f32(1 + i) * swings, h)     // the ground gives less
+		give = {rate, share, less}
+	}
+	widen(s)
 	slop, out := s.def.metre * SLOP, s.def.metre * PUSH_OUT
 	fastest, most_spin := limits(s, h)
 
@@ -459,40 +480,25 @@ solve :: proc(s: ^State, h: f32) {
 			if b.link != 0 do x.loosening = turned(b.loosening, x.turn)
 		}
 		start_links(s, h)
-		for i in s.sorted {
-			c := &s.contacts[i]
+		for turn in s.turns {
+			if turn.wide {
+				start_wide(s, &s.wides[turn.at])
+				continue
+			}
+			c := &s.contacts[turn.at]
 			x, y := &s.movers[c.a], &s.movers[c.b]
 			for &p in c.points[:c.n] do if p.push != 0 do hit(x, y, &p, c.normal * p.push + c.t1 * p.rub[0] + c.t2 * p.rub[1])
 		}
 		for relax in ([2]bool{false, true}) {
 			for round in 0 ..< (ROUNDS if len(s.rows) > 0 else 1) {
-				solve_links(s, h, relax, rate_0, share_0, less_0)
-				for i in (s.sorted[:] if round == 0 else s.again[:]) {
-					c := &s.contacts[i]
-					x, y := &s.movers[c.a], &s.movers[c.b]
-					r, m, l := rate, share, less
-					if c.b == 0 || y.lightness == 0 do r, m, l = rate_0, share_0, less_0
-					// Rubbing first: what holds bodies apart has the last word.
-					for &p in c.points[:c.n] {
-						v := y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra)
-						new := p.rub - {dot(v, c.t1) * p.give_1, dot(v, c.t2) * p.give_2}
-						limit := c.friction * p.push
-						if long := new[0] * new[0] + new[1] * new[1]; long > limit * limit do new *= limit / root(long)
-						d := new - p.rub
-						p.rub = new
-						hit(x, y, &p, c.t1 * d[0] + c.t2 * d[1])
-					}
-					for &p in c.points[:c.n] {
-						gap := p.gap + slop + dot(c.normal, y.moved + cross(y.turned, p.rb) - x.moved - cross(x.turned, p.ra))
-						bias, mass, back := f32(0), f32(1), f32(0)
-						if gap > 0 do bias = gap / h                       // it may close in this sub-step, no more
-						else if !relax do bias, mass, back = max(gap * r, -out), m, l
-						v := dot(c.normal, y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra))
-						new := max(p.push - p.give_n * mass * (v + bias) - back * p.push, 0)
-						d := new - p.push
-						p.push, p.most = new, max(p.most, new)
-						hit(x, y, &p, c.normal * d)
-					}
+				solve_links(s, h, relax, s.softness[1][0], s.softness[1][1], s.softness[1][2])
+				if round > 0 {
+					for i in s.again do solve_one(s, &s.contacts[i], h, relax, slop, out)
+					continue
+				}
+				for turn in s.turns {
+					if turn.wide do solve_wide(s, &s.wides[turn.at], h, relax, slop, out)
+					else do solve_one(s, &s.contacts[turn.at], h, relax, slop, out)
 				}
 			}
 			if relax do continue
@@ -507,6 +513,7 @@ solve :: proc(s: ^State, h: f32) {
 		}
 		count_links(s, h * f32(s.def.sub_steps))
 	}
+	narrow(s)
 	defer for &x in s.movers[1:] do x.speed, x.spin = at_most(x.speed, fastest), at_most(x.spin, most_spin)
 	from := s.def.metre * BOUNCES_FROM
 	for i in s.sorted {

@@ -100,6 +100,7 @@ World :: struct {
 	lost:    int,            // things that left the world and were put back. Should stay 0
 	list:    [dynamic]ecs.Handle,
 	near:    [dynamic]physics.Handle,
+	shapes:  [dynamic]physics.Shape,
 }
 
 Cell :: struct {
@@ -174,6 +175,7 @@ destroy :: proc(w: ^World) {
 	delete(w.cells)
 	delete(w.list)
 	delete(w.near)
+	delete(w.shapes)
 	w^ = {}
 }
 
@@ -313,7 +315,8 @@ change_cell :: proc(w: ^World, object: ecs.Handle) -> Error {
 
 // ---- Cells
 
-// `ground` is lent until leave, the starts are only read. After an error nothing has changed. A visited cell comes from its records, whatever the starts say.
+// `ground` is lent until leave, the starts are only read. After an error nothing has changed. A visited cell comes from its records, whatever
+// the starts say, except what is rooted: that is ground and comes from them each time.
 enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Start, friction: f32 = 0.8) -> (err: Error) {
 	if w.bodies.impl == nil do return .Not_Ready
 	number := cells.number_of(cell)
@@ -327,15 +330,22 @@ enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Sta
 
 	if physics.lend_mesh(&w.bodies, number, ground) != .None do return .Bad_Value
 	defer if err != .None do physics.remove_mesh(&w.bodies, number)
-	shapes := [1]physics.Shape{{solid = physics.Mesh{number}, place = physics.HERE, friction = friction}}
+	clear(&w.shapes)
+	if _, e := append(&w.shapes, physics.Shape{solid = physics.Mesh{number}, place = physics.HERE, friction = friction}); e != nil do return .Out_Of_Memory
+	for s in starts do if s.rooted {
+		if s.what >= len(ROOTED) do return .Unknown_Thing
+		shape := ROOTED[s.what].shape
+		shape.place = {s.place.at + linalg.quaternion128_mul_vector3(s.place.turn, shape.place.at), s.place.turn}
+		if _, e := append(&w.shapes, shape); e != nil do return .Out_Of_Memory
+	}
 	oops: physics.Error
-	c.ground, oops = physics.create(&w.bodies, {number = number_of({room = number}), kind = .Fixed, place = physics.HERE, shapes = shapes[:]})
+	c.ground, oops = physics.create(&w.bodies, {number = number_of({room = number}), kind = .Fixed, place = physics.HERE, shapes = w.shapes[:]})
 	if oops != .None do return .Out_Of_Memory
 	defer if err != .None do physics.remove(&w.bodies, c.ground)
 
 	before := len(ecs.objects(&w.objects))
 	defer if err != .None do take_back(w, before)
-	if !c.visited do for s in starts do create(w, number, s) or_return
+	if !c.visited do for s in starts do if !s.rooted do create(w, number, s) or_return
 	for record in c.records {
 		if _, e := ecs.load(&w.objects, record); e != .None do return .Out_Of_Memory if e == .Out_Of_Memory else .Damaged
 	}
