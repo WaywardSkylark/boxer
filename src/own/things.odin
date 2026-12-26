@@ -17,6 +17,8 @@ Things :: struct {
     under:physics.Handle, // the thing the player stands on
     under_at:move.Vec, // and where it was then
     left:int, // of the time, in 1/60000 s
+    ride:^Ride, // the machine, from the first walk on
+    valley:^Valley, // for the ground under it
 }
 
 PLAYER :: 1 // the number of the player's body. Room 0, so no thing has it
@@ -59,6 +61,7 @@ carry :: proc(o:^Things,s:^move.State,space:move.Space) {
 }
 
 let_go :: proc(o:^Things) {
+    drop_ride(&o.ride)
     if o.world==nil do return
     things.destroy(o.world)
     free(o.world)
@@ -69,11 +72,16 @@ let_go :: proc(o:^Things) {
 after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
     if o.world==nil do return .None
     bodies:=&o.world.bodies
+    // A body that goes wherever the walk goes would knock the machine over. The walk still stops at it.
+    beside:=at_machine(o,s.pos)
+    if (input.noclip || beside) && o.player!=0 {
+        physics.remove(bodies,o.player)
+        o.player=0
+    }
     if input.noclip {
-        if o.player!=0 do physics.remove(bodies,o.player)
-        o.player,o.under=0,0
+        o.under=0
     } else {
-        if o.player==0 {
+        if o.player==0 && !beside {
             // A little smaller than the player: touching is the walk's affair.
             shapes:=[1]physics.Shape{{solid=physics.Box{{14,14,25}},place={at={0,0,3},turn=1},friction=0.2}}
             oops:physics.Error
@@ -99,7 +107,9 @@ after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
             }
             physics.set_motion(bodies,o.player,way/(f32(steps-i)*things.STEP),0)
         }
+        ride_before(o)
         things.step(o.world) or_return
+        ride_after(o)
     }
     return .None
 }
@@ -126,7 +136,7 @@ push :: proc(o:^Things,s:^move.State,input:move.Input) {
     bodies:=&o.world.bodies
     lo,hi:=move.Vec{-15,-15,-24},move.Vec{15,15,top(s)}
     hit,met:=physics.sweep(bodies,physics.Box{(hi-lo)/2},{at=s.pos+(lo+hi)/2,turn=1},dir,o.player)
-    if !met || hit.triangle>=0 || move.dot(dir,hit.normal)>-0.5 do return
+    if !met || hit.triangle>=0 || move.dot(dir,hit.normal)>-0.5 || mine(o,hit.body) do return // the machine would fall
     mass,centre,_:=physics.mass_of(bodies,hit.body)
     speed,_,_:=physics.motion_of(bodies,hit.body)
     lack:=PUSH_SPEED-move.dot(speed,dir)

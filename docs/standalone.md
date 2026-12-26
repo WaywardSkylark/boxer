@@ -29,6 +29,10 @@ accepts `noclip`, `showmove 1` for position, speed and frame time,
 Back on a controller changes between first and third person; the setting is
 `cg_thirdPerson`, and `bind v "toggle cg_thirdPerson"` puts it on a key.
 
+In a map in cells a machine that walks stands near the start. **X** on a controller or **E** (`ride`) gets on it when you are
+near, and off beside it. The left stick asks for its speed, the view for where it looks: it turns after you, slowly.
+When it has fallen you are put beside it, and the same button sets it up again. `cg_gauges` is 0 off, 1 simple or 2 full.
+
 A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
 after the walk (src/own/things.odin). With none near, the walk is the same to the bit.
 
