@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package things
+
+import "core:math"
+import "../lib/physics"
+
+// What there is. The place in this list is saved: never take one out or change the order, only add at the end.
+// shortcut: a table in the code, a file when somebody other than a programmer adds things.
+Entry :: struct {
+	name:   string,
+	kind:   physics.Kind,      // .Free gets a Loose, .Driven a Mover
+	count:  int,
+	shapes: [2]physics.Shape,
+}
+
+WOOD :: 0.02         // mass of a cubic unit: a crate of 1 metre weighs 655, only the ratios matter
+BARREL :: 1          // number of the hull
+
+@(rodata)
+CATALOGUE := [?]Entry{
+	{"crate", .Free, 1, {0 = {solid = physics.Box{{16, 16, 16}}, place = {turn = 1}, density = WOOD, friction = 0.6}}},
+	{"barrel", .Free, 1, {0 = {solid = physics.Hull{BARREL}, place = {turn = 1}, density = WOOD, friction = 0.5}}},
+	{"post", .Fixed, 1, {0 = {solid = physics.Box{{4, 4, 32}}, place = {turn = 1}, friction = 0.6}}},
+	{"lift", .Driven, 1, {0 = {solid = physics.Box{{48, 48, 4}}, place = {turn = 1}, friction = 0.8}}},
+}
+
+find_entry :: proc(name: string) -> (number: u32, ok: bool) {
+	for e, i in CATALOGUE do if e.name == name do return u32(i), true
+	return 0, false
+}
+
+// Eight sides: it rolls, and comes to rest.
+@(private)
+add_solids :: proc(w: ^physics.World) -> physics.Error {
+	points: [16][3]f32
+	for &p, i in points {
+		a := f32(i / 2) * math.TAU / 8
+		p = {12 * math.cos(a), 12 * math.sin(a), 16 if i % 2 == 0 else -16}
+	}
+	return physics.add_hull(w, BARREL, points[:])
+}
