@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package own
+
+import "core:math"
+import "core:math/linalg"
+import "../lib/cells"
+import "../lib/ecs"
+import "../lib/physics"
+import "../protocol"
+import sh "../shell"
+import "../things"
+import "../walker"
+import "move"
+
+// The machine that walks, in a map in cells, and the player on it. It goes in the steps of the things, on the same ground, and
+// knows nothing of the player but the sticks. While someone rides, the walk stands still and the player's place is the rider's.
+Ride :: struct {
+    design:walker.Design,
+    machine:walker.Machine,
+    here:bool, // its bodies are in the world
+    kept:[]byte, // or they are here, while the ground under it may be gone
+    home:move.Vec, // it is put near there when it has never been in the world, or fell out of it
+    yaw:f32,
+
+    on:bool, // the player is on it
+    down:bool, // it fell and only lies there, until it is set up
+    lying:int, // steps since then
+    wish:walker.Wish,
+    turns:bool, // it was asked to look where the player looks, and doesn't yet
+    pressed:bool, // the button, since the last picture
+    refused:i32, // milliseconds to go on saying that there is no room
+
+    was,now:[walker.BODIES]physics.Place, // before the last step and after it: pictures show something in between
+    seat:move.Vec, // what the camera follows, without the sway of the steps
+    // What it did in the steps since the last picture, in order. Sounds need all of them, gauges the newest.
+    steps:[MOST_STEPS]walker.Report,
+    count:int,
+    report:walker.Report, // the newest
+}
+
+MACHINE :: 1<<61 // number of its first body, and joint. No cell has such a room
+RODS :: 0.5 // metres they are out when it is set up
+NEAR_IT :: 3*things.METRE // from here the button is for the machine
+LEAD :: 60 // degrees the view may be ahead of the machine
+FAR_OFF :: 8192 // the ground is there for twice this
+THROWN :: 45 // steps after a fall until the player is off it
+METRE :: things.METRE
+
+ride_button :: proc(s:^Session) {
+    if s.page==.Walk && s.space.things!=nil && s.space.things.ride!=nil do s.space.things.ride.pressed=true
+}
+
+@(private)
+end_ride :: proc(o:^Things) {
+    if o.ride==nil do return
+    delete(o.ride.kept)
+    free(o.ride)
+    o.ride=nil
+}
+
+// Before the walk. True when the player rides: then there is none.
+@(private)
+ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
+    o:=s.space.things
+    if o==nil || o.world==nil do return false
+    if o.ride==nil {
+        o.valley=s.valley
+        ahead:=move.axes(s.yaw,0)
+        o.ride=new_clone(Ride{design=walker.HARE,home=s.player.pos+ahead[0]*(6*METRE)+ahead[1]*(1.5*METRE),yaw=s.yaw})
+    }
+    r:=o.ride
+    r.refused=max(r.refused-i32(ms),0)
+    there_or_not(s,r)
+    pressed:=r.pressed
+    r.pressed=false
+    r.wish={}
+    if pressed && r.here && !s.noclip {
+        switch {
+        case r.on: get_off(s,r)
+        case length2(s.player.pos-middle_of(r))>NEAR_IT:
+        case r.down: set_up(s,r,middle_of(r))
+        case: get_on(s,h,r)
+        }
+    }
+    if r.on && r.lying>THROWN do get_off(s,r)
+    if !r.on do return false
+
+    s.noclip=false
+    r.wish.move={clamp(f64(cmd.forwardmove)/127,-1,1),clamp(-f64(cmd.rightmove)/127,-1,1)}
+    look(s,h,r)
+    if after(o,&s.player,{ms=ms,noclip=true})!=.None do s.valley.broken=true
+    if !r.here { r.on=false; return true }
+    sit(s,r,ms)
+    return true
+}
+
+// Turning to where the player looks. The view goes ahead, as far as LEAD, and the machine follows: so the picture is as steady as
+// the player's hand, and stick and mouse are the same.
+@(private="file")
+look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
+    START,ENOUGH :: 8,2 // degrees. In between it stays as it is, or it would tread in place for every glance
+    SLOWS :: 0.7 // of what it could: it must not swing past
+    to:=r.report.ahead
+    // Its nose swings with each step, the wished heading doesn't.
+    if r.machine.gait.walks do to.xy=r.machine.gait.heading
+    nose:=f32(math.to_degrees(math.atan2(to.y,to.x)))
+    off:=math.remainder(s.yaw-nose,360)
+    if abs(off)>LEAD {
+        back:=clamp(off,-LEAD,LEAD)-off
+        s.yaw+=back
+        h.angles.y+=back
+        off+=back
+    }
+    if abs(off)>START do r.turns=true
+    if abs(off)<ENOUGH do r.turns=false
+    if !r.turns && !(r.machine.gait.walks && r.wish.move!=0) do return
+    most:=r.design.gait.turning
+    fast:=math.sqrt(2*SLOWS*r.design.gait.gaining*f64(math.to_radians(abs(off))))
+    r.wish.look.x=math.copy_sign(min(fast/most,1),f64(off))
+}
+
+@(private="file")
+get_on :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
+    r.on,r.turns=true,false
+    // It looks where the machine looks.
+    yaw:=f32(math.to_degrees(math.atan2(r.report.ahead.y,r.report.ahead.x)))
+    h.angles.y+=yaw-s.yaw
+    s.yaw=yaw
+    r.seat=between(r,0,0).at
+    sit(s,r,0)
+}
+
+// The rider's place, for the cells, the camera and what comes after.
+@(private="file")
+sit :: proc(s:^Session,r:^Ride,ms:int) {
+    SMOOTH,SMOOTH_UP :: 250,400 // milliseconds
+    p:=between(r,0,s.space.things.left)
+    way:=p.at-r.seat
+    r.seat.xy+=way.xy*(f32(ms)/f32(ms+SMOOTH))
+    r.seat.z+=way.z*(f32(ms)/f32(ms+SMOOTH_UP))
+    s.player={pos=p.at,velocity={f32(r.report.speed.x),f32(r.report.speed.y),f32(r.report.speed.z)}*METRE}
+}
+
+// Beside it, on the ground, never inside something and not through a wall. When there is no such place the player stays on.
+@(private="file")
+get_off :: proc(s:^Session,r:^Ride) {
+    o:=s.space.things
+    alone:=s.space
+    alone.things=nil
+    yaw:=math.to_degrees(math.atan2(r.report.ahead.y,r.report.ahead.x))
+    axis:=move.axes(f32(yaw),0)
+    from:=middle_of(r)
+    for far in ([3]f32{1.3,2.1,3}) do for dir in ([8]move.Vec{axis[1],-axis[1],-axis[0],axis[0],axis[1]-axis[0],-axis[1]-axis[0],axis[1]+axis[0],-axis[1]+axis[0]}) {
+        to:=from+move.unit(dir)*(far*METRE)
+        if t:=trace(&alone,from,to,{-4,-4,-4},{4,4,4});t.solid || t.fraction<1 do continue
+        up:=trace(&alone,to,to+{0,0,METRE},{-4,-4,-4},{4,4,4})
+        above:=up.end-{0,0,32}
+        if trace(&s.space,above,above,{-15,-15,-24},{15,15,32}).solid do continue
+        t:=trace(&s.space,above,above-{0,0,4*METRE},{-15,-15,-24},{15,15,32})
+        if t.solid || t.fraction==1 || t.normal.z<0.7 do continue
+        // Not on a part of the machine either.
+        hit,met:=physics.sweep(&o.world.bodies,physics.Box{{15,15,28}},{at=t.end+{0,0,4},turn=1},{0,0,-1})
+        if met && mine(o,hit.body) do continue
+        s.player={pos=t.end}
+        r.on=false
+        return
+    }
+    r.refused=2000
+}
+
+// A new one, upright and with everything full, at the free place nearest to `at`.
+@(private="file")
+set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
+    o:=s.space.things
+    old:=r^
+    alone:=s.space
+    alone.things=nil
+    // Where it lies it isn't in its own way.
+    parts:[walker.BODIES]physics.Handle
+    if r.here do for &p,i in parts do p,_=physics.find(&o.world.bodies,MACHINE+u64(i))
+    room :: proc(s:^Session,alone:^Space,own:[]physics.Handle,at:move.Vec)->(ground:move.Vec,ok:bool) {
+        t:=trace(alone,at+{0,0,METRE},at-{0,0,6*METRE},{-16,-16,0},{16,16,8})
+        if t.solid || t.fraction==1 || t.normal.z<0.95 || length2(t.end-s.player.pos)<1.8*METRE do return
+        // From above the feet: the ground needn't be flat.
+        middle:=t.end+{0,0,1.8*METRE}
+        if wall:=trace(alone,middle,middle,{-42,-42,-44},{42,42,44});wall.solid do return
+        found:[32]physics.Handle
+        n:=physics.overlap(&s.space.things.world.bodies,physics.Box{{42,42,44}},{middle,1},found[:])
+        if n>len(found) do return
+        for f in found[:n] do if !mine(s.space.things,f) do return
+        return t.end,true
+    }
+    where_to:move.Vec
+    found:=false
+    search: for far in ([4]f32{0,1.5,3,5}) do for k in 0..<8 {
+        axis:=move.axes(f32(k)*45,0)
+        where_to,found=room(s,&alone,parts[:],at+axis[0]*(far*METRE))
+        if found do break search
+    }
+    if !found { r.refused=2000; return false }
+    if old.here do physics.remove_part(&o.world.bodies,parts[:])
+    r^={design=old.design,home=old.home,yaw=old.yaw}
+    up:=f32(walker.height_over_ground(&r.design,RODS))*METRE
+    turn:=linalg.quaternion_angle_axis_f32(math.to_radians(r.yaw),{0,0,1})
+    if walker.build(&r.machine,&o.world.bodies,&r.design,MACHINE,{where_to+{0,0,up},turn},METRE,RODS)!=.None do return false
+    r.here=true
+    places(o,r,&r.now)
+    r.was=r.now
+    r.report.at=metres(r.now[0].at)
+    ahead:=linalg.quaternion128_mul_vector3(turn,[3]f32{1,0,0})
+    r.report.ahead={f64(ahead.x),f64(ahead.y),0}
+    return true
+}
+
+// Its ground comes and goes with the player. Far off it is only a save, and goes on from that.
+@(private="file")
+there_or_not :: proc(s:^Session,r:^Ride) {
+    o:=s.space.things
+    bodies:=&o.world.bodies
+    if r.on do return
+    if r.here {
+        far:=length2(middle_of(r)-s.player.pos)
+        lost:=r.now[0].at.z<o.world.def.floor
+        if far<FAR_OFF*1.2 && !lost do return
+        parts:[walker.BODIES]physics.Handle
+        for &p,i in parts do p,_=physics.find(bodies,MACHINE+u64(i))
+        if !lost {
+            data,err:=physics.save_part(bodies,parts[:])
+            if err!=.None do return
+            r.kept=data
+        }
+        physics.remove_part(bodies,parts[:])
+        r.here=false
+        return
+    }
+    at:=r.kept!=nil ? middle_of(r) : r.home
+    if length2(at-s.player.pos)>FAR_OFF do return
+    if _,ground:=physics.ray(bodies,at+{0,0,METRE},{0,0,-8*METRE});!ground do return
+    if r.kept==nil {
+        set_up(s,r,r.home)
+        r.refused=0
+        return
+    }
+    if _,err:=physics.load_part(bodies,r.kept);err!=.None do return
+    delete(r.kept)
+    r.kept,r.here=nil,true
+}
+
+// ---- In the steps of the things
+
+@(private)
+ride_before :: proc(o:^Things) {
+    r:=o.ride
+    if r==nil || !r.here do return
+    DT :: 1.0/things.STEPS_A_SECOND
+    m,w,d:=&r.machine,&o.world.bodies,&r.design
+    poses:[walker.LEGS]walker.Pose
+    if !r.down { poses=walker.steer(m,w,d,r.wish,DT,METRE) }
+    else do for &p in poses do p={free={.Sideways,.Turn,.Forward,.Slide,.Ankle},order={lock=true}} // no motor does anything
+    if walker.before(m,w,d,&poses,DT,METRE)!=.None do r.down=true
+}
+
+@(private)
+ride_after :: proc(o:^Things) {
+    r:=o.ride
+    if r==nil || !r.here do return
+    DT :: 1.0/things.STEPS_A_SECOND
+    walker.after(&r.machine,&o.world.bodies,&r.design,DT,METRE)
+    walker.look(&r.report,&r.machine,&o.world.bodies,&r.design,grip_of,o,DT,METRE)
+    if r.count<len(r.steps) {
+        r.steps[r.count]=r.report
+        r.count+=1
+    }
+    r.was=r.now
+    places(o,r,&r.now)
+    // Also when it sits on the ground with its legs folded away.
+    LOW :: 0.7 // metres from the hips to the lower foot
+    if r.report.fallen || r.report.at.z-min(r.report.feet[0].at.z,r.report.feet[1].at.z)<LOW do r.down=true
+    r.lying=r.down ? r.lying+1 : 0
+}
+
+// The friction of what a foot stands on.
+@(private)
+grip_of :: proc(data:rawptr,on:u64)->f64 {
+    o:=cast(^Things)data
+    room,number:=u32(on>>32),u32(on)
+    if number==0 {
+        if o.valley==nil do return 0.8
+        e,_:=entry_of(o.valley,cells.cell_of(room))
+        return e!=nil && e.things!=nil ? f64(e.things.friction) : 0.8
+    }
+    thing,found:=ecs.find(&o.world.objects,{room,number})
+    if !found do return 0.2 // the player
+    kind,_:=ecs.get(&o.world.objects,thing,o.world.thing)
+    return f64(things.CATALOGUE[kind.number].shapes[0].friction)
+}
+
+// ---- Places
+
+// Nearer than its feet can be.
+@(private)
+at_machine :: proc(o:^Things,at:move.Vec)->bool { return o.ride!=nil && o.ride.here && length2(at-middle_of(o.ride))<2.5*METRE }
+
+@(private="file")
+places :: proc(o:^Things,r:^Ride,out:^[walker.BODIES]physics.Place) {
+    for &p,i in out {
+        body,_:=physics.find(&o.world.bodies,MACHINE+u64(i))
+        p,_=physics.place_of(&o.world.bodies,body)
+    }
+}
+
+// Where a body is in this picture: a step behind, and even, whatever time a picture takes.
+@(private)
+between :: proc(r:^Ride,body,left:int)->physics.Place {
+    part:=clamp(f32(left)/1000,0,1)
+    a,b:=r.was[body],r.now[body]
+    return {math.lerp(a.at,b.at,part),linalg.quaternion_nlerp(a.turn,linalg.dot(a.turn,b.turn)<0 ? -b.turn : b.turn,part)}
+}
+
+@(private="file")
+middle_of :: proc(r:^Ride)->move.Vec { return r.now[0].at }
+@(private)
+mine :: proc(o:^Things,body:physics.Handle)->bool {
+    number,_:=physics.number_of(&o.world.bodies,body)
+    return number>=MACHINE && number<MACHINE+walker.BODIES
+}
+@(private="file")
+length2 :: proc(v:move.Vec)->f32 { return math.sqrt(v.x*v.x+v.y*v.y) }
+@(private="file")
+metres :: proc(v:move.Vec)->[3]f64 { return {f64(v.x),f64(v.y),f64(v.z)}/METRE }

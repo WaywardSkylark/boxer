@@ -110,6 +110,7 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
 }
 
 tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
+    if o:=s.space.things;o!=nil && o.ride!=nil do o.ride.count=0
     if s.page!=.Walk || h.catcher!=0 do return
     ms:=clamp(elapsed,0,200)
     s.time+=i32(ms)
@@ -119,6 +120,7 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     s.yaw=f32(i16(cmd.angles.y))*(360.0/65536)
     if pitch!=i16(cmd.angles.x) do h.angles.x=s.pitch
     if hold(s) do return
+    if ride(s,h,cmd,ms) do return
     input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
         axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
     things:=s.space.things
@@ -141,12 +143,14 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     draw_things(s.valley)
     axis:=move.axes(s.yaw,s.pitch)
     eye:=s.player.pos+move.Vec{0,0,move.eye(s.player)}
-    if sh.enabled(h,"cg_thirdPerson") && s.space.world!=nil {
+    if riding(s) { eye=ride_eye(s,h,axis) }
+    else if sh.enabled(h,"cg_thirdPerson") && s.space.world!=nil {
         head:=eye
         eye=behind(&s.space,head,axis)
         // From closer the camera would be inside it.
         if move.length(eye-head)>40 do draw_figure(s,r) or_return
     }
+    draw_ride(s,r,riding(s) && !sh.enabled(h,"cg_thirdPerson")) or_return
     fov:=clamp(sh.value(h,"cg_fov"),60,130)
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,
         view_origin=eye,view_axis=axis,

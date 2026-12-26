@@ -70,6 +70,10 @@ own_settings :: proc(p:^Program)->core.Kind {
         }
     }
     if !p.own.missing_game do return .None
+    c.register(con,"ride",proc(con:^c.Console,args:[]string)->core.Kind {
+        own.ride_button(&owner(con.host).own.session)
+        return .None
+    })
     c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
         p:=owner(con.host)
         if p.own.walking { p.own.session.noclip=!p.own.session.noclip }
@@ -86,6 +90,7 @@ own_bindings :: proc(h:^sh.Shell) {
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
+        {"e","ride"},{"PAD0_X","ride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
         {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
@@ -251,6 +256,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
         own.view(s,&m.render,&m.config,h) or_return
     }
     own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
+    own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height)) or_return
     present(p) or_return
     pump(p)
     return .None
