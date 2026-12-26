@@ -3,6 +3,7 @@ package network
 
 import "core:testing"
 import c "../console"
+import "../core"
 import p "../protocol"
 
 @(test)
@@ -11,6 +12,9 @@ packet_diagnostics :: proc(t:^testing.T) {
     defer delete(out)
     con:=new(c.Console)
     defer free(con)
+    errors:core.Errors
+    c.init(con,&errors)
+    defer c.destroy(con)
     con.host=&out
     con.print=proc(h:rawptr,line:string) { c.replace(cast(^string)h,line) }
     ch:=p.Channel{incoming=4,client=true,dropped=2}
