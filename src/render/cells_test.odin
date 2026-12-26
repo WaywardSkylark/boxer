@@ -40,7 +40,10 @@ cell_lifetime :: proc(t:^testing.T) {
 	testing.expect(t,cell_ready(r,id) && slot.mesh.vertices==nil && !slot.visible && show_cell(r,id,true))
 	slot.busy={true,true}
 	testing.expect(t,remove_cell(r,id) && !cell_ready(r,id) && !remove_cell(r,id))
+	testing.expect(t,!slot.visible)
+	draw_cells(r,nil,&ms.Camera{})
 	collect_cells(store,0)
+	draw_cells(r,nil,&ms.Camera{})
 	testing.expect(t,len(store.slots)==1)
 	other,_:=add_cell(r,mesh)
 	testing.expect(t,store.slots[1].offset==84 && remove_cell(r,other))

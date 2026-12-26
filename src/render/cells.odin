@@ -55,6 +55,7 @@ remove_cell :: proc(r:^Renderer,h:Cell_Handle)->bool {
 	for slot in r.level.cells.slots {
 		if slot.id!=h {continue}
 		slot.mesh={}
+		slot.visible=false
 		slot.id=0
 		return true
 	}
@@ -136,7 +137,7 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 		m:=ms.material(scene.owner,part.material)
 		if m==nil {return 0,.Invalid}
 		g:=&m.group
-		if g.program.count!=1 || g.program.sort!=3 || g.program.deform_count!=0 || !ms.fixed_stage(&g.program.stages[0]) {return 0,.Invalid}
+		if g.program.offset || g.program.count!=1 || g.program.sort!=3 || g.program.deform_count!=0 || !ms.fixed_stage(&g.program.stages[0]) {return 0,.Invalid}
 		draws[i]={part.first,part.count,g.passes[0].mode,g.passes[0].pictures[0]}
 	}
 	count:=len(mesh.parts)
