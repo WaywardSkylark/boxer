@@ -75,10 +75,12 @@ Loss :: enum u8 {
 	Lock,                  // it slips when the spring is at its end
 	Damping,               // in the legs' sliders
 	Stops,                 // joints that came to their end
+	Give,                  // joints and ground give some millimetres while the load changes, and physics moves the bodies there
+	                       // without counting it as speed. Goes with the square of that way, finer sub-steps change nothing
 }
 Book :: struct {
 	motors, legs: f64,          // given to the bodies, less what those gave back
-	lost:         [Loss]f64,    // each only grows, but .Stops: a motor that presses against one gets back there what it gives
+	lost:         [Loss]f64,    // each only grows, but .Stops, where a motor that presses gets back what it gives, and .Give within a landing
 	rounding:     f64,          // the leg's force is a straight line within a step, the air's isn't
 }
 
@@ -199,7 +201,8 @@ after_step :: proc "contextless" (p: ^Power, d: ^Power_Def, lengths, work: [LEGS
 	for &leg, i in p.legs {
 		had := in_cylinder(d, leg) + in_spring(d, leg)
 		rod := rod_at(d, leg, lengths[i])
-		if leg.locked && rod < leg.rod {
+		slips := leg.locked && rod < leg.rod
+		if slips {
 			// The lock let the rod follow under all of the spring's force. What didn't go into the air is heat.
 			behind := in_cylinder(d, leg)
 			heat := d.spring * (rod - lengths[i]) * (leg.rod - rod)
@@ -211,7 +214,9 @@ after_step :: proc "contextless" (p: ^Power, d: ^Power_Def, lengths, work: [LEGS
 		leg.rod, leg.length = rod, lengths[i]
 		gave := had - in_cylinder(d, leg) - in_spring(d, leg)
 		p.book.legs += work[i]
-		p.book.rounding += gave - work[i]
+		// Behind a lock that holds, the force is that straight line exactly: what is missing then isn't rounding.
+		if leg.locked && !slips do p.book.lost[.Give] += gave - work[i]
+		else do p.book.rounding += gave - work[i]
 	}
 }
 

@@ -236,7 +236,7 @@ books_close_over_a_long_run :: proc(t: ^testing.T) {
 		if i >= 9_000 && i < 9_600 do orders[i - 9_000] = {order, turn}
 		before := s.p.book.lost
 		run(&s, order, turn)
-		for l, which in s.p.book.lost do if l < before[which] - 1e-6 {
+		for l, which in s.p.book.lost do if which != .Give && l < before[which] - 1e-6 {
 			testing.expectf(t, false, "step %v: %v gave back %v J", i, which, before[which] - l)
 			return
 		}
