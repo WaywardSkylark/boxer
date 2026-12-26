@@ -26,6 +26,7 @@ Scene :: struct {
 	copies:Copy_State,
 	owner:^Game,
 	reverse_depth:bool,
+	pack_unfogged:bool,
 	settings:Settings,
 	collision:^world.World,
 	log:^con.Console,

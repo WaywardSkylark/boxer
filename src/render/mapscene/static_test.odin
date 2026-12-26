@@ -164,3 +164,36 @@ reverse_exit_plane :: proc(t:^testing.T) {
 		}
 	}
 }
+
+@(test)
+unfogged_water :: proc(t:^testing.T) {
+	w:=world.World{models=[]world.Model{{surfaces=1}},surfaces=[]world.Surface{{}}}
+	s:=Scene{w=&w}
+	defer destroy(&s)
+	s.faces=make([]Face,1)
+	s.faces[0]={picture=0,count=1}
+	append(&s.vertices,Vertex{uv={0.25,0.75}})
+	append(&s.groups,Group{fog= -1,fog_mode= -1})
+	g:=&s.groups[0]
+	g.program.count=1
+	g.program.sort=9
+	p:=&g.program.stages[0]
+	p^={tc=.Texture,rgb=.Identity,alpha=.Const,color={255,255,255,127},adjust=.Alpha}
+	g.passes[0].pictures[0]=WHITE
+	check :: proc(t:^testing.T,s:^Scene,want:int) {
+		out:=pack_world(s)
+		defer delete(out)
+		testing.expect(t,len(out)==want)
+		if len(out)>0 {
+			testing.expect(t,out[0].uv==s.vertices[0].uv && out[0].color[3]==127)
+		}
+	}
+	check(t,&s,0)
+	s.pack_unfogged=true
+	check(t,&s,1)
+	g.fog=0
+	check(t,&s,0)
+	g.fog= -1
+	p.alpha=.Wave
+	check(t,&s,0)
+}

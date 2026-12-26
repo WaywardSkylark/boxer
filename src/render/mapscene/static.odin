@@ -5,8 +5,8 @@ import sh "../script"
 
 // Only world passes with invariant vertex inputs can be baked. A remap
 // is checked at draw time, including remaps to another baked material.
-fixed_stage :: proc(p:^sh.Stage) -> bool {
-	if p.video || p.animation>1 || p.adjust!=.None {return false}
+fixed_stage :: proc(p:^sh.Stage,unfogged:=false) -> bool {
+	if p.video || p.animation>1 || (!unfogged && p.adjust!=.None) {return false}
 	if p.tc==.Environment || p.tc==.Fog {return false}
 	if p.rgb==.Entity || p.rgb==.Inverse_Entity || p.rgb==.Diffuse || p.rgb==.Wave || p.rgb==.Fog {return false}
 	if p.alpha==.Entity || p.alpha==.Inverse_Entity || p.alpha==.Specular || p.alpha==.Portal || p.alpha==.Wave {return false}
@@ -50,7 +50,9 @@ pack_world :: proc(s:^Scene) -> []Draw_Vertex {
 		if counts[j]<=0 || program.sort==1 || program.deform_count!=0 {continue}
 		for &p,i in program.stages[:program.count] {
 			g.passes[i].fixed=0
-			if !fixed_stage(&p) {continue}
+			// Blending selects a fog adjustment even on clear water.
+			// write_stage only applies it to surfaces inside a fog volume.
+			if !fixed_stage(&p,s.pack_unfogged && g.fog<0) {continue}
 			g.passes[i].fixed=total+1
 			total+=counts[j]
 			g.fixed_count+=1
