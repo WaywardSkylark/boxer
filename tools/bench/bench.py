@@ -246,10 +246,12 @@ def read(path):
 
 
 def verdict(a, b):
-    floor = .03 * median(a)
-    if median(a)-median(b) > floor and max(b) < min(a):
+    if min(a) <= 0 or min(b) <= 0:
+        return "no verdict (timer resolution)"
+    floor = max(.03, max(a)/min(a)-1) * median(a)
+    if median(a)-median(b) > floor:
         return "faster"
-    if median(b)-median(a) > floor and min(b) > max(a):
+    if median(b)-median(a) > floor:
         return "slower"
     return "within noise"
 
@@ -262,7 +264,7 @@ def compare_case(case, a, b):
     check(not case.startswith("wall-"), "ordinary clock is not repeatable")
     check(all(x["checksum"] == a[0]["checksum"] for x in a+b), "checksum mismatch")
     order = sorted((r["start"], i) for i, group in enumerate((a,b)) for r in group)
-    check(len(a) == len(b) >= 3, "need at least three pairs")
+    check(len(a) == len(b) >= 5, "need at least five pairs")
     check(all(x[0] < y[0] and x[1] != y[1] for x,y in zip(order,order[1:])),
           "launches must alternate")
     main = "tick_ms" if case.startswith("server-") else "interval_ms"
@@ -277,6 +279,8 @@ def compare_case(case, a, b):
         if key in a[0]["metrics"]:
             print(f"  p99 {median(samples(a,'p99')):.6g} -> {median(samples(b,'p99')):.6g}", end="")
         if key == main:
+            if min(old) > 0:
+                print(f"  threshold {max(3, 100*(max(old)/min(old)-1)):.2f}%", end="")
             print(f"  range {min(old):.5g}..{max(old):.5g} / {min(new):.5g}..{max(new):.5g}",
                   verdict(old,new), end="")
         print()
@@ -303,7 +307,7 @@ def main():
     cli.add_argument("--out", type=Path, default=OUT/"results")
     cli.add_argument("--against", type=Path, help="other checkout's built bench directory")
     cli.add_argument("--case", choices=CASES, action="append")
-    cli.add_argument("--repeats", type=int, default=3)
+    cli.add_argument("--repeats", type=int, default=5)
     flags = cli.add_mutually_exclusive_group()
     flags.add_argument("--build-only", action="store_true")
     flags.add_argument("--no-build", action="store_true")

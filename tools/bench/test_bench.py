@@ -34,25 +34,28 @@ class Reports(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench.parse("server-8",text,1)
 
-    def test_noise_floor_and_overlap(self):
+    def test_noise_floor_and_old_spread(self):
         v = bench.verdict
         self.assertEqual(v([100]*3,[97]*3),"within noise")
-        self.assertEqual(v([100,100,94],[92,93,95]),"within noise")
+        self.assertEqual(v([100,100,94],[95,96,96]),"within noise")
+        self.assertEqual(v([100,100,127],[120]*3),"within noise")
+        self.assertEqual(v([100,100,127],[132]*3),"slower")
+        self.assertIn("no verdict",v([0]*5,[1]*5))
         self.assertEqual(v([100]*3,[90]*3),"faster")
         self.assertEqual(v([100]*3,[110]*3),"slower")
 
     def test_compare_requires_independent_matching_pairs(self):
         row = bench.parse("fixed-q3dm8", self.scene(), 1)
-        rows = [dict(row, start=i, machine=["test"], build={}) for i in range(6)]
+        rows = [dict(row, start=i, machine=["test"], build={}) for i in range(10)]
         def compare(a,b):
             with contextlib.redirect_stdout(io.StringIO()):
                 bench.compare_case(row["case"],a,b)
         a,b = rows[::2], rows[1::2]
         compare(a,b)
         with self.assertRaisesRegex(ValueError,"alternate"):
-            compare(rows[:3],rows[3:])
-        with self.assertRaisesRegex(ValueError,"three pairs"):
-            compare(a[:2],b[:2])
+            compare(rows[:5],rows[5:])
+        with self.assertRaisesRegex(ValueError,"five pairs"):
+            compare(a[:4],b[:4])
         for key in ("machine","seed","settings","gpu","checksum","build"):
             with self.assertRaises(ValueError):
                 compare(a,[dict(b[0],**{key: None}),*b[1:]])

@@ -18,7 +18,7 @@ tools/bench/run.sh GAME --out build/baseline
 tools/bench/run.ps1 GAME --out build/baseline
 ```
 
-One command builds both speed binaries, runs three independent launches per
+One command builds both speed binaries, runs five independent launches per
 fixed workload and one ordinary-clock launch per map. Allow several minutes
 for the suite. Each measured process has a 59 second timeout. Use
 `--build-only` first and then `--no-build --case fixed-q3dm8 --repeats 1`
@@ -38,7 +38,7 @@ tools/bench/run.sh compare build/pair/old build/pair/new
 
 The same arguments work with run.ps1. Keep the two build directories
 separate. The runner checks executable hashes against the build manifests.
-Each JSON file describes one process. Compare requires at least three
+Each JSON file describes one process. Compare requires at least five
 alternating old/new pairs per fixed case on the same system with matching
 workloads, driver and result checksums. It exits unsuccessfully if a fixed
 case cannot be compared. Wall-clock scenes are always excluded.
@@ -46,9 +46,12 @@ case cannot be compared. Wall-clock scenes are always excluded.
 For each phase the figures are the median of launch medians and the median
 of launch p99s (nearest rank within each process). Changes are relative to
 old, so negative means less time. Only the whole frame or server tick gets a
-speed verdict. Its median must change by more than 3% and the ranges of the
-launch medians must be disjoint. Overlap counts as within noise. This is a
-conservative rule of thumb, not a confidence interval. Phase medians need
+speed verdict. Compare the medians of the launch medians. The absolute
+percentage change must exceed the larger of 3% and the old build's spread
+in these same pairs (slowest old launch median divided by fastest, minus
+one, as a percentage). For example, a 27% dedicated server spread makes
+a 20% change inconclusive. A zero median due to timer resolution also
+prevents a verdict. This rule of thumb gives no confidence interval. Phase medians need
 not sum to the median interval. Peak working set in MiB and load time in ms
 are single observations per process. They depend strongly on cache state.
 
