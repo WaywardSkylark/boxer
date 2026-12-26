@@ -613,3 +613,49 @@ skirmish_team_before_first_move :: proc(t:^testing.T) {
     client_command(s,cl,"team Red")
     testing.expect(t,team_commands==1)
 }
+
+@(test)
+remote_primed_commands :: proc(t:^testing.T) {
+    e:core.Engine
+    s:=new(Server)
+    defer free(s)
+    testing.expect(t,init(s,&e,nil,1)==.None)
+    defer destroy(s)
+    testing.expect(t,begin_level(s,"arena",123,25)==.None)
+    s.level.loading=false
+    from,_:=net.parse("192.0.2.1:29000")
+    token:=issue(s,from)
+    text:[256]byte
+    info:=fmt.bprintf(text[:],"\\protocol\\71\\challenge\\%d\\qport\\7\\name\\unit",token)
+    testing.expect(t,connect(s,from,info)==.None)
+    cl:=&s.clients[0]
+    testing.expect(t,prime(s,cl)==.None && cl.state==.Primed && cl.address.address!=nil)
+    commands:=0
+    s.host=&commands
+    s.event=proc(s:^Server,kind:Event,n:int)->(i32,core.Kind) {
+        if kind==.Command && s.clients[n].state==.Primed && len(s.args)==2 &&
+           s.args[0]=="team" && s.args[1]=="Red" {
+            (cast(^int)s.host)^+=1
+        }
+        return 0,.None
+    }
+    remote:=p.Channel{client=true,outgoing=1,challenge=token,qport=7}
+    // The first game command arrives before movement. Flood protection
+    // still acknowledges the second command without passing it to the game.
+    for now,i in ([3]int{0,999,1000}) {
+        s.now=now
+        data,buf:[1400]byte
+        m:=p.Message{data=data[:]}
+        p.write_bits(&m,s.level.id,32)
+        p.write_bits(&m,cl.gamestate,32)
+        p.write_bits(&m,0,32)
+        p.write_bits(&m,4,8)
+        p.write_bits(&m,i32(i+1),32)
+        p.write_string(&m,"team Red")
+        p.write_bits(&m,5,8)
+        d,status:=p.transmit(&remote,data[:p.size(&m)],buf[:])
+        testing.expect(t,status==.Complete && packet(s,from,d)==.None)
+        testing.expect(t,cl.received==i32(i+1))
+        testing.expect(t,commands==(i==2 ? 2 : 1))
+    }
+}
