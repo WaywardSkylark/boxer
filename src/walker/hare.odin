@@ -24,7 +24,7 @@ HARE_POWER :: Power_Def {
 HARE_HIP_FORWARD  :: Motor_Def{torque = 1500, fastest = 12, heat = 3000}
 HARE_HIP_SIDEWAYS :: Motor_Def{torque = 1500, fastest = 12, heat = 3000}
 HARE_HIP_TURN     :: Motor_Def{torque = 500, fastest = 12, heat = 1000}
-HARE_ANKLE        :: Motor_Def{torque = 800, fastest = 12, heat = 1600}
+HARE_ANKLE        :: Motor_Def{torque = 800, fastest = 12, heat = 1600}     // with 400 it only comes back from a lean of about 3.5 degrees
 
 HARE :: Design {
 	power   = HARE_POWER,
@@ -43,11 +43,11 @@ HARE :: Design {
 	hip     = 0.35,
 	ankle   = 1.08,
 	joints  = {
-		.Sideways = {HARE_HIP_SIDEWAYS, -0.35, 0.6},
-		.Turn     = {HARE_HIP_TURN, -0.6, 0.6},
-		.Forward  = {HARE_HIP_FORWARD, -1.2, 1.2},
+		.Sideways = {HARE_HIP_SIDEWAYS, 100, -0.35, 0.6},
+		.Turn     = {HARE_HIP_TURN, 100, -0.6, 0.6},
+		.Forward  = {HARE_HIP_FORWARD, 100, -1.2, 1.2},
 		.Slide    = {},
-		.Ankle    = {HARE_ANKLE, -0.9, 0.9},
+		.Ankle    = {HARE_ANKLE, 30, -0.9, 0.9},
 	},
 	damping = 600,
 	grip    = 0.9,

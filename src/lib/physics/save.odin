@@ -178,14 +178,14 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 }
 
 // All numbers of a joint that are saved.
-link_values :: proc(l: ^Link) -> [39]^f32 {
+link_values :: proc(l: ^Link) -> [42]^f32 {
 	d, p, e, f := &l.drive, &l.along, &l.state.force, &l.state.work
 	return {
 		&l.on_a.x, &l.on_a.y, &l.on_a.z, &l.on_b.x, &l.on_b.y, &l.on_b.z, &l.axis.x, &l.axis.y, &l.axis.z,
 		&d.low, &d.high, &d.stiffness, &d.rest, &d.damping, &d.force, &d.motor.wish, &d.motor.fastest, &d.motor.most,
 		&l.pull.x, &l.pull.y, &l.pull.z, &l.twist.x, &l.twist.y, &l.twist.z, &p.motor, &p.damper, &p.low, &p.high,
 		&e.motor, &e.spring, &e.damper, &e.steady, &e.limit, &f.motor, &f.spring, &f.damper, &f.steady, &f.limit,
-		&l.state.stiffness,
+		&l.held.x, &l.held.y, &l.held.z, &l.state.stiffness,
 	}
 }
 

@@ -88,7 +88,7 @@ keeps_its_balance :: proc(t: ^testing.T) {
 		hold(t, &y, 900, &seen)
 		height, tilt := chassis(&y)
 		log.infof("pushed with %v kg m/s: leaned %.1f degrees, %.2f at last, hips at %.2f m", blow, seen.tilt, tilt, height)
-		testing.expect(t, tilt < 1 && height > 1.5)
+		testing.expect(t, tilt < 0.2 && height > 1.5)
 	}
 }
 
@@ -120,7 +120,7 @@ lands_on_its_feet :: proc(t: ^testing.T) {
 		b := y.m.power.book
 		log.infof("fall of %.1f m: hips down to %.2f, then %.2f; leans %.1f at most, %.1f at last; joint %v opened %.0f mm; lock %.2f kJ, dampers %.2f, stops %.2f, rounding %.3f",
 			from, seen.lowest, end, seen.tilt, tilt, seen.joint, seen.open * 1e3, b.lost[.Lock] / 1e3, b.lost[.Damping] / 1e3, b.lost[.Stops] / 1e3, b.rounding / 1e3)
-		testing.expect(t, tilt < 5 && end > 1.2)
+		testing.expect(t, seen.tilt < 5 && tilt < 0.2 && end > 1.2)
 		testing.expect(t, seen.open < 0.04)
 		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
 	}

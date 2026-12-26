@@ -22,6 +22,8 @@ Block :: struct {
 }
 Turning :: struct {
 	motor:     Motor_Def,
+	friction:  f64,       // newton metres for each radian a second. The gears have it, and nothing calms the legs as surely:
+	                      // a torque from the control comes a step late, which is too late for parts this light
 	low, high: f64,       // radians. For the left leg; the right one's sideways and turn are mirrored
 }
 Design :: struct {
@@ -116,13 +118,14 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 
 // Before the world's step.
 before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, dt: f64, metre: f32) -> physics.Error {
+	NEARER :: 8      // of the way, each second
 	motors: [JOINTS]Motor_Def
-	asked, speeds, most: [JOINTS]f64
+	asked, speeds, most, places: [JOINTS]f64
 	each: for leg in 0 ..< LEGS do for joint in Joint {
 		i := leg * len(Joint) + int(joint)
 		state := physics.state_of(w, joint_number(m, leg, joint)) or_continue
 		motors[i] = d.joints[joint].motor
-		speeds[i] = f64(state.speed)
+		speeds[i], places[i] = f64(state.speed), f64(state.position)
 		if joint == .Slide {
 			speeds[i] /= f64(metre)
 			motors[i] = {torque = 1, fastest = 1}      // it has none
@@ -148,10 +151,13 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			drive.damping = f32(d.damping)
 		} else {
 			pose := &poses[leg]
-			drive.motor = {mode = .Position, wish = f32(pose.at[joint]), fastest = f32(pose.speed)}
+			// Slower the nearer it is. Physics' own way to a position is so sharp that a standing machine starts to swing.
+			i := leg * len(Joint) + int(joint)
+			wish := clamp((pose.at[joint] - places[i]) * NEARER, -pose.speed, pose.speed)
+			drive.motor = {mode = .Speed, wish = f32(wish)}
 			// A torque is a motor that wants to go faster than it can, and may not push harder than that.
-			if joint in pose.free do drive.motor = {mode = .Speed, wish = f32(math.copy_sign(d.joints[joint].motor.fastest, pose.torque[joint]))}
-			drive.motor.most = f32(most[leg * len(Joint) + int(joint)]) * metre * metre
+			if joint in pose.free do drive.motor.wish = f32(math.copy_sign(d.joints[joint].motor.fastest, pose.torque[joint]))
+			drive.motor.most = f32(most[i]) * metre * metre
 		}
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return
 	}
@@ -188,7 +194,7 @@ limits_of :: proc "contextless" (d: ^Design, leg: int, joint: Joint, metre: f32)
 	case leg == 1 && (joint == .Sideways || joint == .Turn):
 		low, high = -t.high, -t.low
 	}
-	return {limited = true, low = f32(low), high = f32(high)}
+	return {limited = true, low = f32(low), high = f32(high), damping = f32(t.friction) * metre * metre}
 }
 
 @(private)

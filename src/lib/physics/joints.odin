@@ -58,6 +58,7 @@ Joint_State :: struct {
 	stiffness:       f32,    // the spring's as it was used, less than asked for when it was too stiff for the steps
 	low, high:       bool,   // the limits it was at during the step
 	apart:           f32,    // how far the two points are from where the joint wants them
+	bent:            f32,    // and by which angle b is turned out of the joint
 }
 Efforts :: struct {motor, spring, damper, steady, limit: f32}
 
@@ -111,6 +112,6 @@ state_of :: proc(w: ^World, number: u64) -> (state: Joint_State, ok: bool) {
 	state = l.state
 	state.position, state.speed = r.position, drive_speed(&r)
 	off := r.off if l.kind == .Hinge else r.off - r.axis * dot(r.off, r.axis)
-	state.apart = length(off)
+	state.apart, state.bent = length(off), length(r.tilt)
 	return state, true
 }

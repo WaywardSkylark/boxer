@@ -49,6 +49,7 @@ feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel
 stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 5000, 1000           // for each hip: newton metres for each radian, and for each radian a second
 	BACK :: 1.0                           // how much further than needed the weight goes, to come back
+	TOGETHER :: 1000                      // the same for what one leg is ahead of the other
 	ASIDE :: 1.0                          // radians for each metre the weight is off the middle
 	CARRIES :: 300                        // newton on a leg that stands on something
 	SOON :: 0.2                           // seconds
@@ -64,6 +65,8 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (poses:
 	aside := linalg.dot(f.at - ankles, f.left) + linalg.dot(f.speed, f.left) * math.sqrt(high / GRAVITY)
 	// In the air: the feet level and where the weight will be when they touch.
 	ahead := linalg.dot(f.speed, f.forward) * SOON
+	hips: [LEGS]physics.Joint_State
+	for &hip, i in hips do hip, _ = physics.state_of(w, joint_number(m, i, .Forward))
 	for &pose, i in poses {
 		leg := m.power.legs[i]
 		load := d.power.spring * (leg.rod - leg.length)
@@ -79,6 +82,9 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (poses:
 		}
 		pose.free = {.Forward, .Ankle}
 		pose.torque[.Forward] = LEVEL * f.pitch + STEADY * f.pitching
+		// And both legs side by side: one going forward and the other back turns the chassis, and nothing else would stop that.
+		other := hips[1 - i]
+		pose.torque[.Forward] -= TOGETHER * f64(hips[i].position - other.position)
 		pose.torque[.Ankle] = press * load
 	}
 	return
