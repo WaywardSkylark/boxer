@@ -205,3 +205,30 @@ rides_on_from_a_moment :: proc(t:^testing.T) {
     }
     testing.expect(t,ends[0]==ends[1] && ends[1]==ends[2])
 }
+
+@(test)
+hold_moveup_then_land :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer end(r,h)
+    s:=&r.s
+    m:=s.space.things.ride
+    s.player.pos=m.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    play_on(t,s,h,30,button=true)
+    testing.expect(t,m.on && m.report.stands)
+    floor:=m.report.feet[0].at.z
+    for _ in 0..<65 {
+        m.count=0
+        testing.expect(t,ride(s,h,{upmove=127},16))
+    }
+    testing.expect(t,m.report.load>0.5 && m.report.legs[0].caught && m.report.legs[1].caught)
+    high:=0.0
+    for _ in 0..<240 {
+        play_on(t,s,h,1)
+        high=max(high,min(m.report.feet[0].at.z,m.report.feet[1].at.z)-floor)
+    }
+    testing.expectf(t,high>0.1 && m.on && !m.down && m.report.stands,"rise %.3f, riding %v, down %v",high,m.on,m.down)
+    testing.expect(t,m.report.load==0 && !m.report.legs[0].caught && !m.report.legs[1].caught)
+    play_on(t,s,h,400,forward=127)
+    testing.expect(t,m.on && !m.down && m.machine.gait.walks)
+}
