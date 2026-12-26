@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Loads a map in the program itself, without a window, and measures the pictures a camera list asks
+// for, or walks the map to check it. See ../README.md.
+package main
+
+import "core:fmt"
+import "core:math"
+import "core:mem"
+import "core:os"
+import "core:slice"
+import "core:strconv"
+import "core:strings"
+import "core:time"
+import c "../../../src/console"
+import "../../../src/core"
+import "../../../src/own"
+import "../../../src/own/move"
+import "../../../src/play"
+import "../../../src/render"
+import w "../../../src/world"
+
+WIDTH,HEIGHT :: 1600,900
+REPEATS :: 60
+
+View :: struct { name:string, eye:move.Vec, pitch,yaw:f32 }
+Phase :: enum { Walk, Picture, Submit, Gpu, Total }
+
+milliseconds :: proc(from:time.Tick)->f64 { return time.duration_milliseconds(time.tick_since(from)) }
+
+read_views :: proc(path:string)->(views:[dynamic]View) {
+    data,err:=os.read_entire_file(path,context.allocator)
+    if err!=nil {
+        fmt.eprintln("cannot read",path,err)
+        os.exit(1)
+    }
+    text:=string(data)
+    for line in strings.split_lines_iterator(&text) {
+        parts:=strings.fields(line)
+        if len(parts)!=6 do continue
+        v:=View{name=parts[0]}
+        numbers:[5]f32
+        for &x,i in numbers do x,_=strconv.parse_f32(parts[i+1])
+        v.eye,v.pitch,v.yaw={numbers[0],numbers[1],numbers[2]},numbers[3],numbers[4]
+        append(&views,v)
+    }
+    return
+}
+
+start_gpu :: proc(p:^play.Program,timed:bool)->core.Kind {
+    d:=p.display
+    gpu:=&d.gpu
+    gamma:=gpu.gamma
+    render.start(gpu,&p.engine.errors,nil,false,false,d.textures) or_return
+    render.set_gamma(gpu,gamma)
+    render.attach_map(gpu,&d.scene.scene,&p.fs) or_return
+    render.resize(gpu,{WIDTH,HEIGHT}) or_return
+    render.sync_video(gpu,&d.scene) or_return
+    // A timed picture is drawn but not copied back, so it can't be saved.
+    return timed ? render.time_offscreen(gpu) : .None
+}
+
+// One picture as the walk makes it. The steps are timed apart; a picture without a window waits for
+// the graphics processor, so Submit is the rest of that call.
+picture :: proc(p:^play.Program,v:View,gpu:bool)->(t:[Phase]f64,kind:core.Kind) {
+    s:=&p.own.session
+    s.player=move.State{pos=v.eye-{0,0,26},grounded=true}
+    s.pitch,s.yaw=v.pitch,v.yaw
+    from:=time.tick_now()
+    _=move.advance(s.player,move.Input{ms=16,yaw=v.yaw,axes={127,0,0}},own.collision(&s.space))
+    t[.Walk]=milliseconds(from)
+    p.real+=16
+    from=time.tick_now()
+    play.begin_frame(p) or_return
+    own.view(s,&p.modules.media.render,&p.modules.media.config,&p.shell) or_return
+    t[.Picture]=milliseconds(from)
+    if gpu {
+        from=time.tick_now()
+        _=render.game_frame(&p.display.gpu,&p.display.scene) or_return
+        whole:=milliseconds(from)
+        t[.Gpu]=render.gpu_ms(&p.display.gpu) or_return
+        t[.Submit]=whole-t[.Gpu]
+    }
+    for phase in Phase do if phase!=.Total do t[.Total]+=t[phase]
+    return
+}
+
+triangles :: proc(p:^play.Program)->(count:int) {
+    for b in p.display.scene.scene.batches do count+=int(b.count)/3
+    return
+}
+
+report :: proc(name:string,rows:[][Phase]f64,draws,tris:int) {
+    fmt.printf("%-9s %5d draws %8d triangles",name,draws,tris)
+    values:=make([]f64,len(rows))
+    defer delete(values)
+    for phase in Phase {
+        for row,i in rows do values[i]=row[phase]
+        slice.sort(values)
+        n:=len(values)
+        fmt.printf("  %v %.2f/%.2f",phase,(values[(n-1)/2]+values[n/2])/2,values[(99*n-1)/100])
+    }
+    fmt.println()
+}
+
+save :: proc(p:^play.Program,views:[]View,folder:string)->core.Kind {
+    for v,i in views {
+        if v.name=="path" || (i>0 && views[i-1].name==v.name && i+1<len(views) && views[i+1].name==v.name) do continue
+        play.begin_frame(p) or_return
+        s:=&p.own.session
+        s.player=move.State{pos=v.eye-{0,0,26}}
+        s.pitch,s.yaw=v.pitch,v.yaw
+        own.view(s,&p.modules.media.render,&p.modules.media.config,&p.shell) or_return
+        _=render.game_frame(&p.display.gpu,&p.display.scene) or_return
+        render.save_png(&p.display.gpu,fmt.tprintf("%s/%s_%s_%d.png",folder,s.path,v.name,i)) or_return
+    }
+    return .None
+}
+
+measure :: proc(p:^play.Program,views:[]View,gpu:bool)->core.Kind {
+    checksum:u64=14695981039346656037
+    mix :: proc(sum:^u64,x:int) { sum^=(sum^~u64(x))*1099511628211 }
+    fmt.println("milliseconds, median/99th percentile")
+    for i:=0;i<len(views); {
+        last:=i+1
+        for last<len(views) && views[last].name==views[i].name do last+=1
+        group:=views[i:last]
+        i=last
+        if group[0].name=="path" do continue
+        for _ in 0..<10 do picture(p,group[0],gpu) or_return
+        count:=len(group)==1 ? REPEATS : len(group)
+        rows:=make([][Phase]f64,count)
+        defer delete(rows)
+        draws,most:=0,0
+        for &row,k in rows {
+            row=picture(p,group[k%len(group)],gpu) or_return
+            draws=max(draws,len(p.display.scene.scene.batches))
+            most=max(most,triangles(p))
+            mix(&checksum,len(p.display.scene.scene.batches))
+            mix(&checksum,triangles(p))
+            free_all(context.temp_allocator)
+        }
+        report(group[0].name,rows,draws,most)
+    }
+    fmt.printf("checksum %x, dropped %d\n",checksum,p.display.scene.scene.dropped)
+    return .None
+}
+
+// The ground you see must be the ground you stand on, and the whole road must be walkable.
+check :: proc(p:^play.Program,views:[]View)->bool {
+    s:=&p.own.session
+    space:=own.collision(&s.space)
+    world:=&p.display.scene.bsp
+    cells,covered,wrong:=0,0,0
+    for surface in world.surfaces[:world.models[0].surfaces] {
+        points:=world.vertices[surface.first_vertex:][:surface.vertices]
+        ids:=world.indices[surface.first_index:][:surface.indices]
+        for k:=0;k<len(ids);k+=3 {
+            a,b,d:=points[ids[k]].xyz,points[ids[k+1]].xyz,points[ids[k+2]].xyz
+            u,v:=b-a,d-a
+            // Half a ground cell, seen from above.
+            if u.x*v.y-u.y*v.x!= -128*128 || w.name(world.shaders[surface.shader].name[:])=="textures/odinray_test_move/mat6_water" do continue
+            cells+=1
+            middle:=(a+b+d)/3
+            t:=w.trace(world,middle+{0,0,4},middle-{0,0,4},{},0,1)
+            // Something standing on the spot is no error.
+            if t.startsolid && !t.allsolid do t=w.trace(world,middle+{0,0,0.5},middle-{0,0,4},{},0,1)
+            if t.startsolid { covered+=1; continue }
+            if t.fraction==1 || abs(t.endpos.z-middle.z)>0.3 do wrong+=1
+        }
+    }
+    fmt.printf("ground: %d triangles, %d under something else, %d without the same ground to stand on\n",cells,covered,wrong)
+
+    state:=s.player
+    for _ in 0..<60 do state=move.advance(state,{ms=16},space)
+    fmt.println("start: standing",state.grounded,state.pos)
+    ok:=wrong==0 && cells>0 && state.grounded
+
+    first:=true
+    steps:=0
+    for v in views {
+        if v.name!="path" do continue
+        if first { state=move.State{pos=v.eye+{0,0,40}}; first=false }
+        limit:=steps+20000
+        for steps<limit {
+            d:=v.eye-state.pos
+            if d.x*d.x+d.y*d.y<32*32 do break
+            yaw:=math.atan2(d.y,d.x)*(180/math.PI)
+            state=move.advance(state,{ms=16,yaw=yaw,axes={127,0,0}},space)
+            steps+=1
+            if state.pos.z<v.eye.z-4000 do limit=steps
+        }
+        if steps>=limit {
+            fmt.println("road: stuck at",state.pos,"on the way to",v.eye)
+            return false
+        }
+    }
+    fmt.printf("road: walked to the end in %.0f s\n",f64(steps)*0.016)
+    return ok && !first
+}
+
+megabytes :: proc(bytes:int)->f64 { return f64(bytes)/(1<<20) }
+size :: proc(s:[]$T)->int { return len(s)*size_of(T) }
+
+run :: proc(p:^play.Program)->core.Kind {
+    root,home,name,mode:=os.args[1],os.args[2],os.args[3],os.args[4]
+    play.display(p,false) or_return
+    play.set_pixels(p.display,WIDTH,HEIGHT)
+    play.init(p,{"+set","fs_basepath",root,"+set","s_initsound","0","+set","r_fullscreen","0","+set","r_mode","-1",
+        "+set","r_customwidth","1600","+set","r_customheight","900"},home,{}) or_return
+    from:=time.tick_now()
+    c.execute_line(&p.shell.console,fmt.tprintf("devmap %s",name)) or_return
+    play.frame(p,16) or_return
+    if !p.own.walking {
+        fmt.println("not loaded:",p.own.session.message)
+        return .None
+    }
+    loaded:=milliseconds(from)
+    views:=read_views(fmt.tprintf("%s/base/maps/%s.cameras",root,name))
+    if mode=="check" {
+        if !check(p,views[:]) do os.exit(1)
+        return .None
+    }
+    if mode=="pictures" {
+        start_gpu(p,false) or_return
+        return save(p,views[:],os.args[5])
+    }
+    gpu:=mode=="gpu"
+    if gpu do start_gpu(p,true) or_return
+    first:=milliseconds(from)
+    world,scene:=&p.display.scene.bsp,&p.display.scene.scene
+    from=time.tick_now()
+    again:w.World
+    w.load(&again,world.data,&p.engine.errors) or_return
+    fmt.printf("%s: load %.0f ms, with the graphics processor's part %.0f ms; of it reading and checking the map %.0f ms\n",
+        name,loaded,first,milliseconds(from))
+    w.destroy(&again)
+    fmt.printf("MB: map file %.1f; collision in it %.1f and beside it %.1f; vertices kept for drawing %.1f; room for one picture %.1f\n",
+        megabytes(len(world.data)),
+        megabytes(size(world.sides)+len(world.brushes)*size_of(w.Disk_Brush)+size(world.leaf_brushes)+len(world.planes)*size_of(w.Disk_Plane)),
+        megabytes(size(world.brushes)+size(world.planes)),
+        megabytes(cap(scene.vertices)*size_of(scene.vertices[0])),
+        megabytes(cap(scene.output)*size_of(scene.output[0])+cap(scene.indices)*4+cap(scene.scratch)*size_of(scene.scratch[0])))
+    measure(p,views[:],gpu) or_return
+    if gpu do fmt.println("graphics processor:",string(cstring(&p.display.gpu.properties.deviceName[0])))
+    fmt.printf("MB: allocated at most %.0f\n",megabytes(int(tracker.peak_memory_allocated)))
+    return .None
+}
+
+tracker:mem.Tracking_Allocator
+
+main :: proc() {
+    ok:=false
+    if len(os.args)==5 do ok=os.args[4]=="check" || os.args[4]=="cpu" || os.args[4]=="gpu"
+    if len(os.args)==6 do ok=os.args[4]=="pictures"
+    if !ok {
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cpu|gpu\n       measure ROOT HOME MAP pictures FOLDER")
+        os.exit(2)
+    }
+    mem.tracking_allocator_init(&tracker,context.allocator)
+    context.allocator=mem.tracking_allocator(&tracker)
+    p:=new(play.Program)
+    result:=run(p)
+    if result!=.None {
+        for e in ([2]^core.Errors{&p.engine.errors,&p.local.errors}) do fmt.eprintln(result,string(e.message[:e.length]))
+        os.exit(1)
+    }
+}
