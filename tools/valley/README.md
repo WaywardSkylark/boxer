@@ -176,7 +176,7 @@ After begin_frame and clear_scene, before each main render_scene, call
 `mapscene.draw_copies(game, places, groups)` once. Places are world-space
 `physics.Place` values with unit quaternions (identity is 1). Groups are
 `mapscene.Copies{model, first, count}`, in strictly increasing handle order.
-The zero-based ranges must partition places with no gaps or empty ranges.
+The zero-based ranges must partition places without gaps. Empty groups are valid and keep the current first index.
 Both slices stay valid and unchanged through render_scene. Positions and
 turns may change every picture. Allow at most 65,536 submitted places per
 picture, including previous views' visible copies. Both calls return false

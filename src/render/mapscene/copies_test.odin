@@ -94,3 +94,44 @@ inline_copies :: proc(t:^testing.T) {
 		testing.expect(t,s.copies.vertices[0].normal.w==0)
 	}
 }
+
+@(test)
+empty_copy_groups :: proc(t:^testing.T) {
+	g:=Game{}
+	s:=&g.scene
+	defer {destroy(s);delete(g.models)}
+	mesh:=Mesh{name="box",inline_id=1}
+	g.bsp.models=[]world.Model{{},{bounds={{-1,-1,-1},{1,1,1}}}}
+	store:=&s.copies
+	for i in 0..<3 {
+		append(&g.models,&mesh)
+		append(&store.parts,Part{first=u32(3*i),count=3})
+		m:Copy_Model
+		m.details[0]={first=i,count=1}
+		store.models[api.Handle(i+1)]=m
+	}
+	groups:=make([]Copies,3)
+	defer delete(groups)
+	for &group,i in groups do group.model=api.Handle(i+1)
+	places:=make([]Instance,1)
+	defer delete(places)
+	places[0]={at={10,0,0},turn=1}
+	c:=view_camera(&api.Refdef{view_axis={{1,0,0},{0,1,0},{0,0,1}},fov_x=90,fov_y=90})
+	// The same three handles stay in the list as the middle model appears and disappears.
+	for count,frame in ([3]int{0,1,0}) {
+		begin_frame(&g,i32(frame))
+		append(&s.spans,Span{world_view=true})
+		groups[1].count=count
+		groups[2].first=count
+		testing.expect(t,draw_copies(&g,places[:count],groups))
+		collect_copies(&g,&c)
+		testing.expect(t,len(store.draws)==count && len(store.poses)==count)
+		if len(store.draws)==1 do testing.expect(t,store.draws[0].part.first==3)
+	}
+	begin_frame(&g,3)
+	testing.expect(t,draw_copies(&g,nil,nil))
+	for invalid in ([]Copies{{4,0,0},{2,0,0},{1,0,0},{3,1,0},{3,0,-1}}) {
+		groups[2]=invalid
+		testing.expect(t,!draw_copies(&g,nil,groups) && len(store.groups)==0)
+	}
+}

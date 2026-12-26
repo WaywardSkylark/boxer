@@ -162,7 +162,8 @@ prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 }
 
 // Once per main view after clear_scene. Both slices are borrowed through
-// render_scene. Copies omit portal and mirror views and cast no shadows.
+// render_scene. Empty groups keep their handle and current first index.
+// Copies omit portal and mirror views and cast no shadows.
 // No per-copy fog or projected lights. Quake III uses ordinary entities.
 draw_copies :: proc(g:^Game,places:[]Instance,groups:[]Copies)->bool {
 	s:=&g.scene.copies
@@ -172,8 +173,8 @@ draw_copies :: proc(g:^Game,places:[]Instance,groups:[]Copies)->bool {
 	for group in groups {
 		id:=group.model
 		if _,ok:=s.models[id];!ok {return reject_copies(g,id,"model was not prepared")}
-		if id<=last || group.first!=at || group.count<=0 || group.count>len(places)-at {
-			return reject_copies(g,id,"expected sorted models and contiguous nonempty slices")
+		if id<=last || group.first!=at || group.count<0 || group.count>len(places)-at {
+			return reject_copies(g,id,"expected sorted models and contiguous slices")
 		}
 		for p in places[at:at+group.count] {
 			q:=p.turn
@@ -196,6 +197,7 @@ collect_copies :: proc(g:^Game,c:^Camera) {
 	scale:=c.planes[2]-c.forward
 	projection:=math.sqrt(world.dot(scale,scale))
 	for group in store.groups {
+		if group.count==0 {continue}
 		mesh:=g.models[group.model-1]
 		model:=store.models[group.model]
 		for &b in store.buckets do clear(&b)
