@@ -107,7 +107,9 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		if is < over - 0.02 do return stand(m, w, d, metre, over * side * eased(g.time / LEAN))
 		begin(g, &f, g.stance)
 	}
-	if m.run.runs || starts_to_run(m, d, &f, wish) do return run(m, w, d, &f, wish, dt, metre)
+	if m.run.runs || starts_to_run(m, w, d, &f, wish, metre) {
+		if running, runs := run(m, w, d, &f, wish, dt, metre); runs do return running
+	}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
@@ -396,7 +398,7 @@ eased :: proc "contextless" (part: f64) -> f64 {
 	return p * p * (3 - 2 * p)
 }
 // A level direction, turned to the left by up to about half a radian. The system's own sine differs between Linux and Windows.
-@(private = "file")
+@(private)
 turned :: proc "contextless" (v: [2]f64, left: f64) -> [2]f64 {return linalg.normalize(v + tangent(left) * [2]f64{-v.y, v.x})}
 // Of small angles, up to about 0.6.
 @(private = "file")
@@ -405,7 +407,7 @@ tangent :: proc "contextless" (x: f64) -> f64 {return x * (1 + x * x / 3 + 2 * x
 // Local plane at the pad centre. A moving support advects the plane
 // until the predicted landing. Re-sample each tick as the target moves.
 // Retry past our own leg and sole without stepping through other bodies.
-@(private = "file")
+@(private)
 incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (grade: [3]f64, height: f64) {
 	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
 	skip: physics.Handle

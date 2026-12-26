@@ -11,11 +11,13 @@ import "../lib/physics"
 
 Run_Def :: struct {
 	forward, sideways: Motor_Def, // the hips' while it runs
+	pull:    f64,        // it turns so much that this pulls sideways, metres a second squared
 	fastest: f64,        // metres a second with all of `Wish.run`. With none of it as fast as the gait walks
 	gaining: f64,        // metres a second squared
 	braking: f64,
-	from:    f64,        // it starts to run at this speed, and walks again below `until`
-	until:   f64,
+	from:    f64,        // it starts to run at this speed
+	until:   f64,        // it slows down to this,
+	walks:   f64,        // and walks from the next step that begins slower than that
 	air:     [2]f64,     // seconds between two feet, at the speed it starts with and at the fastest
 	rod:     f64,        // how far the rods are out when a foot comes down
 	lift:    f64,        // how much shorter a leg is while it swings
@@ -97,11 +99,16 @@ height :: proc "contextless" (d: ^Design, f: ^Feel, leg: int, to: [2]f64, rod: f
 	return math.sqrt(max(down * down - aside * aside, 0.1)) - d.hip + f.at.z - f.middle.z
 }
 
+// Radians a second with a full stick, at the speed it has.
+turns_at_most :: proc "contextless" (m: ^Machine, d: ^Design) -> f64 {
+	return min(d.gait.turning, (d.run.pull if m.run.runs else d.gait.pull) / max(abs(m.gait.speed.x), 0.1))
+}
+
 // Whether it should run now. It begins on one leg, when the other has just left the ground.
 @(private)
-starts_to_run :: proc "contextless" (m: ^Machine, d: ^Design, f: ^Feel, wish: Wish) -> bool {
+starts_to_run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, metre: f32) -> bool {
 	g := &m.gait
-	if wish.run <= 0 || !g.walks || !g.off || g.down || g.speed.x < d.run.from || g.time > 0.25 do return false
+	if wish.run <= 0 || !g.walks || !g.off || g.down || g.speed.x < d.run.from || g.time > 0.25 || slopes(m, w, f, metre) do return false
 	m.run = {runs = true, leg = g.stance, on = true, speed = g.speed.x, ground = f.ankles[g.stance].z, swung = g.time - g.began}
 	m.run.from = g.from - f.at + f.speed * m.run.swung
 	m.run.time = g.time
@@ -109,19 +116,26 @@ starts_to_run :: proc "contextless" (m: ^Machine, d: ^Design, f: ^Feel, wish: Wi
 }
 
 @(private)
-run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
+run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose, runs: bool) {
 	TWIST, TWIST_BACK, PIVOT :: 250, 1500, 90
 	LAG :: 0.045
 	r, g := &m.run, &m.gait
+	turns := clamp(wish.look.x, -1, 1) * turns_at_most(m, d)
+	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
+	g.heading = turned(g.heading, g.turning * dt)
 	ahead := [3]f64{g.heading.x, g.heading.y, 0}
 	left := [3]f64{-g.heading.y, g.heading.x, 0}
 	want := d.gait.forward + (d.run.fastest - d.gait.forward) * clamp(wish.run, 0, 1) if wish.run > 0 else clamp(wish.move.x, 0, 1) * d.gait.forward
-	want = max(want, d.run.until - 0.1)
+	ends_soon := wish.run <= 0 || slopes(m, w, f, metre)
+	if ends_soon do want = min(want, d.gait.forward)
+	want = max(want, d.run.until)
 	r.speed += clamp(want - r.speed, -d.run.braking * dt, d.run.gaining * dt)
 	part := clamp((r.speed - d.run.from) / max(d.run.fastest - d.run.from, 0.1), 0, 1)
 	lean := math.lerp(d.run.lean[0], d.run.lean[1], part)
 	air := math.lerp(d.run.air[0], d.run.air[1], part)
 
+	if ends_soon do air = 0
+	g.speed = {r.speed, 0}
 	r.time += dt
 	r.swung += dt
 	leg := &m.power.legs[r.leg]
@@ -137,6 +151,12 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		}
 	} else if spring > CARRIES && touches(m, w, r.leg, metre) {
 		r.on, r.time = true, 0
+		if is := linalg.dot(f.speed, ahead); ends_soon && is < d.run.walks {
+			// The other leg is in the air already, so this is the beginning of a step.
+			g^ = {started = true, walks = true, off = true, stance = r.leg, from = f.ankles[1 - r.leg], heading = g.heading, turning = g.turning, speed = {clamp(is, 0, d.gait.forward), 0}}
+			m.run = {}
+			return poses, false
+		}
 	}
 	leg = &m.power.legs[r.leg]
 	spring = d.power.spring * (leg.rod - leg.length)
@@ -266,5 +286,18 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		pose.order = {lock = !pose.lift, empty = 1}
 	}
 	if r.on do poses[r.leg].torque[.Forward] -= swinging
-	return
+	return poses, true
+}
+
+// shortcut: running knows no slopes, it walks from 4 degrees on, until its footholds take the ground's height into account.
+@(private = "file")
+slopes :: proc(m: ^Machine, w: ^physics.World, f: ^Feel, metre: f32) -> bool {
+	STEEP :: 0.07
+	lowest := f.ankles[0] if f.ankles[0].z < f.ankles[1].z else f.ankles[1]
+	is := linalg.dot(f.speed, f.forward)
+	for seconds in ([5]f64{0, 0.5, 1, 1.5, 2}) {
+		at := [3]f64{f.at.x, f.at.y, lowest.z} + f.forward * (is * seconds)
+		if grade, _ := incline(m, w, at, 0, metre); linalg.length(grade) > STEEP do return true
+	}
+	return false
 }
