@@ -26,7 +26,10 @@ that this tool writes belongs in the repository or in the packages.
   blocks out. A fast picture here owes nothing to precomputed visibility.
 - **Collision:** one block for each 4 m cell. Its two ground triangles always form a ridge, so
   together they are the top of one convex block, and you stand on exactly what you see.
-- **Light** is a fixed sun in each corner's colour. There is no haze.
+- **Light** comes from the colours baked into the vertices. For a sky and haze that follow the
+  same sun, append `--dusk 0` for day, `--dusk 1` for dusk or a fraction to mix the two.
+  For example, `build/valley large 7 base cells --dusk 0.5` sets `"boxerDusk" "0.500000"`
+  in the base map's worldspawn. Without the key, lighting and sky stay as authored.
 - **Trees and posts** are five small models. Up to 600 are objects of their own (`func_static`), the
   rest is part of the ground's model. A fourth argument changes the 600, 0 to 1000.
 

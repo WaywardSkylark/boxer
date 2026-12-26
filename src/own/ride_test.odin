@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package own
+
+import "core:hash"
+import "core:log"
+import "core:math"
+import "core:mem"
+import "core:testing"
+import "../core"
+import "../lib/physics"
+import "../protocol"
+import sh "../shell"
+import "../things"
+import "move"
+
+// The player walks or rides for so many pictures of 16 ms, as tick does it.
+@(private="file")
+play_on :: proc(t:^testing.T,s:^Session,h:^sh.Shell,pictures:int,forward:i8=0,right:i8=0,turn:f32=0,button:=false) {
+    if button do ride_button(s)
+    for _ in 0..<pictures {
+        if m:=s.space.things.ride;m!=nil do m.count=0 // as tick does
+        s.yaw+=turn
+        cmd:=protocol.Command{forwardmove=forward,rightmove=right}
+        if ride(s,h,cmd,16) {
+            testing.expect(t,s.space.things.ride.count<=2)
+            continue
+        }
+        input:=move.Input{ms=16,yaw=s.yaw,axes={f32(forward),f32(right),0}}
+        carry(s.space.things,&s.player,collision(&s.space))
+        s.player=move.advance(s.player,input,collision(&s.space))
+        testing.expect_value(t,after(s.space.things,&s.player,input),things.Error.None)
+    }
+}
+@(private="file")
+begin :: proc(t:^testing.T)->(r:^Trial,h:^sh.Shell) {
+    r=open_trial(t,"trial",CRATES)
+    testing.expect_value(t,start_cells(&r.s,&r.fs,&r.errors,true),core.Kind.None)
+    for until_ground(t,r);r.s.valley.report.waiting>0; do until_ground(t,r)
+    h=new(sh.Shell)
+    r.s.player.pos={1000,1000,24.125}
+    play_on(t,&r.s,h,60)
+    return
+}
+@(private="file")
+clear_of_it :: proc(t:^testing.T,s:^Session) {
+    hit:=trace(&s.space,s.player.pos,s.player.pos,{-15,-15,-24},{15,15,32})
+    testing.expectf(t,!hit.solid && abs(s.player.pos.z-24)<1,"the player stands in something at %v",s.player.pos)
+}
+
+@(test)
+rides_there_and_back :: proc(t:^testing.T) {
+    sums:[2]u64
+    for &sum in sums {
+        r,h:=begin(t)
+        defer { close_trial(r); free(h) }
+        s:=&r.s
+        m:=s.space.things.ride
+        testing.expect(t,m!=nil && m.here && !m.on && m.report.stands)
+        // Too far away the button does nothing.
+        play_on(t,s,h,2,button=true)
+        testing.expect(t,!m.on)
+        // The walk stops at it, and doesn't knock it over.
+        s.player.pos=m.now[0].at-{120,0,0}
+        s.player.pos.z=24.125
+        play_on(t,s,h,120,forward=127)
+        testing.expectf(t,s.player.pos.x<m.now[0].at.x && !m.down,"through it: %v, it is at %v",s.player.pos,m.now[0].at)
+        play_on(t,s,h,1,button=true)
+        testing.expect(t,m.on && move.length(s.player.pos-m.now[0].at)<4)
+
+        from:=s.player.pos
+        play_on(t,s,h,600,forward=127)
+        testing.expectf(t,m.on && !m.down && s.player.pos.x-from.x>11*METRE,"rode %.1f m",(s.player.pos.x-from.x)/METRE)
+        // A quarter to the left, at half speed: the view goes ahead and the machine comes after.
+        play_on(t,s,h,180,forward=64,turn=0.5)
+        play_on(t,s,h,420,forward=64)
+        nose:=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))
+        testing.expectf(t,!m.down && abs(nose-90)<8,"looks to %.0f degrees",nose)
+        play_on(t,s,h,900)
+        testing.expect(t,m.report.stands)
+        // Quickly round: the view waits for the machine.
+        play_on(t,s,h,30,turn=6)
+        nose=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))
+        testing.expect(t,abs(math.remainder(f64(s.yaw)-nose,360))<LEAD+3)
+
+        play_on(t,s,h,1,button=true)
+        testing.expect(t,!m.on)
+        clear_of_it(t,s)
+        play_on(t,s,h,600)
+        testing.expect(t,!m.down)
+        sum=hash.crc64_xz(mem.ptr_to_bytes(&m.machine))
+    }
+    testing.expect_value(t,sums[0],sums[1])
+    log.infof("checksum %x",sums[0])
+}
+
+@(test)
+falls_and_is_set_up :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer { close_trial(r); free(h) }
+    s:=&r.s
+    m:=s.space.things.ride
+    for riding in ([2]bool{false,true}) {
+        s.player.pos=m.now[0].at+{0,-70,0}
+        s.player.pos.z=24.125
+        if riding do play_on(t,s,h,30,button=true)
+        chassis,_:=physics.find(&s.space.things.world.bodies,MACHINE)
+        physics.push(&s.space.things.world.bodies,chassis,{0,2500*METRE,0},m.now[0].at+{0,0,30})
+        play_on(t,s,h,400)
+        testing.expect(t,m.down && !m.on)
+        clear_of_it(t,s)
+        play_on(t,s,h,600)
+        s.player.pos=m.now[0].at+{0,-80,0}
+        s.player.pos.z=24.125
+        play_on(t,s,h,1,button=true)
+        testing.expect(t,!m.down && !m.on)
+        play_on(t,s,h,240)
+        testing.expect(t,m.here && !m.down && m.report.stands)
+        clear_of_it(t,s)
+    }
+}
+
+// Between crates on all sides there is no place beside it: the player stays on.
+@(test)
+no_room_to_get_off :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer { close_trial(r); free(h) }
+    s:=&r.s
+    m:=s.space.things.ride
+    s.player.pos=m.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    play_on(t,s,h,2,button=true)
+    testing.expect(t,m.on)
+    wall:=[4]physics.Shape{}
+    for &p,i in wall {
+        far,half:=[3]f32{},[3]f32{160,160,200}
+        far[i/2]=i%2==0 ? 192 : -192
+        half[i/2]=150
+        p={solid=physics.Box{half},place={far,1},friction=0.5}
+    }
+    body,err:=physics.create(&s.space.things.world.bodies,{number=2,kind=.Fixed,place={m.now[0].at,1},shapes=wall[:]})
+    testing.expect_value(t,err,physics.Error.None)
+    m.pressed=true
+    ride(s,h,{},0)
+    testing.expectf(t,m.on && m.refused>0,"on %v, player at %v, machine at %v",m.on,s.player.pos,m.now[0].at)
+    physics.remove(&s.space.things.world.bodies,body)
+    play_on(t,s,h,1,button=true)
+    testing.expect(t,!m.on)
+    clear_of_it(t,s)
+}
+
+// Its ground goes when the player is far. It stands where it was left when they come back.
+@(test)
+waits_for_the_player :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer { close_trial(r); free(h) }
+    s:=&r.s
+    m:=s.space.things.ride
+    left:=m.now[0].at
+    battery:=m.machine.power.battery
+    s.player={pos={-22000,-22000,24.125}}
+    for _ in 0..<2000 {
+        until_ground(t,r)
+        play_on(t,s,h,1)
+        if s.valley.report.waiting==0 && !m.here do break
+    }
+    testing.expect(t,!m.here && m.kept!=nil)
+    s.player={pos={1000,1000,24.125}}
+    for until_ground(t,r);s.valley.report.waiting>0; do until_ground(t,r)
+    play_on(t,s,h,300)
+    testing.expectf(t,m.here && !m.down && m.report.stands && move.length(m.now[0].at-left)<3,"at %v, left at %v",m.now[0].at,left)
+    testing.expect(t,m.machine.power.battery<battery)
+}
+
+// A moment in the middle of a ride: the same sticks afterwards end in the same bits, as often as wanted.
+@(test)
+rides_on_from_a_moment :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer { close_trial(r); free(h) }
+    s:=&r.s
+    s.player.pos=s.space.things.ride.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    play_on(t,s,h,200,forward=127,button=true)
+    testing.expect_value(t,save_moment(s),"")
+    ends:[3]u64
+    for &end,i in ends {
+        if i>0 {
+            why,kind:=go_back(s,&r.errors)
+            testing.expect(t,why=="" && kind==.None && s.space.things.ride.on)
+        }
+        play_on(t,s,h,300,forward=127,turn=0.1)
+        m:=s.space.things.ride
+        m.pressed=false
+        end=hash.crc64_xz(mem.ptr_to_bytes(&m.machine))+hash.crc64_xz(mem.ptr_to_bytes(&m.now))
+        play_on(t,s,h,30,button=true) // off, and the next round begins on it again
+        testing.expect(t,!m.on)
+    }
+    testing.expect(t,ends[0]==ends[1] && ends[1]==ends[2])
+}

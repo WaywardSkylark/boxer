@@ -113,8 +113,18 @@ init :: proc(w: ^World, def: Def) -> Error {
 	w^ = {def = def}
 	ready := false
 	defer if !ready do destroy(w)
-	if ecs.init(&w.objects) != .None do return .Out_Of_Memory
+	add_kinds(w) or_return
 	if physics.init(&w.bodies, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}) != .None do return .Out_Of_Memory
+	if add_solids(&w.bodies) != .None do return .Out_Of_Memory
+	make_room(w, def.room) or_return
+	ready = true
+	return .None
+}
+
+// An empty list of objects with every part one can have.
+@(private)
+add_kinds :: proc(w: ^World) -> Error {
+	if ecs.init(&w.objects) != .None do return .Out_Of_Memory
 	fine :: proc(p: Place) -> bool {
 		for v in p.at do if v - v != 0 do return false
 		l := p.turn.x * p.turn.x + p.turn.y * p.turn.y + p.turn.z * p.turn.z + p.turn.w * p.turn.w
@@ -129,9 +139,6 @@ init :: proc(w: ^World, def: Def) -> Error {
 	})
 	w.body, oops[4] = ecs.register(&w.objects, Body, "body", 1, saved = false)
 	for e in oops do if e != .None do return .Out_Of_Memory
-	if add_solids(&w.bodies) != .None do return .Out_Of_Memory
-	make_room(w, def.room) or_return
-	ready = true
 	return .None
 }
 

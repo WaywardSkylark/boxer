@@ -58,6 +58,7 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
+    own.gauge_settings(con) or_return
     // Before default.cfg and the saved profile, with command-line overrides
     // still to be reapplied. A saved zero must survive the next launch.
     if p.own.menu {
@@ -70,10 +71,30 @@ own_settings :: proc(p:^Program)->core.Kind {
         }
     }
     if !p.own.missing_game do return .None
+    c.register(con,"ride",proc(con:^c.Console,args:[]string)->core.Kind {
+        own.ride_button(&owner(con.host).own.session)
+        return .None
+    })
     c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
         p:=owner(con.host)
         if p.own.walking { p.own.session.noclip=!p.own.session.noclip }
         else { c.say(con,"Load a map first.\n") }
+        return .None
+    })
+    c.register(con,"savemoment",proc(con:^c.Console,args:[]string)->core.Kind {
+        p:=owner(con.host)
+        why:=p.own.walking ? own.save_moment(&p.own.session) : "load a map first"
+        if why=="" { c.say(con,"Moment saved.\n") }
+        else { c.say(con,"Moment not saved: %s.\n",why) }
+        return .None
+    })
+    c.register(con,"gotomoment",proc(con:^c.Console,args:[]string)->core.Kind {
+        p:=owner(con.host)
+        s:=&p.own.session
+        why:="load a map first"
+        if p.own.walking do why=own.go_back(s,&p.engine.errors) or_return
+        if why!="" { c.say(con,"Cannot go back: %s.\n",why) }
+        else { p.shell.angles={s.pitch,s.yaw,0} }
         return .None
     })
     return .None
@@ -85,7 +106,9 @@ own_bindings :: proc(h:^sh.Shell) {
         {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
+        {"F5","savemoment"},{"F9","gotomoment"},{"PAD0_DPAD_LEFT","savemoment"},{"PAD0_DPAD_RIGHT","gotomoment"},
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
+        {"e","ride"},{"PAD0_X","ride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
         {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
@@ -251,6 +274,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
         own.view(s,&m.render,&m.config,h) or_return
     }
     own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
+    own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height),h) or_return
     present(p) or_return
     pump(p)
     return .None
