@@ -17,6 +17,7 @@ Program :: struct {
     display:^Display,
     overlay:Overlay,
     search:Search,
+    downloads:Downloads,
     audio:Audio,
     movies:[16]^Movie,
     fullscreen:int,
@@ -125,6 +126,8 @@ init :: proc(p:^Program,args:[]string,home:string,media:sh.Media)->core.Kind {
         {"com_maxfps","85",c.ARCHIVE},{"fixedtime","0",c.CHEAT},{"timescale","1",c.CHEAT|c.SYSTEMINFO},{"timedemo","0",0},
         {"cl_maxpackets","30",c.ARCHIVE},{"cl_packetdup","1",c.ARCHIVE},
         {"cl_lanForcePackets","1",c.ARCHIVE},{"cl_timeNudge","0",c.TEMP},
+        {"cl_allowDownload","0",c.ARCHIVE|c.PROTECTED},{"sv_allowDownload","0",c.SERVERINFO},{"sv_dlURL","",c.ARCHIVE|c.SERVERINFO},
+        {"cl_downloadName","",c.ROM},{"cl_downloadSize","0",c.ROM},{"cl_downloadCount","0",c.ROM},{"cl_downloadTime","0",c.ROM},
         {"cl_timeout","200",0},{"cl_nodelta","0",0},{"com_errorMessage","",c.ROM|c.NORESTART},
         {"com_protocol","71",c.SERVERINFO|c.INIT},{"com_legacyprotocol","68",c.INIT},
         {"com_gamename","Quake3Arena",c.SERVERINFO|c.INIT},{"protocol","68",c.ROM},{"sv_running","0",c.ROM},
@@ -244,6 +247,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 }
 
 leave :: proc(p:^Program)->core.Kind {
+    stop_downloads(p)
     stop_record(p)
     cl.disconnect(&p.client,"")
     if p.initialized do update_guid(p)

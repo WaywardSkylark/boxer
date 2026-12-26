@@ -30,7 +30,7 @@ For a controller, open the console with the `~` key and enter `padsetup`.
 
 - It joins servers which speak protocol 71, such as ioquake3's. Servers for
   the original 1.32 client alone (protocol 68) and their demos don't work.
-- It doesn't download maps or mods from servers. Install them first.
+- Package downloads are off by default. See [playing online](docs/playing.md#package-downloads).
 - Some mods run, but only the original game is supported.
 
 The full list is in [what is supported and what is left out](docs/scope.md).

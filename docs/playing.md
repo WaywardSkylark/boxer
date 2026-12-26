@@ -24,6 +24,30 @@ Set `+set fs_homepath` to a writable profile directory to load its configs
 and allow home writes such as `baseq3/games.log`. Without it, the server
 reads the installation and disables home writes.
 
+### Package downloads
+
+Downloads start disabled. Set `cl_allowDownload 1` before connecting to a
+server you trust. The connection screen shows the package, size and
+transfer progress. Press Escape to cancel. Set `cl_allowDownload 0` to
+turn downloads off again.
+
+To serve the packages your map or mod uses, set `sv_allowDownload 1`
+before loading the map. Set `sv_dlURL` to an HTTP base URL for a mirror.
+For example, a mirror at `http://example.org/q3` should serve
+`http://example.org/q3/baseq3/example.pk3`. Without a mirror the server
+uses UDP. On either side, use 3 for UDP only or 5 for HTTP only.
+
+Only packages on the server's reference list can be requested. Install the
+original game and expansion packages yourself. Each new archive must fit
+within 512 MiB. It is written to a temporary file in the game’s home
+directory, checked against the server’s package checksum and installed
+without overwriting an existing file. The checksum checks compatibility.
+It cannot establish that a server or the content it offers is trustworthy.
+
+HTTP requires a content length. HTTPS is unsupported. Up to three redirects
+are allowed. Public servers cannot direct downloads to LAN addresses.
+A transfer with no progress for 30 seconds stops and removes the partial file.
+
 ### Public listing and bans
 
 Use `+set dedicated 2 +set net_ip 0.0.0.0 +map q3dm1` for public listing.

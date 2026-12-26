@@ -224,7 +224,9 @@ key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
         return
     }
     if down && k==27 {
-        if s.catcher&4!=0 {
+        if s.connection!=nil && s.connection.download.sink!=nil {
+            c.add(&s.console,"disconnect\n")
+        } else if s.catcher&4!=0 {
             message_key(s,k)
         } else if s.catcher&8!=0 {
             s.catcher &~= 8

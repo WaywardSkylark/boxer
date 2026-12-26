@@ -144,3 +144,13 @@ while a door is open must leave no portal references from the old entities.
 Replaying the recording must show the same four visibility transitions.
 The test needs the stock game files and a fresh temporary home. It opens
 no window and checks scene submission before GPU rasterization.
+
+## Package transfer
+
+`downloads.py GAME SERVER CLIENT MODE` uses a generated PK3, isolated home
+directories and loopback sockets. Build the dedicated executable from
+`src` and the headless client from `tools/reference-play`. Use `udp` to
+transfer, compare the installed bytes and join a pure match. Use `cancel`
+to press Escape during the transfer or `http` to follow a local redirect.
+The UDP test can use ioq3ded as SERVER. Use `reference` with ioquake3 as
+CLIENT to test reception by that engine with offscreen software rendering.

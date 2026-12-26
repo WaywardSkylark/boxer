@@ -26,7 +26,7 @@ slower.
 | Folder | Contents |
 | --- | --- |
 | `src/core`, `src/console` | Errors, memory, settings and commands |
-| `src/files` | Game folders, PK3 packages and writes to the home folder |
+| `src/files` | Game folders, PK3 packages, checked downloads and writes to the home folder |
 | `src/protocol`, `src/net` | Messages, compression and connections |
 | `src/world` | Maps and collision |
 | `src/vm` | The translator and interpreter for game files |
