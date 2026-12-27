@@ -75,7 +75,10 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 			if p.deep > TOUCH do p.does, p.time = .Pushes, 0
 			else do p.deep = 0
 		}
-		aim := d.stands + (d.placed.low - d.stands) * clamp(wish.load, 0, 1)
+		// The deeper, the more the bent joints have to hold. When they get too hot for that it comes up again.
+		cool := 1.0
+		for leg in m.warm do for joint in leg do cool = min(cool, clamp((HOT - joint.winding) / (HOT - WARM), 0, 1))
+		aim := d.stands + (d.placed.low - d.stands) * clamp(wish.load, 0, 1) * cool
 		p.height += clamp(aim - p.height, -d.placed.sinks * dt, d.placed.sinks * dt)
 	case .Pushes:
 		if !any_down || p.time > 0.6 do p.does, p.time = .Flies, 0

@@ -70,6 +70,21 @@ bird_leaps_after_walking :: proc(t: ^testing.T) {
 	testing.expect(t, flew && !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
 }
 
+// Hot motors can't hold the deepest crouch. It comes up again and doesn't tip over.
+@(test)
+bird_crouches_less_when_hot :: proc(t: ^testing.T) {
+	y: Yard
+	bent_yard(t, &y, FINCH)
+	defer physics.destroy(&y.w)
+	go(t, &y, {}, 45)
+	for &leg in y.m.warm do for &motor in leg do motor = {winding = 90, housing = 80}
+	r := go(t, &y, {load = 1}, 900)
+	_, tilt := chassis(&y)
+	f := feel(&y.m, &y.w, &y.d, METRE)
+	log.infof("hips at %.2f m, leans %.1f degrees", f.middle.z - f.ankles[0].z, tilt)
+	testing.expect(t, !r.fell && tilt < 3)
+}
+
 // Saved in the middle of a step and loaded into another world: from there the same to the bit.
 @(test)
 bird_walks_on_the_same :: proc(t: ^testing.T) {
