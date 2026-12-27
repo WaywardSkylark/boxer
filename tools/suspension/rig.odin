@@ -86,24 +86,26 @@ tick :: proc(a:^Rig,wish:walker.Wish) {
 }
 
 // feel covers the walker alone. Include the lifted body in the overturning moment.
-weight :: proc(a:^Rig)->(mass,mgh,gravity_roll:f64) {
+weight :: proc(a:^Rig)->(mass,mgh:f64) {
     mass=a.feel.mass
-    moment:=mass*a.feel.at
+    moment:=mass*a.feel.at.z
     if a.hydraulic {
         pallet,_:=physics.find(&a.world,a.oil.lift)
         kg,centre,ok:=physics.mass_of(&a.world,pallet)
         ensure(ok)
         mass+=f64(kg)
-        moment+=f64(kg)*[3]f64{f64(centre.x),f64(centre.y),f64(centre.z)}/M
+        moment+=f64(kg)*f64(centre.z)/M
     }
-    pivot:=(a.feel.ankles[0].y+a.feel.ankles[1].y)/2
-    return mass,moment.z*G,(mass*pivot-moment.y)*G
+    return mass,moment*G
 }
 
-lower :: proc(a:^Rig,one:bool) {
+lower :: proc(a:^Rig,test:Test) {
     for h,i in a.floor {
         p,_:=physics.place_of(&a.world,h)
-        p.at.z-=M*(0.40 if one && i==1 else 0.10)
+        drop:=f32(0.10)
+        if i==1 && test==.One do drop=0.20
+        if i==1 && test==.Deep do drop=0.40
+        p.at.z-=M*drop
         ensure(physics.set_place(&a.world,h,p)==.None)
     }
 }

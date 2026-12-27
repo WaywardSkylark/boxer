@@ -11,7 +11,7 @@ ensure :: proc(ok:bool,loc:=#caller_location) {
     if !ok { fmt.eprintln("Rig failed",loc); os.exit(1) }
 }
 
-Test :: enum { Both, One, Shove, Brake, Left, Right }
+Test :: enum { Both, One, Deep, Shove, Brake, Left, Right }
 SECONDS :: 4
 Series :: struct {
     samples:[HZ*SECONDS]Sample,
@@ -20,7 +20,7 @@ Series :: struct {
     n,contact,other,hits:int,
     peak,roll_peak,pitch,dive,heat,approach:f64,
     load,squared:[2]f64,
-    remaining,gravity_roll:f64,
+    remaining:f64,
     supported,fallen:bool,
 }
 
@@ -55,7 +55,7 @@ run :: proc(kind:Kind,test:Test,trace:bool)->(s:Series,mgh:f64) {
     start(a,kind)
     defer physics.destroy(&a.world)
     f,r:=&a.feel,&a.report
-    mass,moment,_:=weight(a)
+    mass,moment:=weight(a)
     mgh=moment
     s.mass=mass
     if test==.Both {
@@ -67,7 +67,7 @@ run :: proc(kind:Kind,test:Test,trace:bool)->(s:Series,mgh:f64) {
         fmt.println()
     }
     switch test {
-    case .Both,.One: lower(a,test==.One)
+    case .Both,.One,.Deep: lower(a,test)
     case .Shove: shove(a,0.2*mass)
     case .Brake:
         for i in 0..<6*HZ {
@@ -90,10 +90,6 @@ run :: proc(kind:Kind,test:Test,trace:bool)->(s:Series,mgh:f64) {
         tick(a,{})
         next:=-f.middle.z
         s.samples[i]={(x+next)*0.5,(next-x)*HZ,r.feet[0].load+r.feet[1].load}
-        if (test==.Left || test==.Right) && i>=len(s.height)-HZ {
-            _,_,torque:=weight(a)
-            s.gravity_roll+=torque/HZ
-        }
         s.height[i],s.roll[i]=f.middle.z,math.atan2(f.axes[1].z,f.axes[2].z)
         s.n+=1
         s.heat+=r.lost[.Damping]*DT
@@ -125,9 +121,9 @@ run :: proc(kind:Kind,test:Test,trace:bool)->(s:Series,mgh:f64) {
 show :: proc(t:Test,s:^Series) {
     fmt.printf("  %v",t)
     if s.n==0 { fmt.println(" fell during approach"); return }
-    if t==.Both || t==.One {
+    if t==.Both || t==.One || t==.Deep {
         end:=s.n
-        if t==.One {
+        if t!=.Both {
             if s.other>0 do end=s.other-1
             fmt.printf(" second-foot-tick=%d",s.other)
         }
@@ -157,7 +153,7 @@ show :: proc(t:Test,s:^Series) {
 main :: proc() {
     trace:=len(os.args)>1 && os.args[1]=="trace"
     for kind in Kind {
-        for test in ([4]Test{.Both,.One,.Shove,.Brake}) {
+        for test in ([5]Test{.Both,.One,.Deep,.Shove,.Brake}) {
             s,_:=run(kind,test,trace)
             show(test,&s)
         }
@@ -165,10 +161,9 @@ main :: proc() {
         b,_:=run(kind,.Right,trace)
         diff:f64
         for i in SECONDS*HZ-HZ..<SECONDS*HZ do diff+=(a.roll[i]-b.roll[i])/HZ
-        if a.supported && b.supported && !a.fallen && !b.fallen && abs(diff)>0.0001 {
-            net:=0.05*mgh/diff
-            stiffness:=net+(a.gravity_roll-b.gravity_roll)/diff
-            fmt.printf("  roll K=%.1f Nm/rad K/mgh=%.3f net=%.1f Nm/rad delta=%.3f deg\n",stiffness,stiffness/mgh,net,math.to_degrees(diff))
-        } else do fmt.printf("  roll unresolved (both feet held=%v delta=%.6f rad)\n",a.supported && b.supported,diff)
+        if a.supported && b.supported && !a.fallen && !b.fallen {
+            lean:=math.to_degrees(diff)
+            fmt.printf("  lean=%.4f deg/kNm at +/-%.2f Nm (2.5%% mgh) delta=%.3f deg\n",1000*lean/(0.05*mgh),0.025*mgh,lean)
+        } else do fmt.println("  lean unresolved (lost two-foot support)")
     }
 }

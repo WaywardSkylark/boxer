@@ -30,13 +30,13 @@ drop :: proc(t:^testing.T) {
         defer free(a)
         start(a,kind)
         defer physics.destroy(&a.world)
-        mass,mgh,_:=weight(a)
+        mass,mgh:=weight(a)
         testing.expect(t,mass>0 && mgh>0 && !a.report.fallen)
         if kind==.Loader do testing.expect(t,abs(mass-a.feel.mass-200)<0.1)
-        lower(a,true)
+        lower(a,.One)
         for h,i in a.floor {
             p,_:=physics.place_of(&a.world,h)
-            expected:=0.1 if i==0 else 0.4
+            expected:=0.1 if i==0 else 0.2
             testing.expect(t,abs(f64(p.at.z)/M+1+expected)<0.00001)
         }
         first:=-1
