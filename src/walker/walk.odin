@@ -71,6 +71,8 @@ Gait :: struct {
 	heading: [2]f64,           // where the chassis should look
 	turning: f64,              // and how fast that turns left, radians a second, after `gaining`
 	started: bool,
+	was:     [2][2]f64,        // the middle of both feet when they last came down, the newest first,
+	leaves:  f64,              // and how much further right than planned a foot has to come down for the wished way aside, metres
 	grip_time: f64,           // how long to trust the last loaded contact, seconds
 	braking: bool,             // released at speed on a straight course
 	careful: f64,              // with knees: no faster than this since a foot slid, metres a second. 0: it hasn't
