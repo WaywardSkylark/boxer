@@ -6,6 +6,7 @@ src/walker/mule.odin                game
 src/own/ride.odin                   game
 src/own/ride_draw.odin              game
 src/own/ride_test.odin              game
+src/own/ride_plan_test.odin         game
 src/own/gauges.odin                 game
 src/own/gauges_draw.odin            game
 src/own/gauges_test.odin            game

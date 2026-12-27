@@ -118,7 +118,7 @@ draw_ride_text :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
     s:=d.s
     if d.r.draw_stretch_pic==nil || d.scale<=0 || s.page!=.Walk || s.space.things==nil || s.space.things.ride==nil do return .None
     r:=s.space.things.ride
-    if !r.here do return .None
+    if !r.here || r.plan>0 do return .None
     if r.on {
         if r.kind==.Loader {
             draw_flow(d,h,r.report.flow) or_return
@@ -160,8 +160,10 @@ daylight :: proc(s:^Session,h:^sh.Shell) {
     a.ground=api.Vec{0.32,0.39,0.28}*(1-t)+api.Vec{0.23,0.19,0.29}*t
     a.shade={0.53,0.52,0.70}
     a.covered=false
-    if m:=v.things.ride;m!=nil && m.here {
-        a.centre=between(m,0,v.things.left).at
+    m:=v.things.ride
+    if following(s) || m!=nil && m.here {
+        if following(s) do a.centre=plan_centre(&v.things)
+        else do a.centre=between(m,0,v.things.left).at
         // A roof above the cab blocks the local beam. Fixed buildings
         // aren't in the moving depth pass.
         t0:=ask(&s.space,a.centre,a.centre+a.direction*(12*METRE),{},{},1)
