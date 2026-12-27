@@ -119,7 +119,9 @@ draw_ride_text :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
         if r.kind==.Loader {
             draw_flow(d,h,r.report.flow) or_return
         } else {
-            draw_gauges(d,h,&r.report,&r.gauges,r.kind==.Finch || r.kind==.Mule) or_return
+            shaft:^walker.Shaft
+            if r.design.shaft.watts>0 do shaft=&ride_machine(r).shaft
+            draw_gauges(d,h,&r.report,&r.gauges,r.kind==.Finch || shaft!=nil,shaft) or_return
         }
     }
     label:=""
