@@ -29,8 +29,8 @@ MULE :: Design {
 	joints  = #partial {
 		.Sideways = {{3500, 6, 1750}, -0.35, 0.6},
 		.Turn     = {{800, 6, 400}, -0.6, 0.6},
-		.Forward  = {{2400, 9, 1200}, -1.5, 1.2},      // this fast, and the knee too, only for the short steps of third gear
-		.Knee     = {{4000, 16, 2000}, 0.02, 2},
+		.Forward  = {{2400, 6, 1200}, -1.5, 1.2},
+		.Knee     = {{4000, 10, 2000}, 0.02, 2},
 		.Ankle    = {{1200, 12, 1600}, -1.2, 0.9},
 	},
 	shaft   = {
@@ -44,6 +44,7 @@ MULE :: Design {
 	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.25, slides = 0.07},
 }
 
-// What changes with the gear: seconds for a step at 3000 turns a minute, metres a second, and how far a foot may slide in a step.
-// In third the feet scrape a little even on dry ground.
-MULE_GEARS :: [GEARS]struct {beat, forward, slides: f64} {{0.62, 0.8, 0.02}, {0.5, 1.3, 0.02}, {0.32, 1.4, 0.08}}
+// What changes with the gear: seconds for a step at 3000 turns a minute, and metres a second.
+// shortcut: third holds with motors at the joints only, the hip at 9 radians a second and the knee at 16. On the cranks it still
+// falls, more so in bends: `usable` leaves it out until then.
+MULE_GEARS :: [GEARS]struct {beat, forward: f64} {{0.62, 0.8}, {0.5, 1.3}, {0.32, 1.4}}

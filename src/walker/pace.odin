@@ -28,8 +28,9 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
 	LEVELS :: 0.001                        // metres of difference in height that still are level ground
 	GAP :: 0.05                            // metres between two soles, at least
-	both := min(0.08, beat.whole / 5)       // seconds on both feet
-	hurry := 0.6 * clamp((0.42 - beat.whole) / 0.1, 0, 1)      // in a short step the foot goes on evenly, as its fastest moment is too much for the hip
+	// In a step shorter than this the foot goes on evenly and starts sooner: its fastest moment would be too much for the hip.
+	hurry := clamp((0.36 - beat.whole) / 0.04, 0, 1)
+	both := 0.08 - 0.016 * hurry           // seconds on both feet
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
 	pressed: [LEGS][3]f64
@@ -135,11 +136,11 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	for &pose, leg in poses {
 		if leg == other && g.off {
 			part := clamp((g.time - g.began + LAG) / max(g.time - g.began + rest, 0.01), 0, 1)
-			smooth := math.lerp(part * part * (3 - 2 * part), part, hurry)
+			smooth := math.lerp(part * part * (3 - 2 * part), part, 0.6 * hurry)
 			at := g.from + (g.to - g.from) * smooth
 			half := (2 * part - 1) * (2 * part - 1)
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
-			pose.speed = 12 + 7 * hurry
+			pose.speed = 12 + 4 * hurry
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
 			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
