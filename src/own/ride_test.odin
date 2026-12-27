@@ -611,7 +611,7 @@ call_each_ride :: proc(t:^testing.T) {
     r:=s.space.things.ride
     w:=&s.space.things.world.bodies
     testing.expect(t,!call_button(s,"unknown") && !r.called)
-    for kind in ([3]Ride_Kind{.Loader,.Finch,.Hare}) {
+    for kind in ([4]Ride_Kind{.Loader,.Finch,.Mule,.Hare}) {
         testing.expect(t,call_button(s,"next"))
         ride_on(t,s,h,90)
         testing.expectf(t,r.here && r.kind==kind && !r.down && !r.on,"wanted %v got %v, down %v",kind,r.kind,r.down)
@@ -705,4 +705,23 @@ rides_finch :: proc(t:^testing.T) {
     ride_on(t,s,h,160)
     yaw:=math.to_degrees(math.atan2(r.report.ahead.y,r.report.ahead.x))
     testing.expectf(t,r.on && r.report.stands && abs(yaw-70)<12,"on %v stands %v turned %.1f",r.on,r.report.stands,yaw)
+}
+
+@(test)
+rides_mule :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    testing.expect(t,call_button(s,"mule"))
+    ride_on(t,s,h,100)
+    ride_on(t,s,h,1,button=true)
+    r:=s.space.things.ride
+    testing.expect(t,r.on && r.kind==.Mule)
+    start:=r.report.at
+    ride_on(t,s,h,300,forward=127)
+    testing.expectf(t,r.on && !r.down && r.report.at.x-start.x>1,"on %v down %v, moved %v",r.on,r.down,r.report.at-start)
+    ride_on(t,s,h,240)
+    testing.expect(t,r.on && !r.down)
+    ride_on(t,s,h,1,button=true)
+    testing.expect(t,!r.on)
 }
