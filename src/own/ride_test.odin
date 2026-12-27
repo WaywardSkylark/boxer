@@ -83,8 +83,13 @@ rides_there_and_back :: proc(t:^testing.T) {
         // A quarter to the left, at half speed: the view goes ahead and the machine comes after.
         ride_on(t,s,h,180,forward=64,turn=0.5)
         ride_on(t,s,h,420,forward=64)
-        nose:=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))
-        testing.expectf(t,!m.down && abs(nose-90)<8,"looks to %.0f degrees",nose)
+        // It swings with each step, so this is the middle of two seconds.
+        nose:=0.0
+        for _ in 0..<120 {
+            ride_on(t,s,h,1,forward=64)
+            nose+=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))/120
+        }
+        testing.expectf(t,!m.down && abs(nose-90)<4,"looks to %.0f degrees",nose)
         ride_on(t,s,h,900)
         testing.expect(t,m.report.stands)
         // Quickly round: the view waits for the machine.
@@ -448,6 +453,9 @@ keeps_the_seat_speed :: proc(t:^testing.T) {
     log.infof("thrown: %.2f m/s at height %.1f m",move.length(s.player.velocity)/METRE,s.player.pos.z/METRE)
     testing.expect(t,!m.on && m.down && move.length(s.player.velocity)>METRE)
     ride_on(t,s,h,240)
+    // They may have come down on one of its legs, but not in it: from there they can walk.
+    testing.expect(t,!trace(&s.space,s.player.pos,s.player.pos,{-15,-15,-24},{15,15,32}).solid && !in_machine(s.space.things,s.player.pos))
+    ride_on(t,s,h,60,forward=127)
     clear_of_it(t,s)
 }
 
