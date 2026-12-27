@@ -7,6 +7,9 @@ import "../lib/physics"
 
 // Seconds until the foot in the air should come down, and for a whole step at the present pace.
 Beat :: struct {left, whole: f64}
+// By the clock: every step as long as the design says.
+@(private)
+clock_beat :: proc "contextless" (d: ^Design, g: ^Gait) -> Beat {return {d.gait.beat - (g.time if g.walks else 0), d.gait.beat}}
 
 // Walking on knees. The legs hold the hips at one height, so the weight moves like a pendulum upside down with a level path. Of its
 // place and speed only one sum grows by itself: `at + speed / rate`, the point where a foot would bring it to rest. The next foot
@@ -78,12 +81,20 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 
 	// Out of standing the other foot pushes first, until it is as if the standing one had just come down.
 	if g.leans do g.leans, g.time = -side * linalg.dot(catch - foot, left) > comes, 0
+	if g.last {
+		// Both feet are down for good, and the weight swings back from this one. Over the middle it stands.
+		g.last = still
+		if off := side * linalg.dot(catch - (f.ankles[0] + f.ankles[1]) / 2, left); still && (off < 0.05 || g.time > beat.whole) {
+			g^ = {started = true, heading = g.heading}
+			return stand(m, w, d, metre)
+		}
+	}
 	// First the weight goes over to the standing foot.
-	if !g.off && g.time >= BOTH do g.off, g.began, g.from = true, g.time, f.ankles[other]
+	if !g.off && !g.last && g.time >= BOTH do g.off, g.began, g.from = true, g.time, f.ankles[other]
 	carries := [LEGS]f64{}
 	carries[g.stance] = 1
 	if !g.off {
-		carries[g.stance] = 0.5 + 0.5 * g.time / BOTH if !g.leans else 0.1
+		carries[g.stance] = 0.5 + 0.5 * min(g.time / BOTH, 1) if !g.leans else 0.1
 		carries[other] = 1 - carries[g.stance]
 	}
 	off := linalg.dot(ahead, f.left)
@@ -123,7 +134,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
 		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * d.apart) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
-		g.walks = !ends
+		g.last = ends
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false
 	}
