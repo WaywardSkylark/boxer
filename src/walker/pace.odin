@@ -167,8 +167,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
 			pose.speed = 12 + 4 * hurry
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
-			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
-			if d.flat do pose.at[.Ankle] = lying(f, pose.at, grade) + sags(m, w, f, leg, grade)
+			if d.flat do pose.at[.Ankle] = lying(f, pose.at, grade)
+			else do pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
 			continue
 		}
@@ -228,21 +228,6 @@ lying :: proc "contextless" (f: ^Feel, at: [Joint]f64, grade: [3]f64) -> f64 {
 	over := [3]f64{linalg.dot(up, f.axes[0]), linalg.dot(up, f.axes[1]), linalg.dot(up, f.axes[2])}
 	along := over.x * ahead + (over.y * straight + over.z * aside) * left
 	return math.atan2(along, over.z * straight - over.y * aside) - at[.Forward] - at[.Knee]
-}
-
-// By how much the sole's front edge really hangs lower than its joints say: a loaded hip gives by some degrees. In the ankle's angle.
-@(private = "file")
-sags :: proc(m: ^Machine, w: ^physics.World, f: ^Feel, leg: int, grade: [3]f64) -> f64 {
-	now: [Joint]f64
-	for j in m.has {
-		s, _ := physics.state_of(w, joint_number(m, leg, j))
-		now[j] = f64(s.position)
-	}
-	sole, _ := physics.find(w, body_number(m, leg, .Foot))
-	place, _ := physics.place_of(w, sole)
-	along := linalg.quaternion128_mul_vector3(place.turn, [3]f32{1, 0, 0})
-	rises := f64(along.z) - grade.x * f64(along.x) - grade.y * f64(along.y)
-	return now[.Ankle] + rises - lying(f, now, grade)
 }
 
 // The chassis' inertia against nodding, around its own middle, kg m².
