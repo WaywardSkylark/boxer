@@ -18,18 +18,22 @@ Run_Def :: struct {
 	from:    f64,        // it starts to run at this speed
 	until:   f64,        // it slows down to this,
 	walks:   f64,        // and walks from the next step that begins slower than that
+	over:    f64,        // and with this much speed to the side of the foot that lands
 	air:     [2]f64,     // seconds between two feet, at the speed it starts with and at the fastest
 	rod:     f64,        // how far the rods are out when a foot comes down
 	lift:    f64,        // how much shorter a leg is while it swings
-	changes: f64,        // metres a second it gains or loses in one step at most
+	changes: f64,        // metres a second it gains in one step at most,
+	slows:   f64,        // and this part of its speed it loses
 	enough:  f64,        // and gains nothing when it leaves the ground slower than wished by so much
 	lean:    [2]f64,     // radians the chassis leans forward, at the same speeds as `air`: so the hips push it on
 	sway:    f64,        // metres a second from side to side
+	slides:  [2]f64,     // metres a foot slides in a step: up to the first it brakes with all it has, from the second on with a fifth
+	last_air, last_sway, last_beside: f64, // the same while it slows down to walk
 	beside:  f64,        // how far a foot stays on its own side of the middle, metres
 	matches: f64,        // the part of the ground's speed the foot has when it comes down
 	swings:  f64,        // how fast the swinging leg's hip comes back to its curve: radians a second for each radian
 	most:    f64,        // and with how much torque at most
-	watts:   f64,        // and power, so that the other leg's motors keep theirs
+	watts:   f64,        // for both hips together
 	level, steady: f64,  // the chassis over the standing leg: newton metres for each radian, and for each radian a second
 }
 
@@ -47,6 +51,9 @@ Run :: struct {
 	help:    f64,        // -1 to 1: how much the leg's motor adds to the bounce
 	short:   f64,        // metres a second it is too slow upwards when it leaves the ground
 	speed:   f64,        // the wished one, after `gaining`
+	stood:   [3]f64,     // where the foot on the ground was a step ago,
+	slid:    f64,        // metres it has slid since it was pressed
+	slides:  f64,        // the same for the steps before
 }
 
 // A weight on one leg, until that leg leaves the ground, or before that until it lands.
@@ -109,7 +116,7 @@ turns_at_most :: proc "contextless" (m: ^Machine, d: ^Design) -> f64 {
 @(private)
 starts_to_run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, metre: f32) -> bool {
 	g := &m.gait
-	if wish.run <= 0 || !g.walks || !g.off || g.down || g.speed.x < d.run.from || g.time > 0.25 || slopes(m, w, f, metre) do return false
+	if wish.run <= 0 || !g.walks || !g.off || g.down || g.speed.x < d.run.from || g.time > 0.25 || uneven(m, w, f, metre) do return false
 	m.run = {runs = true, leg = g.stance, on = true, speed = g.speed.x, ground = f.ankles[g.stance].z, swung = g.time - g.began}
 	m.run.from = g.from - f.at + f.speed * m.run.swung
 	m.run.time = g.time
@@ -127,32 +134,41 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	ahead := [3]f64{g.heading.x, g.heading.y, 0}
 	left := [3]f64{-g.heading.y, g.heading.x, 0}
 	want := d.gait.forward + (d.run.fastest - d.gait.forward) * clamp(wish.run, 0, 1) if wish.run > 0 else clamp(wish.move.x, 0, 1) * d.gait.forward
-	ends_soon := wish.run <= 0 || slopes(m, w, f, metre)
+	ends_soon := wish.run <= 0 || uneven(m, w, f, metre)
 	if ends_soon do want = min(want, d.gait.forward)
 	want = max(want, d.run.until)
-	r.speed += clamp(want - r.speed, -d.run.braking * dt, d.run.gaining * dt)
+	// Feet that slide already can't brake much as well.
+	holds := clamp((d.run.slides[1] - max(r.slides, r.slid)) / (d.run.slides[1] - d.run.slides[0]), 0.2, 1)
+	r.speed += clamp(want - r.speed, -d.run.braking * holds * dt, d.run.gaining * dt)
 	part := clamp((r.speed - d.run.from) / max(d.run.fastest - d.run.from, 0.1), 0, 1)
 	lean := math.lerp(d.run.lean[0], d.run.lean[1], part)
 	air := math.lerp(d.run.air[0], d.run.air[1], part)
 
-	if ends_soon do air = 0
+	sway, beside := d.run.sway, d.run.beside
+	if ends_soon do air, sway, beside = d.run.last_air, d.run.last_sway, d.run.last_beside
 	g.speed = {r.speed, 0}
 	r.time += dt
 	r.swung += dt
 	leg := &m.power.legs[r.leg]
 	spring := d.power.spring * (leg.rod - leg.length)
 	if r.on {
+		if r.pressed do r.slid += linalg.length(f.ankles[r.leg].xy - r.stood.xy)
+		r.stood = f.ankles[r.leg]
 		r.pressed |= spring > 0.5 * f.mass * GRAVITY
 		r.ground = f.ankles[r.leg].z
 		if r.pressed && spring < CARRIES {
 			// Off the ground.
 			r.from, r.swung = f.ankles[r.leg] - f.at, 0
+			// Learned at once, forgotten slowly.
+			r.slides, r.slid = max(r.slid, math.lerp(r.slides, r.slid, 0.1)), 0
 			r.leg = 1 - r.leg
 			r.on, r.pressed, r.time = false, false, 0
 		}
 	} else if spring > CARRIES && touches(m, w, r.leg, metre) {
 		r.on, r.time = true, 0
-		if is := linalg.dot(f.speed, ahead); ends_soon && is < d.run.walks {
+		// Walking needs the weight to come over to the foot that lands.
+		over := linalg.dot(f.speed, left) * (1 if r.leg == 0 else -1)
+		if is := linalg.dot(f.speed, ahead); ends_soon && is < d.run.walks && over > d.run.over {
 			// The other leg is in the air already, so this is the beginning of a step.
 			g^ = {started = true, walks = true, off = true, stance = r.leg, from = f.ankles[1 - r.leg], heading = g.heading, turning = g.turning, speed = {clamp(is, 0, d.gait.forward), 0}}
 			m.run = {}
@@ -189,7 +205,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	is := linalg.dot(now.speed, on)
 	// And only what is left of the leg's work after the leap itself.
 	gains := d.run.changes * clamp(1 - r.short / d.run.enough, -1, 1)
-	wants := [2]f64{clamp(r.speed, is - d.run.changes, is + gains), -side * d.run.sway}
+	wants := [2]f64{clamp(r.speed, is * (1 - d.run.slows * holds), is + gains), -side * sway}
 	A_BIT :: 0.02
 	ends: [3][2]f64
 	touch: Leap
@@ -214,7 +230,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	r.to[next].x = clamp(r.to[next].x, 0, 1.1)
 	// In a bend the inner foot comes in under the weight, which leans that way.
 	inside := max(bend * side, 0) * 0.2
-	r.to[next].y = clamp(r.to[next].y * side, max(d.run.beside - inside, 0), 0.6) * side
+	r.to[next].y = clamp(r.to[next].y * side, max(beside - inside, 0), 0.6) * side
 
 	off := linalg.dot(ahead, f.left)
 	swinging: f64
@@ -288,25 +304,37 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		rate := (ats[1][.Forward] - ats[0][.Forward]) / dt
 		wished := rate + d.run.swings * (ats[0][.Forward] - f64(hips.position))
 		pose.at[.Forward] = f64(hips.position) + wished * dt
-		// The peak is shared by what each motor needed last, and a leg that leaves the ground needs far more at once.
-		pose.torque[.Forward] = min(d.run.most, d.run.watts / max(abs(f64(hips.speed)), 0.1))
+		pose.torque[.Forward] = d.run.most
 		swinging += f64(hips.motor / (metre * metre))
 		pose.lift = !(i == r.leg && !r.on && (f.ankles[i].z < r.ground + 0.01 || touches(m, w, i, metre)))
 		pose.order = {lock = !pose.lift, empty = 1}
 	}
-	if r.on do poses[r.leg].torque[.Forward] -= swinging
+	if r.on {
+		stands := &poses[r.leg].torque[.Forward]
+		stands^ -= swinging
+		// Both hips at once would need more than all motors may have. The one that swings gets what the other leaves.
+		carries := physics.state_of(w, joint_number(m, r.leg, .Forward)) or_else {}
+		swings := physics.state_of(w, joint_number(m, other, .Forward)) or_else {}
+		takes := max(clamp(stands^, -d.run.forward.torque, d.run.forward.torque) * f64(carries.speed), 0)
+		poses[other].torque[.Forward] = clamp((d.run.watts - takes) / max(abs(f64(swings.speed)), 0.1), d.run.most / 5, d.run.most)
+	}
 	return poses, true
 }
 
-// shortcut: running knows no slopes, it walks from 4 degrees on, until its footholds take the ground's height into account.
+// shortcut: running knows only level ground, before slopes from 4 degrees on, steps and holes it walks. Until its footholds take the
+// ground's height into account.
 @(private = "file")
-slopes :: proc(m: ^Machine, w: ^physics.World, f: ^Feel, metre: f32) -> bool {
-	STEEP :: 0.07
-	lowest := f.ankles[0] if f.ankles[0].z < f.ankles[1].z else f.ankles[1]
-	is := linalg.dot(f.speed, f.forward)
-	for seconds in ([5]f64{0, 0.5, 1, 1.5, 2}) {
-		at := [3]f64{f.at.x, f.at.y, lowest.z} + f.forward * (is * seconds)
-		if grade, _ := incline(m, w, at, 0, metre); linalg.length(grade) > STEEP do return true
+uneven :: proc(m: ^Machine, w: ^physics.World, f: ^Feel, metre: f32) -> bool {
+	STEEP, STEP_UP, APART :: 0.07, 0.05, 0.4
+	SOON :: 2          // seconds ahead: it has to slow down first
+	at := f.at
+	at.z = min(f.ankles[0].z, f.ankles[1].z)
+	far := max(linalg.dot(f.speed, f.forward) * SOON, 2)
+	last: f64
+	for way := 0.0; way < far; way += APART {
+		grade, height, found := surface_under(m, w, at + f.forward * way, 0, metre, 1.5)
+		if !found || linalg.length(grade) > STEEP || way > 0 && abs(height - last) > STEP_UP + STEEP * APART do return true
+		last = height
 	}
 	return false
 }

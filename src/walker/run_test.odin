@@ -103,3 +103,29 @@ walks_where_it_is_steep :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, ran)
 }
+
+// A hole and a step of 15 cm across its way: it is walking when it comes there.
+@(test)
+walks_before_an_edge :: proc(t: ^testing.T) {
+	for up in ([2]f32{0.15, -0.6}) {
+		y: Yard
+		y.d = HARE
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		// Up to 30 m and from there to 90.
+		for part, i in ([2][2]f32{{0, 0}, {60, up}}) {
+			ground := [?]physics.Shape{{solid = physics.Box{{30 * METRE, 320, 32}}, place = {at = {part.x * METRE, 0, part.y * METRE - 32}, turn = 1}, friction = 0.8}}
+			_, err := physics.create(&y.w, {number = u64(i + 1), kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+			testing.expect_value(t, err, physics.Error.None)
+		}
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {{0, 0, f32(height_over_ground(&y.d, 0.5)) * METRE}, 1}, METRE, 0.5), physics.Error.None)
+		ran := false
+		for _ in 0 ..< 2400 {
+			r := go(t, &y, ALL_OF_IT, 1)
+			ran |= y.m.run.runs
+			testing.expect(t, !r.fell)
+			if r.fell || feel(&y.m, &y.w, &y.d, METRE).at.x > 29.5 do break
+		}
+		testing.expectf(t, ran && !y.m.run.runs, "edge of %.2f m: ran %v, runs there %v", up, ran, y.m.run.runs)
+	}
+}

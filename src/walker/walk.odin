@@ -422,7 +422,7 @@ ledge :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32)
 	return height, found && grade == 0
 }
 
-@(private = "file")
+@(private)
 surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32, depth: f32 = 1) -> (grade: [3]f64, height: f64, ok: bool) {
 	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
 	skip: physics.Handle
