@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package walker
 
+import "core:math"
+
 // A spring beside a joint's motor, with a catch. It carries a standing leg, so that the motor needn't. A foot in the air has no use for
 // it: there the motor would have to hold it back. So the catch keeps it wound meanwhile, and lets it push again when the joint is
 // back where it was let go, or as soon as the leg is loaded and bent further than that.
@@ -17,7 +19,7 @@ Coil :: struct {
 	rest:     f64,       // the bend where it would be loose
 	held:     bool,
 	given:    f64,       // joules to the bodies, less what they gave back
-	rounding: f64,       // it got loose or tight within a step
+	rounding: f64,       // it got loose or tight within a step at another speed than it seemed. Above 0, so a loss
 }
 
 in_coil :: proc "contextless" (c: ^Coil, d: ^Coil_Def) -> f64 {return d.stiff * c.wound * c.wound / 2}
@@ -31,19 +33,27 @@ before_coil :: proc "contextless" (c: ^Coil, d: ^Coil_Def, bend, speed: f64, hol
 	if hold do c.held = true
 	else if c.held && bend >= c.rest + c.wound do c.held, c.rest = false, bend - c.wound
 	if c.held do return
-	if c.wound == 0 do c.rest = d.loose
-	// A straight line through the torque now and the one where the joint will about be, as it may get tight or loose on the way.
-	way := speed * dt
-	if abs(way) < 1e-4 do way = 1e-4 if way >= 0 else -1e-4
-	now := d.stiff * c.wound
-	stiff = d.stiff if c.wound > 0 && bend + way > c.rest else max((d.stiff * max(bend + way - c.rest, 0) - now) / way, 0)
-	if stiff < d.stiff / 1000 do return 0, 0
-	return stiff, bend - now / stiff
+	// Let go late, it is loose further on than new, until the joint has been all the way back.
+	if c.wound == 0 && bend <= d.loose do c.rest = d.loose
+	next := bend + speed * dt
+	switch {
+	case c.wound > 0 && next > c.rest: return d.stiff, c.rest
+	case c.wound == 0 && next <= c.rest: return
+	}
+	// It gets loose or tight on the way: a weaker spring over the whole way, that does the same work.
+	part := max(c.wound, next - c.rest) / (next - bend)
+	return d.stiff * part * part, next if c.wound > 0 else bend
 }
 after_coil :: proc "contextless" (c: ^Coil, d: ^Coil_Def, bend, work: f64) {
 	if c.held do return
 	had := in_coil(c, d)
+	between := c.wound == 0
 	c.wound = max(bend - c.rest, 0)
 	c.given += work
+	// It got tight at another speed than it seemed: it holds no more than it was given.
+	if between && c.wound > 0 && in_coil(c, d) > had - work {
+		c.wound = math.sqrt(2 * max(had - work, 0) / d.stiff)
+		c.rest = bend - c.wound
+	}
 	c.rounding += had - in_coil(c, d) - work
 }

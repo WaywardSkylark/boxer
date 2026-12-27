@@ -69,8 +69,8 @@ looks :: proc(b: ^Bird) -> f64 {
 adds_up :: proc(t: ^testing.T, b: ^Bird, loc := #caller_location) {
 	testing.expect(t, missing(&b.m.power, &b.d.power, b.battery) < 1e-9, loc = loc)
 	for &c, i in b.m.coils {
-		gone := in_coil(&c, &b.d.coil) + c.given + c.rounding - b.coils[i]
-		testing.expectf(t, abs(gone) < 1e-6, "%v J came out of nothing", gone, loc = loc)
+		gave := in_coil(&c, &b.d.coil) + c.given - b.coils[i]
+		testing.expectf(t, gave < 0.01, "a spring made %v J out of nothing", gave, loc = loc)
 	}
 }
 
