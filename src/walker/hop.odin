@@ -18,6 +18,7 @@ Hop :: struct {
 	wants: f64,      // 0 to 1: it will leap as soon as the step allows it
 	now:   enum u8 {Walks, Pushes, Flies, Lands},
 	time:  f64,      // since then
+	speed: f64,      // upwards, at which the feet let go this time
 	floor: f64,      // height of the ankles where they will land
 	stood: [2]f64,   // how high the ankle is over the ground it stands on, and whether that is known
 	below: f64,      // metres the hips stay under their usual height: as low as it was when asked, and after it landed less and less
@@ -39,6 +40,8 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	LANDING := KNOB[0]     // seconds both legs carry, until the walk goes on
 	TUCK := KNOB[5]        // metres the feet are drawn up in the middle of the flight
 	LAG :: 0.03            // seconds a joint is behind where it is sent
+	SINKS :: 0.2           // metres a second
+	SPARE :: 0.04          // metres lower than the push is long
 	WIDE :: 0.55           // metres from under the hip a foot may come down
 	RISES :: 0.15          // metres a second. Faster, the legs throw it up again and the next step finds nothing to carry
 	STIFF := KNOB[1]       // metres a second squared for each metre below its height
@@ -54,7 +57,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 		if l.time <= LANDING {
 			g.time, g.off = 0, false
 			up := GRAVITY + STIFF * (d.gait.tall - l.below - low) - CALM * f.speed.z
-			return both_push(m, w, d, f, f.mass * clamp(up, 0.3 * GRAVITY, 3 * GRAVITY), metre), true
+			return both_push(m, w, d, f, f.mass * clamp(up, 0.3 * GRAVITY, KNOB[7] * GRAVITY), metre), true
 		}
 		g.time = l.time * KNOB[3]
 		l^ = {below = l.below}
@@ -62,8 +65,16 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	if l.wants == 0 do return
 	if l.now == .Walks {
 		if l.below == 0 do l.below = max(d.gait.tall - low, 0)
-		if g.off || g.leans || g.last || !m.record.stands[0] || !m.record.stands[1] do return
-		l.now, l.time, l.floor = .Pushes, 0, f.ankles[g.stance].z
+		// It goes low first, as far as the push is long.
+		way := d.hop.rise * d.hop.rise * l.wants * l.wants / (2 * (d.hop.push - 1) * GRAVITY) + SPARE
+		if l.below < way do l.below = min(l.below + SINKS * dt, way)
+		if g.off || g.leans || g.last || !m.record.stands[0] || !m.record.stands[1] || low > d.gait.tall - way + SPARE / 2 do return
+		l.now, l.time, l.floor, l.speed = .Pushes, 0, f.ankles[g.stance].z, d.hop.rise * l.wants
+		if d.cam.stiff > 0 {
+			// The knees have what the shaft can give. Half of it gets into the leap, and with cargo that is a lower one.
+			has := KNOB[6] * spare_in_shaft(&m.shaft, &d.shaft, d.cam.gives)
+			l.speed = min(l.speed, math.sqrt(2 * has / f.mass * (d.hop.push - 1) / d.hop.push))
+		}
 	}
 	own := [2]u64{m.first, m.first + BODIES}
 	if l.now == .Pushes {
@@ -74,7 +85,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 		if _, under, stood := surface_under(m, w, f.ankles[g.stance], 0, metre, group = own); stood do l.stood = {f.ankles[g.stance].z - under, 1}
 		long: f64
 		for hip, i in hips do long = max(long, linalg.length(hip - f.ankles[i]))
-		if f.speed.z < d.hop.rise * l.wants && long < d.hop.off && (m.record.stands[0] || m.record.stands[1]) {
+		if f.speed.z < l.speed && long < d.hop.off && (m.record.stands[0] || m.record.stands[1]) {
 			g.time = 0
 			return both_push(m, w, d, f, f.mass * GRAVITY * d.hop.push, metre), true
 		}
@@ -141,4 +152,4 @@ both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64,
 	}
 	return
 }
-KNOB := [6]f64{.12, 60, 12, 1, 300, .06}
+KNOB := [8]f64{.08, 60, 12, 1, 300, .06, .5, 3}

@@ -111,7 +111,7 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, i
 
 	// The engine keeps its turns while it walks, and runs up all the way for a leap, or for both triggers while it stands.
 	most := d.shaft.cruise if g.walks || asks else d.shaft.idle
-	hurry := clamp(wish.load, 0, 1)
+	hurry := clamp(wish.load, 0, 1) if m.hop.wants == 0 else 1
 	if !g.walks do hurry = max(hurry, clamp(min(both.x, both.y), 0, 1))
 	most += (d.shaft.fastest - most) * hurry
 	o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
