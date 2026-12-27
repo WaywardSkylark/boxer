@@ -68,7 +68,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		was, slips := g.slides, sliding(m, w, g.stance, f.mass, metre)
 		g.slides += slips * dt
 		eases -= EASES * clamp(slips / SLIPS, 0, 1)
-		if was <= d.gait.slides && g.slides > d.gait.slides do g.careful = max(linalg.length(g.speed) * SLOWER, SLOWEST)
+		// On dry ground one step scuffs that far now and then, on wet ground one after the other does.
+		if was <= d.gait.slides && g.slides > d.gait.slides && g.slid > d.gait.slides / 2 do g.careful = max(linalg.length(g.speed) * SLOWER, SLOWEST)
 	}
 	for &v, i in g.speed do v += clamp(want[i] - v, -d.gait.gaining * dt, d.gait.gaining * dt)
 
@@ -94,8 +95,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	end := press + (is - press) * grows
 	edge := -side * inner
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
-	track := d.gait.apart if d.gait.apart > 0 else d.apart
-	apart := 2 * (track - inner)
+	track := 2 * (d.gait.apart if d.gait.apart > 0 else d.apart)
+	apart := track - 2 * inner
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
 	least := 2 * inner + GAP
 	if d.toes != {} {
@@ -175,7 +176,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	if g.down {
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
-		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * track) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
+		ends := still && g.speed == 0 && g.turning == 0 && abs(width - track) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
 		// What it went aside in the last two steps, as a left and a right one differ, against what it should have. In a turn the way ahead
 		// was a bit to the right of what is ahead now.
 		if d.gait.evens > 0 && g.was[1] != 0 {
@@ -186,7 +187,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		g.last = ends
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false
-		g.slides = 0
+		g.slid, g.slides = g.slides, 0
 	}
 	return
 }
