@@ -33,6 +33,7 @@ hear :: proc(r: ^walker.Report, d: ^walker.Design) -> (h: Heard) {
 		leg, foot := &r.legs[i], &r.feet[i]
 		for &m, joint in l.motors {
 			motor := d.swings if joint == .Slide && !leg.locked else d.joints[joint].motor
+			if motor.fastest == 0 do continue      // no such joint
 			m = {min(f32(abs(leg.joints[joint].speed) / motor.fastest), 1), min(f32(leg.joints[joint].effort), 1)}
 		}
 		l.ground = ground_of(foot.on, foot.friction)

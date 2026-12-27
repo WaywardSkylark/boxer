@@ -84,7 +84,7 @@ gauge_details :: proc(d:Canvas,state:^Gauge_State)->core.Kind {
         }
         text(d,818,y+31,min(21,840/f32(len(target))),target) or_return
         text(d,818,y+61,20,"Limits") or_return
-        joints:=[w.Joint]string{.Sideways="Side",.Turn="Turn",.Forward="Fwd",.Slide="Slide",.Ankle="Ankle"}
+        joints:=[w.Joint]string{.Sideways="Side",.Turn="Turn",.Forward="Fwd",.Slide="Slide",.Knee="Knee",.Hock="Hock",.Ankle="Ankle"}
         x:f32=900
         for name,j in joints {
             if foot.stops[j] {

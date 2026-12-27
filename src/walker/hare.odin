@@ -40,12 +40,13 @@ HARE_LEG_LIFT     :: Motor_Def{torque = 3000, fastest = 1.2, heat = 1200}
 HARE_LEG_SWING    :: Motor_Def{torque = 600, fastest = 3, heat = 1200}
 
 HARE :: Design {
+	has     = {.Sideways, .Turn, .Forward, .Slide, .Ankle},
 	power   = HARE_POWER,
 	chassis = {
 		{mass = 300, middle = {0, 0, 0.65}, half = {1.20, 0.25, 0.30}},
 		{mass = 80, middle = {0, 0, 1.12}, half = {0.25, 0.20, 0.17}},
 	},
-	parts   = {
+	parts   = #partial {
 		.Hip   = {mass = 25, middle = {0, 0, 0.35}, half = {0.12, 0.08, 0.08}},
 		.Yoke  = {mass = 25, middle = {0, 0, 0.12}, half = {0.08, 0.08, 0.12}},
 		.Upper = {mass = 30, middle = {0, 0, -0.35}, half = {0.06, 0.06, 0.32}},
@@ -55,7 +56,7 @@ HARE :: Design {
 	apart   = 0.35,          // as close as the chassis lets them: each step has to throw the weight from foot to foot
 	hip     = 0.35,
 	ankle   = 1.08,
-	joints  = {
+	joints  = #partial {
 		.Sideways = {HARE_HIP_SIDEWAYS, -0.35, 0.6},
 		.Turn     = {HARE_HIP_TURN, -0.6, 0.6},
 		.Forward  = {HARE_HIP_FORWARD, -1.2, 1.2},

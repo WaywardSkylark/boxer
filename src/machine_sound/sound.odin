@@ -15,7 +15,7 @@ import "core:math"
 import "../walker"
 
 FULL_PUSH :: 5000         // newton: about the weight of the machine
-MOTOR_NOTE :: [walker.Joint][2]f32{.Sideways = {95, 520}, .Turn = {120, 610}, .Forward = {105, 700}, .Slide = {150, 640}, .Ankle = {210, 900}}      // hertz when it begins to turn, and how much more at full speed
+MOTOR_NOTE :: [walker.Joint][2]f32{.Sideways = {95, 520}, .Turn = {120, 610}, .Forward = {105, 700}, .Slide = {150, 640}, .Knee = {110, 680}, .Hock = {170, 780}, .Ankle = {210, 900}}      // hertz when it begins to turn, and how much more at full speed
 
 Place :: enum u8 {Left, Right, Body}
 
