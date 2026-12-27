@@ -54,10 +54,10 @@ face :: proc(m:^Mesh,kind:Material,points:[]Point,tint:Tint) {
     for i in 2..<i32(len(points)) do append(&s.indices,first,first+i,first+i-1)
 }
 
-box :: proc(m:^Mesh,kind:Material,lo,hi:Point,tint:Tint,bottom:=false) {
+box :: proc(m:^Mesh,kind:Material,lo,hi:Point,tint:Tint,bottom:=false,joined:=[2]bool{}) {
     a,b:=lo,hi
-    face(m,kind,{{a.x,a.y,a.z},{b.x,a.y,a.z},{b.x,a.y,b.z},{a.x,a.y,b.z}},tint)
-    face(m,kind,{{b.x,b.y,a.z},{a.x,b.y,a.z},{a.x,b.y,b.z},{b.x,b.y,b.z}},tint)
+    if !joined[0] do face(m,kind,{{a.x,a.y,a.z},{b.x,a.y,a.z},{b.x,a.y,b.z},{a.x,a.y,b.z}},tint)
+    if !joined[1] do face(m,kind,{{b.x,b.y,a.z},{a.x,b.y,a.z},{a.x,b.y,b.z},{b.x,b.y,b.z}},tint)
     face(m,kind,{{a.x,b.y,a.z},{a.x,a.y,a.z},{a.x,a.y,b.z},{a.x,b.y,b.z}},tint)
     face(m,kind,{{b.x,a.y,a.z},{b.x,b.y,a.z},{b.x,b.y,b.z},{b.x,a.y,b.z}},tint)
     face(m,kind,{{a.x,a.y,b.z},{b.x,a.y,b.z},{b.x,b.y,b.z},{a.x,b.y,b.z}},tint)
@@ -119,7 +119,11 @@ model :: proc(m:^Mesh,kind:int,at:Point)->(half,height:f64) {
     }
 }
 
-Block :: struct { lo,hi:Point, slope:f64 } // slope: rise of a roof towards its middle line
+Block :: struct {
+    lo,hi:Point,
+    slope:f64, // rise of a roof towards its middle line
+    joined:[2]bool, // another block goes on at its low or high y: a foot on both must not feel the hidden faces between them
+}
 
 // Five kinds, all with the door towards +y. Returns what stops a walker.
 house :: proc(m:^Mesh,kind:int,at:Point,wall,roof:Tint)->[2]Block {
@@ -158,7 +162,7 @@ house :: proc(m:^Mesh,kind:int,at:Point,wall,roof:Tint)->[2]Block {
         face(m,.Light,{side+{1,-20,0},side+{1,20,0},side+{1,20,40},side+{1,-20,40}},{0.75,0.8,0.85})
     }
     box(m,.Wall,at+{-w*0.5-12,-d*0.4-12,h},at+{-w*0.5+12,-d*0.4+12,top+28},GREY)
-    return {{lo,hi,0},{at+{-g,-e,low},at+{g,e,top+8},pitches[kind]}}
+    return {{lo=lo,hi=hi},{lo=at+{-g,-e,low},hi=at+{g,e,top+8},slope=pitches[kind]}}
 }
 
 RADIUS :: 160.0 // of the arches
@@ -183,10 +187,10 @@ aqueduct :: proc(l:^Land,m:^[dynamic]Placed,blocks:^[dynamic]Block) {
         spring:=deck-DECK-ARCH_HEIGHT
         if low<spring {
             box(mesh,.Wall,{x-HALF,y-PIER/2,low},{x+HALF,y+PIER/2,spring},GREY)
-            append(blocks,Block{{x-HALF,y-PIER/2,low},{x+HALF,y+PIER/2,spring},0})
+            append(blocks,Block{lo={x-HALF,y-PIER/2,low},hi={x+HALF,y+PIER/2,spring}})
         }
         // The deck above, walls of its channel, and the filling beside the arch.
-        append(blocks,Block{{x-HALF,y-PITCH/2,deck-DECK},{x+HALF,y+PITCH/2,deck},0})
+        append(blocks,Block{lo={x-HALF,y-PITCH/2,deck-DECK},hi={x+HALF,y+PITCH/2,deck},joined={y>from,y+PITCH<=to}})
         box(mesh,.Wall,{x-HALF,y-PITCH/2,deck-DECK},{x+HALF,y+PITCH/2,deck},GREY,true)
         for side in ([2]f64{-1,1}) {
             box(mesh,.Wall,{x+side*(HALF-5)-5,y-PITCH/2,deck},{x+side*(HALF-5)+5,y+PITCH/2,deck+28},GREY)
@@ -213,5 +217,5 @@ mast :: proc(m:^Mesh,at:Point)->Block {
         box(m,.Metal,at+{-r,-6,z},at+{r,6,z+12},IRON,true)
         box(m,.Metal,at+{-6,-r,z},at+{6,r,z+12},IRON,true)
     }
-    return {at+{-34,-34,-32},at+{34,34,960},0}
+    return {lo=at+{-34,-34,-32},hi=at+{34,34,960}}
 }
