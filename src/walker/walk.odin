@@ -125,7 +125,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 @(private)
 stride :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
 	g := &m.gait
-	if m.run.runs || starts_to_run(m, w, d, f, wish, metre) {
+	if m.run.runs || starts_to_run(m, w, d, f, wish, dt, metre) {
 		if running, runs := run(m, w, d, f, wish, dt, metre); runs do return running
 	}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))

@@ -52,6 +52,32 @@ runs_around_a_bend :: proc(t: ^testing.T) {
 	}
 }
 
+// A rider keeps correcting: another small look to the side every 0.5 to 1.5 seconds. Straight runs don't show what that does.
+@(test)
+runs_while_the_rider_corrects :: proc(t: ^testing.T) {
+	for start in 0 ..< 6 {
+		y: Yard
+		yard(t, &y, 0.5)
+		defer physics.destroy(&y.w)
+		go(t, &y, {move = {1, 0}}, 420 + start * 7)
+		state := u32(start + 1)
+		ran, steps := 0, 0
+		for steps < 900 {
+			state = state * 1664525 + 1013904223
+			some := int(state >> 16)
+			looks := f64(some % 7 - 3) / 3
+			long := 30 + some / 7 % 60
+			if r := go(t, &y, {move = {1, 0}, run = 1, look = {looks, 0}}, long); r.fell {
+				testing.expectf(t, false, "start %d fell after %.1f s, leans %.0f", start, f64(steps) * DT, r.tilt)
+				break
+			}
+			steps += long
+			if y.m.run.runs do ran += long
+		}
+		testing.expectf(t, ran * 2 > steps, "start %d ran only %d of %d steps", start, ran, steps)
+	}
+}
+
 // Nearly level, in degrees up and to the side.
 @(test)
 runs_on_gentle_slopes :: proc(t: ^testing.T) {
