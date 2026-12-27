@@ -20,6 +20,7 @@ clock_beat :: proc "contextless" (d: ^Design, g: ^Gait) -> Beat {return {d.gait.
 @(private)
 pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wish, beat: Beat, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 19, 7                 // the chassis over the standing leg: newton metres a kilogram for each radian, and for each radian a second
+	CALM :: 35                             // but nodding is damped by no more than so much a second of its inertia: a light chassis trembles, and eats the oil
 	TWIST, TWIST_BACK :: 0.42, 2.5         // the same around the upright
 	LATE :: 0.3                            // seconds a foot may look for the ground
 	LAG :: 0.045                           // seconds a joint's motor is behind where it is sent
@@ -145,6 +146,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	}
 	m.record.carries, m.record.press = carries, {press, edge}
 	off := linalg.dot(ahead, f.left)
+	calm := min(STEADY, CALM * nods(d) / f.mass)
 	for &pose, leg in poses {
 		if leg == other && g.off {
 			part := clamp((g.time - g.began + LAG) / max(g.time - g.began + rest, 0.01), 0, 1)
@@ -171,7 +173,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		lever := linalg.dot(hip - ankle, f.left) - on - (linalg.dot(f.at - ankle, f.left) - on) * above
 		under := ankle + ahead * press
 		tips := linalg.dot(f.middle - under, f.forward) - linalg.dot(f.at - under, f.forward) * (f.middle.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
-		pose.torque[.Forward] = (LEVEL * f.pitch + STEADY * f.pitching) * level - tips * load
+		pose.torque[.Forward] = (LEVEL * f.pitch + calm * f.pitching) * level - tips * load
 		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * level + lever * load
 		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * level
 		if leg == g.stance {
@@ -201,6 +203,16 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		g.time, g.began, g.down, g.off = 0, 0, false, false
 		g.slid, g.slides = g.slides, 0
 	}
+	return
+}
+
+// The chassis' inertia against nodding, around its own middle, kg m².
+@(private = "file")
+nods :: proc "contextless" (d: ^Design) -> (inertia: f64) {
+	mass, at: f64
+	for b in d.chassis do mass, at = mass + b.mass, at + b.mass * b.middle.z
+	at /= mass
+	for b in d.chassis do inertia += b.mass * ((b.half.x * b.half.x + b.half.z * b.half.z) / 3 + (b.middle.z - at) * (b.middle.z - at) + b.middle.x * b.middle.x)
 	return
 }
 

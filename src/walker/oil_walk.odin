@@ -30,10 +30,6 @@ walk_oil :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, wish: Wish
 	target := clamp(height, 0, d.stroke)
 	command := wish
 	command.move *= 0.55 + 0.45 * clamp((h.oil.oil / h.target - 0.35) * 2, 0, 1)
-	// With hardly any left the joints give way. So it stops before, and goes on when there is some again.
-	left := clamp((h.oil.oil / h.target - 0.15) * 5, 0, 1)
-	command.move *= left
-	command.look.x *= left
 	if target > h.height + 0.01 do command.move *= 0.6
 	poses := pace(m, w, &d.frame, &f, command, clock_beat(&d.frame, &m.gait), dt, metre)
 	n := 0

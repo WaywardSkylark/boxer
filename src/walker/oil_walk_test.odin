@@ -59,7 +59,7 @@ oil_stride :: proc(t: ^testing.T) {
 		log.infof("run %d, %.3f m forward, %.3f m across, %.3f m during lift window, %.3f m ram, %.1f J shaft, %.2f J solver difference, %d shared ticks, %d limited",
 			run, f.middle.x, f.middle.y, during[run], h.height, d.energy-h.oil.shaft, h.drift, shared, limited)
 		testing.expect(t, abs(balance) < 1e-5 && h.drift < (d.energy-h.oil.shaft)*0.001)
-		testing.expect(t, !h.body.gait.walks && f.middle.x > 4 && abs(f.speed.x) < 0.1)
+		testing.expect(t, !h.body.gait.walks && f.middle.x > 5.5 && abs(f.speed.x) < 0.1)
 		testing.expect(t, shared > 100 && limited > 0)
 		if run == 2 do testing.expect(t, abs(h.height-d.stroke) < 0.005)
 	}
