@@ -117,3 +117,49 @@ bird_walks_on_the_same :: proc(t: ^testing.T) {
 	testing.expect(t, slice.equal(x, z) && a.m == b.m)
 	log.infof("checksum %x", hash.crc64_xz(x))
 }
+
+// Moving controls leave the standing foot-placement gesture alone.
+@(test)
+bird_buttons_in_stride :: proc(t: ^testing.T) {
+	control := 0.0
+	for input, i in ([5]Wish{{}, {side = {1, 0}}, {side = {0, 1}}, {side = {1, 1}}, {load = 1}}) {
+		y: Yard
+		bent_yard(t, &y, FINCH)
+		defer physics.destroy(&y.w)
+		first := stored(&y.m.power, &y.d.power)
+		go(t, &y, {}, 45)
+		ahead := Wish{move = {1, 0}}
+		go(t, &y, ahead, 120)
+		wish := input
+		wish.move = ahead.move
+		r := go(t, &y, wish, 120)
+		testing.expectf(t, !r.fell && y.m.gait.walks, "stopped during pull %d", i)
+		switch i {
+		case 0: control = r.far.x
+		case 1: testing.expect(t, r.far.y < -0.1 && y.m.assist.turn < 0)
+		case 2: testing.expect(t, r.far.y > 0.1 && y.m.assist.turn > 0)
+		case 3: testing.expect(t, r.far.x > control + 0.05)
+		case 4: testing.expect(t, y.m.placed.height < y.d.gait.tall - 0.06)
+		}
+		r = go(t, &y, ahead, 150)
+		testing.expectf(t, !r.fell && y.m.gait.walks, "stopped after pull %d", i)
+		testing.expect(t, y.m.buttons.dip == 0 && y.m.buttons.time == 0 && y.m.buttons.effort == {})
+		halt(t, &y)
+		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
+	}
+}
+
+@(test)
+bird_trigger_heat :: proc(t: ^testing.T) {
+	d := FINCH
+	m: Machine
+	m.gait.walks = true
+	wish := Wish{move = {1, 0}, side = {0.5, 1}}
+	tuned: Design
+	knee_buttons(&m, &d, wish, DT, &tuned)
+	testing.expect_value(t, m.buttons.effort, [LEGS]f64{0.25, 0.5})
+	m.warm[0][.Hock].winding = HOT
+	knee_buttons(&m, &d, wish, DT, &tuned)
+	testing.expect(t, m.buttons.effort == {})
+	testing.expect(t, tuned.gait.forward > d.gait.forward)
+}

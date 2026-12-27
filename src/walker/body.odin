@@ -26,6 +26,7 @@ Turning :: struct {
 	low, high: f64,       // radians. For the left leg; the right one's sideways and turn are mirrored
 }
 Design :: struct {
+	buttons: Knee_Buttons_Def,
 	has:                     bit_set[Joint],     // the joints of a leg
 	power:                   Power_Def,
 	chassis:                 [2]Block,           // the frame and the rider
@@ -56,6 +57,7 @@ Design :: struct {
 }
 
 Machine :: struct {
+	buttons: Knee_Buttons,
 	first: u64,           // number of the chassis, the legs' parts follow. The joints have the same numbers from here
 	has:   bit_set[Joint], // as in the design it was built from
 	power: Power,
@@ -221,6 +223,13 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		i := spot(m.has, leg, joint)
 		state := physics.state_of(w, joint_number(m, leg, joint)) or_continue
 		motors[i] = motor_of(m, d, joint)
+		if m.gait.walks && m.buttons.effort[leg] > 0 {
+			// Overcurrent raises the limit. Actual heat is still
+			// proportional to torque squared at the original rating.
+			gain := 1 + m.buttons.effort[leg]
+			motors[i].torque *= gain
+			motors[i].heat *= gain * gain
+		}
 		speeds[i] = f64(state.speed)
 		if joint == .Slide {
 			speeds[i] /= f64(metre)

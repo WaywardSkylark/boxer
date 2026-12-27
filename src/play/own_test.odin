@@ -82,6 +82,7 @@ walk_controls :: proc(t:^testing.T) {
     testing.expect(t,c.execute_line(con,"callride unknown")==.None && !r.called)
     r.kind=.Loader
     testing.expect(t,c.execute_line(con,"nextride")==.None && r.called && r.requested==.Finch)
+    testing.expect(t,c.execute_line(con,"callride MuLe")==.None && r.called && r.requested==.Mule)
     testing.expect(t,c.execute_line(con,"callride")==.None && r.requested==.Loader)
     s.space.things=nil
     s.page=.Main
