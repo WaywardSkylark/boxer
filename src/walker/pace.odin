@@ -21,7 +21,6 @@ clock_beat :: proc "contextless" (d: ^Design, g: ^Gait) -> Beat {return {d.gait.
 pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wish, beat: Beat, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 19, 7                 // the chassis over the standing leg: newton metres a kilogram for each radian, and for each radian a second
 	TWIST, TWIST_BACK :: 0.42, 2.5         // the same around the upright
-	BOTH :: 0.08                           // seconds on both feet
 	LATE :: 0.3                            // seconds a foot may look for the ground
 	LAG :: 0.045                           // seconds a joint's motor is behind where it is sent
 	SLOWER, SLOWEST :: 0.7, 0.2            // where a foot slides it goes on with this part of its speed, but no slower than so many metres a second
@@ -29,6 +28,9 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
 	LEVELS :: 0.001                        // metres of difference in height that still are level ground
 	GAP :: 0.05                            // metres between two soles, at least
+	// In a step shorter than this the foot goes on evenly and starts sooner: its fastest moment would be too much for the hip.
+	hurry := clamp((0.36 - beat.whole) / 0.04, 0, 1)
+	both := 0.08 - 0.016 * hurry           // seconds on both feet
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
 	pressed: [LEGS][3]f64
@@ -83,7 +85,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	grown := growth(rate * beat.whole)
 	grows := growth(rate * max(rest, 0.1))
 	step := g.speed * beat.whole
-	shares := rate * BOTH / 4                               // while both feet carry, the old one still pushes it on: this part of their distance
+	shares := rate * both / 4                               // while both feet carry, the old one still pushes it on: this part of their distance
 	before := step * (1 / (grown - 1) - shares)             // it is this far ahead of a foot that comes down
 	aims := middle + step.x + before.x                      // and this far ahead of the standing one at the end
 	is := linalg.dot(catch - foot, ahead)
@@ -92,7 +94,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	end := press + (is - press) * grows
 	edge := -side * inner
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
-	apart := 2 * ((d.gait.apart if d.gait.apart > 0 else d.apart) - inner)
+	track := d.gait.apart if d.gait.apart > 0 else d.apart
+	apart := 2 * (track - inner)
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
 	least := 2 * inner + GAP
 	if d.toes != {} {
@@ -123,11 +126,11 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		}
 	}
 	// First the weight goes over to the standing foot.
-	if !g.off && !g.last && g.time >= BOTH do g.off, g.began, g.from = true, g.time, f.ankles[other]
+	if !g.off && !g.last && g.time >= both do g.off, g.began, g.from = true, g.time, f.ankles[other]
 	carries := [LEGS]f64{}
 	carries[g.stance] = 1
 	if !g.off {
-		carries[g.stance] = 0.5 + 0.5 * min(g.time / BOTH, 1) if !g.leans else 0.1
+		carries[g.stance] = 0.5 + 0.5 * min(g.time / both, 1) if !g.leans else 0.1
 		carries[other] = 1 - carries[g.stance]
 	}
 	m.record.carries, m.record.press = carries, {press, edge}
@@ -135,11 +138,11 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	for &pose, leg in poses {
 		if leg == other && g.off {
 			part := clamp((g.time - g.began + LAG) / max(g.time - g.began + rest, 0.01), 0, 1)
-			smooth := part * part * (3 - 2 * part)
+			smooth := math.lerp(part * part * (3 - 2 * part), part, 0.6 * hurry)
 			at := g.from + (g.to - g.from) * smooth
 			half := (2 * part - 1) * (2 * part - 1)
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
-			pose.speed = 12
+			pose.speed = 12 + 4 * hurry
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
 			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
@@ -172,7 +175,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	if g.down {
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
-		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * d.apart) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
+		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * track) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
 		// What it went aside in the last two steps, as a left and a right one differ, against what it should have. In a turn the way ahead
 		// was a bit to the right of what is ahead now.
 		if d.gait.evens > 0 && g.was[1] != 0 {

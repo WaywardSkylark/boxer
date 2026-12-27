@@ -44,3 +44,8 @@ MULE :: Design {
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
 	gait    = {forward = 1.2, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.20, slides = 0.05},
 }
+
+// What changes with the gear: seconds for a step at 3000 turns a minute, and metres a second.
+// shortcut: third holds with motors at the joints only, the hip at 9 radians a second and the knee at 16. On the cranks it still
+// falls, more so in bends: `usable` leaves it out until then.
+MULE_GEARS :: [GEARS]struct {beat, forward: f64} {{0.62, 0.8}, {0.5, 1.2}, {0.32, 1.4}}
