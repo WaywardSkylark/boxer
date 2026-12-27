@@ -83,11 +83,11 @@ own_settings :: proc(p:^Program)->core.Kind {
         s:=&owner(con.host).own.session
         if len(args)==1 { own.call_button(s); return .None }
         if len(args)==2 {
-            for name in ([]string{"hare","loader","finch"}) {
+            for name in ([]string{"hare","loader","finch","mule"}) {
                 if c.same(args[1],name) { own.call_button(s,name); return .None }
             }
         }
-        c.say(con,"Usage: callride [hare|loader|finch]\n")
+        c.say(con,"Usage: callride [hare|loader|finch|mule]\n")
         return .None
     })
     c.register(con,"nextride",proc(con:^c.Console,args:[]string)->core.Kind {

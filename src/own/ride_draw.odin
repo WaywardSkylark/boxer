@@ -119,7 +119,7 @@ draw_ride_text :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
         if r.kind==.Loader {
             draw_flow(d,h,r.report.flow) or_return
         } else {
-            draw_gauges(d,h,&r.report,&r.gauges,r.kind==.Finch) or_return
+            draw_gauges(d,h,&r.report,&r.gauges,r.kind==.Finch || r.kind==.Mule) or_return
         }
     }
     label:=""
