@@ -158,6 +158,7 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     if o==nil || o.world==nil do return false
     r:=ensure_ride(s)
     if r==nil do return false
+    if s.valley!=nil && s.valley.room!=nil && !r.called && !r.here do return false
     r.refused=max(r.refused-i32(ms),0)
     // A direct call replaces even a distant save. Initial placement would clear the pending request.
     if !r.called do there_or_not(s,r)

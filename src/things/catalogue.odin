@@ -32,6 +32,11 @@ CATALOGUE := [?]Entry{
 	{"barrel", .Free, 1, {0 = {solid = physics.Hull{BARREL}, place = {turn = 1}, density = WOOD, friction = 0.5}}},
 	{"post", .Fixed, 1, {0 = {solid = physics.Box{{4, 4, 32}}, place = {turn = 1}, friction = 0.6}}},
 	{"lift", .Driven, 1, {0 = {solid = physics.Box{{48, 48, 4}}, place = {turn = 1}, friction = 0.8}}},
+	{"pine", .Free, 1, {0 = {solid = physics.Box{{16, 16, 16}}, place = {turn = 1}, density = 18.0/32768, friction = 0.6}}},
+	{"case", .Free, 1, {0 = {solid = physics.Box{{16, 16, 16}}, place = {turn = 1}, density = 40.0/32768, friction = 0.6}}},
+	{"steel", .Free, 1, {0 = {solid = physics.Box{{16, 16, 16}}, place = {turn = 1}, density = 160.0/32768, friction = 0.6}}},
+	{"drum", .Free, 1, {0 = {solid = physics.Hull{BARREL}, place = {turn = 1}, density = 0.003, friction = 0.6}}},
+	{"plank", .Free, 1, {0 = {solid = physics.Box{{18, 76, 4}}, place = {turn = 1}, density = 24.0/43776, friction = 0.6}}},
 }
 
 // What is rooted in a cell's ground: more shapes of the ground's own body, no object, no record, nothing to draw. Not saved, so

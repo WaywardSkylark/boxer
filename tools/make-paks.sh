@@ -19,6 +19,8 @@ odin build assets/make -thread-count:2 -out:build/make-assets
 build/make-assets files "$out/base" "$out/maps"
 cp -R assets/base/. "$out/base"
 cp -R assets/testmaps/. "$out/maps"
+odin build tools/valley -thread-count:2 -out:build/valley-models
+build/valley-models models "$out/maps"
 
 # OdinRay names a game's own textures instead of copying them into each level: our textures are that game.
 "$pakdin" pack "$out/game/baseq3/textures.pk3" "$out/maps" >/dev/null

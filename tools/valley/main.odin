@@ -433,6 +433,7 @@ cameras :: proc(l:^Land,b:^strings.Builder)->(start:Point) {
 }
 
 main :: proc() {
+    if len(os.args)==3 && os.args[1]=="models" { write_models(os.args[2]); return }
     if len(os.args)==3 && os.args[1]=="yard" { write_yard(os.args[2]); return }
     usage :: "usage: valley yard FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells] [--dusk MIX]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in. MIX enables haze from day (0) to dusk (1)."
     args:=os.args

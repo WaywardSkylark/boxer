@@ -85,7 +85,7 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
     move_cells(s,errors) or_return
     if o:=s.space.things; o!=nil do for k in 0..<len(s.valley.entries) {
         cell:=cell_at(s.valley,k)
-        things.set_active(o.world,cell,cells.state(&s.valley.grid,cell)==.Active)
+        things.set_active(o.world,cell,s.valley.room!=nil || cells.state(&s.valley.grid,cell)==.Active)
     }
     return
 }

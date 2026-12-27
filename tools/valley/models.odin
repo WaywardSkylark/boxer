@@ -16,6 +16,11 @@ LOOKS := [?]Look{
     {"barrel","textures/boxer/metal",{12,12,16},true},
     {"post","textures/boxer/light",{4,4,32},false},
     {"lift","textures/boxer/grid",{48,48,4},false},
+    {"pine","textures/boxer/grid",{16, 16, 16},false},
+    {"case","textures/boxer/trim",{16, 16, 16},false},
+    {"steel","textures/boxer/metal",{16, 16, 16},false},
+    {"drum","textures/boxer/metal",{12, 12, 16},true},
+    {"plank","textures/boxer/trim",{18, 76, 4},false},
 }
 
 write_models :: proc(folder:string) {

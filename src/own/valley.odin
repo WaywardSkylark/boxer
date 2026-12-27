@@ -43,6 +43,7 @@ Entry :: struct {
 }
 
 Valley :: struct {
+    room:^Cell_Things, // regular BSP with a .things list, no streaming
     grid:cells.Grid,
     ground:Cells,
     paint:Paint,
@@ -190,7 +191,7 @@ bad_list :: proc(errors:^core.Errors,name:string)->core.Kind {
 start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false,game:^ms.Game=nil,gpu:^render.Renderer=nil,lists:^things.Lists=nil)->core.Kind {
     path:=fmt.tprintf("maps/%s.list",s.path)
     f,found:=files.open(fs,path)
-    if !found do return .None
+    if !found do return start_room(s,fs,errors,game,lists)
     data,kind:=files.read(fs,&f)
     files.close(&f)
     defer delete(data)
@@ -279,11 +280,12 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
 stop_cells :: proc(s:^Session) {
     v:=s.valley
     if v==nil do return
-    cells.destroy(&v.grid)
+    if v.room==nil do cells.destroy(&v.grid)
     stop_paint(v)
     delete(v.look.places)
     delete(v.look.groups)
     let_go(&v.things) // after the cells, which lent it their ground
+    if v.room!=nil do free_room(v.room)
     for e in v.entries do delete(e.loose)
     delete(v.entries)
     delete(v.ground.worlds)
@@ -295,6 +297,8 @@ stop_cells :: proc(s:^Session) {
 move_cells :: proc(s:^Session,errors:^core.Errors,share:=SHARE)->core.Kind {
     v:=s.valley
     if v==nil do return .None
+    if v.room!=nil && !v.broken do return .None
+    if v.room!=nil do return core.raise_error(errors,.Drop,"No memory for the room objects.")
     err:cells.Error
     v.report,err=cells.update(&v.grid,cells.from_world({},s.player.pos,v.ground.size),s.player.velocity,share)
     if err!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("Cells: %v.",err))
