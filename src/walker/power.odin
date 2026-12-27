@@ -62,6 +62,7 @@ Power :: struct {
 Leg :: struct {
 	air:    f64,           // in the cylinder
 	rod:    f64,           // how far it is out
+	stop:   f64,           // lower bound on unlocked travel for this step
 	length: f64,           // of the slider: the rod, less what the spring is pressed
 	locked: bool,
 	caught: bool,
@@ -91,6 +92,8 @@ Leg_Order :: struct {
 	lock:        bool,
 	catch:       bool,
 	fill, empty: f64,      // how far the valves are open, 0 to 1
+	stop:        f64,      // return stop in metres, never extends the rod
+	ceiling:     f64,      // inlet closes at this absolute pressure in Pa, zero disables
 }
 
 // For the leg's slider in the coming step: force = stiffness * (rest - length).
@@ -141,7 +144,7 @@ rod_at :: proc "contextless" (d: ^Power_Def, leg: Leg, length: f64) -> f64 {
 	// The same root written in two ways: neither takes one large number from another.
 	reach := (root - b) / (2 * d.spring) if b < 0 else 2 * leg.air / (root + b)
 	free := clamp(reach - d.dead, 0, d.stroke)
-	if !leg.locked do return free
+	if !leg.locked do return max(leg.stop, free)
 	// The lock slips, but not past the place where the air holds the rod by itself.
 	return min(leg.rod, max(length + d.travel, free))
 }
@@ -153,7 +156,11 @@ force_at :: proc "contextless" (d: ^Power_Def, leg: Leg, length: f64) -> f64 {
 before_step :: proc "contextless" (p: ^Power, d: ^Power_Def, orders: [LEGS]Leg_Order, speeds: [LEGS]f64, dt: f64) -> (pushes: [LEGS]Push) {
 	PARTS :: 8      // the rod moves while the air flows
 	h := dt / PARTS
-	for order, i in orders do p.legs[i].locked, p.legs[i].caught = order.lock, order.catch
+	for order, i in orders {
+		leg := &p.legs[i]
+		leg.locked, leg.caught = order.lock, order.catch
+		leg.stop = clamp(order.stop, 0, leg.rod)
+	}
 	for _ in 0 ..< PARTS do for order, i in orders {
 		leg := &p.legs[i]
 		if order.fill > 0 {
@@ -162,6 +169,7 @@ before_step :: proc "contextless" (p: ^Power, d: ^Power_Def, orders: [LEGS]Leg_O
 			ease := 1 / d.tank + 1 / room
 			if over := p.tank / d.tank - leg.air / room; over > 0 {
 				flow := through(over / ease, d.valve * min(order.fill, 1) * h * ease)
+				if order.ceiling > 0 do flow = min(flow, max(0, order.ceiling * room - leg.air))
 				p.tank -= flow
 				leg.air += flow
 			}

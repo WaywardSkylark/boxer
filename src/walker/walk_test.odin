@@ -391,7 +391,7 @@ landing_on_a_lift :: proc(t: ^testing.T) {
 	testing.expect_value(t, physics.set_motion(&y.w, lift, {0,0,-0.1 * METRE}, {}), physics.Error.None)
 	testing.expect(t, step_around_edge(&y.m, &y.w, &y.d, &target, foot, {1,0,0}, 0.5, METRE))
 	testing.expect(t, abs(target.z - 0.17) < 1e-5)
-	_, found := ledge(&y.m, &y.w, {3,0,0}, 0, METRE)
+	_, _, found := surface_under(&y.m, &y.w, {3,0,0}, 0, METRE)
 	testing.expect(t, !found)
 }
 
@@ -422,4 +422,99 @@ cross_step :: proc(t: ^testing.T, height: f32) {
 		if r.tilt > 12 do break
 	}
 	testing.expectf(t, false, "did not clear the %.2f m step upright", height)
+}
+
+// At these two phases the braking stride flattens the spring's bounce.
+// The foot used to swing back up instead of finishing its landing.
+@(test)
+finishes_the_braking_stride :: proc(t: ^testing.T) {
+	for ticks in ([2]int{462, 490}) {
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		ground := [?]physics.Shape{{solid = physics.Box{{8192, 8192, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = 0.8}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		at := [3]f32{0, 0, f32(height_over_ground(&y.d, 0.5)) * METRE}
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {at, 1}, METRE, 0.5), physics.Error.None)
+		start := go(t, &y, {move = {1, 0}}, ticks)
+		testing.expectf(t, !start.fell && y.m.gait.speed.x == 2, "release at %d: %v", ticks, start)
+		stop := halt(t, &y)
+		testing.expectf(t, stop.far.x < 2.5, "release at %d: %v", ticks, stop)
+	}
+}
+
+// Measure the vertical face independently of the slopes either side.
+// The same pair of sloping planes without a lip must not count as a step.
+@(test)
+measures_the_riser :: proc(t: ^testing.T) {
+	for tilt in ([3][2]f32{{0.052408, 0}, {0, -0.052408}, {0.052408, -0.052408}}) {
+		for height in ([3]f32{-0.15, 0, 0.15}) {
+			y := Yard{d = HARE}
+			y.m.first = 100
+			testing.expect_value(t, physics.init(&y.w, {metre = METRE}), physics.Error.None)
+			defer physics.destroy(&y.w)
+			points: [8][3]f32
+			xs := [4]f32{-5, 0, 0, 5}
+			for &p, i in points {
+				x := xs[i/2]
+				p = {x, f32(i%2)*10 - 5, x * tilt[i/4] + (height if i >= 4 else 0)} * METRE
+			}
+			faces := [4][3]u32{{0,2,3}, {0,3,1}, {4,6,7}, {4,7,5}}
+			testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
+			floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
+			_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
+			testing.expect_value(t, err, physics.Error.None)
+			from, to := [3]f64{-3,0,0}, [3]f64{1,0,0}
+			low, base, a := surface_under(&y.m, &y.w, from, 0, METRE)
+			high, top, b := surface_under(&y.m, &y.w, to, 0, METRE)
+			testing.expect(t, a && b && tread(&y.d, low) && tread(&y.d, high))
+			delta := step_height(&y.m, &y.w, from, to, low, high, base, top, METRE)
+			testing.expectf(t, abs(delta - f64(height)) < 0.02, "tilt %v, height %v, measured %v", tilt, height, delta)
+			target := [3]f64{0.17,0,0.12}
+			up := step_around_edge(&y.m, &y.w, &y.d, &target, {-0.65,0,0.12}, {1,0,0}, 0, METRE)
+			testing.expect(t, up == (height > 0))
+			if up do testing.expect(t, target.x > 0.33)
+		}
+	}
+}
+
+// Let go at different phases on the 2° descent. These braking strides
+// used to end in a fall even after the requested speed had reached zero.
+@(test)
+settles_downhill :: proc(t: ^testing.T) {
+	for release in ([3]int{690, 696, 737}) {
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		slope := f32(0.03492076949174773) // tan(2°)
+		points: [8][3]f32
+		xs := [4]f32{-5, 6, 18, 30}
+		for &p, i in points do p = {xs[i/2], f32(i%2)*10 - 5, -slope * max(0, xs[i/2] - 6)} * METRE
+		faces := [6][3]u32{{0,2,3}, {0,3,1}, {2,4,5}, {2,5,3}, {4,6,7}, {4,7,5}}
+		testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
+		floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		at := [3]f32{0, 0, f32(height_over_ground(&y.d, 0.5)) * METRE}
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 1<<61, {at, 1}, METRE, 0.5), physics.Error.None)
+		// halt measures height above zero. Here the ground drops under the chassis.
+		quiet := 0
+		peak := 0.0
+		f := feel(&y.m, &y.w, &y.d, METRE)
+		for tick in 0 ..< release + 1200 {
+			wish: Wish
+			if tick < release do wish = {move = {1, 0}, look = {clamp(-f.at.y - 3*f.forward.y, -1, 1), 0}}
+			go(t, &y, wish, 1)
+			f = feel(&y.m, &y.w, &y.d, METRE)
+			height, tilt := chassis(&y)
+			for ankle in f.ankles do testing.expect(t, ankle.x > -2 && ankle.x < 27 && abs(ankle.y) < 2)
+			peak = max(peak, tilt)
+			if height + f64(slope) * max(0, f.middle.x - 6) < 1.2 || tilt > 45 do break
+			if tick < release do continue
+			quiet = quiet + 1 if !y.m.gait.walks && linalg.length(f.speed) < 0.1 && tilt < 5 else 0
+			if quiet == 60 do break
+		}
+		testing.expectf(t, quiet == 60 && peak < 12, "release at %d: %d quiet ticks, peak tilt %.2f", release, quiet, peak)
+	}
 }

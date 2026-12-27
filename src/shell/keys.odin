@@ -19,6 +19,7 @@ Action :: enum {
     Lookup, Lookdown, Speed, Strafe, Attack,
     Button1, Button2, Button3, Button4, Button5, Button6, Button7,
     Button8, Button9, Button10, Button11, Button12, Button13, Button14,
+    Sideleft, Sideright, // local controls, after the fifteen network buttons
 }
 
 actions := [?]string{
@@ -26,6 +27,7 @@ actions := [?]string{
     "lookup","lookdown","speed","strafe","attack",
     "button1","button2","button3","button4","button5","button6","button7",
     "button8","button9","button10","button11","button12","button13","button14",
+    "sideleft","sideright",
 }
 
 Shell :: struct {
@@ -57,6 +59,7 @@ Shell :: struct {
     now, elapsed: i32,
     mouse, previous: [2]i32,
     axes: [16]i32,
+    triggers: [2]f64,
     zoom: f32,
     weapon: u8,
 }
@@ -199,6 +202,7 @@ clear_keys :: proc(s:^Shell) {
     for down,k in s.down {
         if down do key_event(s,k,false,0)
     }
+    s.triggers={}
     s.any_down=0
 }
 

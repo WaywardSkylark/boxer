@@ -53,7 +53,9 @@ NEAR_IT :: 3*things.METRE // from here the button is for the machine
 LEAD :: 60 // degrees the view may be ahead of the machine
 FAR_OFF :: 8192 // the ground is there for twice this
 SAFE :: 60 // steps from one stance to the next: a fall begins about a second before it shows
-THROWN :: 45 // steps after a fall until the player is off it
+BUMP :: 100*METRE // of momentum, in kg and units: a walking player gives the machine no more, and it stands that from every side
+SEAT :: move.Vec{0,0,1.12*METRE} // from its hips
+MOVING :: 0.3*METRE // units a second: slower than this a seat only sways
 METRE :: things.METRE
 
 ride_button :: proc(s:^Session) {
@@ -119,11 +121,14 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
         case: get_on(s,h,r)
         }
     }
-    if r.on && r.lying>THROWN do get_off(s,r)
+    if r.on && r.down do get_off(s,r)
     if !r.on do return false
 
     s.noclip=false
     r.wish.move={clamp(f64(cmd.forwardmove)/127,-1,1),clamp(-f64(cmd.rightmove)/127,-1,1)}
+    r.wish.side=h.triggers
+    if h.buttons[.Sideleft].active do r.wish.side[0]=1
+    if h.buttons[.Sideright].active do r.wish.side[1]=1
     // The first part of the stick walks, the rest runs.
     WALKS :: 0.6
     forward:=r.wish.move.x
@@ -190,7 +195,8 @@ sit :: proc(s:^Session,r:^Ride,ms:int) {
     s.player={pos=p.at,velocity={f32(r.report.speed.x),f32(r.report.speed.y),f32(r.report.speed.z)}*METRE}
 }
 
-// Beside it, on the ground, never inside something and not through a wall. When there is no such place the player stays on.
+// Beside it, never inside something and not through a wall, with the speed of the seat. On the ground, or as high as the seat was when
+// it moved. When there is no such place the player stays on.
 @(private="file")
 get_off :: proc(s:^Session,r:^Ride) {
     o:=s.space.things
@@ -211,6 +217,14 @@ get_off :: proc(s:^Session,r:^Ride) {
         hit,met:=physics.sweep(&o.world.bodies,physics.Box{{15,15,28}},{at=t.end+{0,0,4},turn=1},{0,0,-1})
         if met && mine(o,hit.body) do continue
         s.player={pos=t.end}
+        chassis,_:=physics.find(&o.world.bodies,MACHINE)
+        if seat,speed:=speed_on(o,chassis,SEAT);move.length(speed)>MOVING {
+            high:=trace(&s.space,t.end,{t.end.x,t.end.y,max(seat.z,t.end.z)},{-15,-15,-24},{15,15,32})
+            if !high.solid do s.player.pos=high.end
+            s.player.velocity=speed
+            s.player.knocked=loose_for(move.length(speed))
+        }
+        o.struck.apart=true
         r.on=false
         return
     }
@@ -353,9 +367,20 @@ grip_of :: proc(data:rawptr,on:u64)->f64 {
 
 // ---- Places
 
-// Nearer than its feet can be.
+// How much a walking player there may give, 0 is no limit. It could be knocked over nearer than its feet can be.
 @(private)
-at_machine :: proc(o:^Things,at:move.Vec)->bool { return o.ride!=nil && o.ride.here && length2(at-middle_of(o.ride))<2.5*METRE }
+machine_near :: proc(o:^Things,at:move.Vec)->f32 {
+    return o.ride!=nil && o.ride.here && length2(at-middle_of(o.ride))<2.5*METRE ? BUMP : 0
+}
+
+// Whether a player there is inside it.
+@(private)
+in_machine :: proc(o:^Things,at:move.Vec)->bool {
+    found:[32]physics.Handle
+    n:=physics.overlap(&o.world.bodies,physics.Box{PLAYER_HALF},{at+PLAYER_RAISED,1},found[:],o.player)
+    for body in found[:min(n,len(found))] do if mine(o,body) do return true
+    return false
+}
 
 @(private="file")
 places :: proc(o:^Things,r:^Ride,out:^[walker.BODIES]physics.Place) {

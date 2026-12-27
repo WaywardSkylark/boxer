@@ -76,3 +76,53 @@ walk_controls :: proc(t:^testing.T) {
     c.set(con,"in_joystick","0")
     testing.expect(t,pad_settings(con)==.None && !sh.enabled(h,"in_joystick"))
 }
+
+@(test)
+side_bindings :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    h:=&p.shell
+    testing.expect(t,sh.init(h,&p.engine.errors)==.None)
+    defer sh.destroy(h)
+    h.owner=p
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    con:=&h.console
+    testing.expect(t,pad_settings(con)==.None)
+    p.own.walking=true
+    left,right:=sh.key_number("PAD0_LEFTTRIGGER"),sh.key_number("PAD0_RIGHTTRIGGER")
+    one,two:=sh.key_number("MOUSE1"),sh.key_number("MOUSE2")
+    c.get(con,"in_knownKeys","2",c.ARCHIVE)
+    sh.bind_key(h,left,"+zoom")
+    sh.bind_key(h,right,"+attack")
+    sh.bind_key(h,one,"+attack")
+    sh.bind_key(h,two,"mine")
+    testing.expect(t,new_bindings(p)==.None && h.bindings['e']=="")
+    testing.expect(t,h.bindings[one]=="+sideleft" && h.bindings[two]=="mine")
+    testing.expect(t,h.bindings[left]=="+sideleft" && h.bindings[right]=="+sideright")
+    pad_state(p,{},{0,0,0,0,1,16384})
+    testing.expect(t,h.triggers==[2]f64{1.0/32767,16384.0/32767})
+    pad_state(p,{},{0,0,0,0,32767,-1})
+    testing.expect(t,h.triggers==[2]f64{1,0} && !h.down[left])
+    sh.set_catcher(h,2)
+    pad_state(p,{},{0,0,0,0,32767,32767})
+    testing.expect(t,h.triggers=={})
+    pad_state(p,{},{})
+    sh.set_catcher(h,0)
+    h.disconnected=false
+    sh.key_event(h,one,true,20)
+    testing.expect(t,c.execute(con)==.None && h.buttons[.Sideleft].active)
+    sh.key_event(h,one,false,40)
+    testing.expect(t,c.execute(con)==.None && !h.buttons[.Sideleft].active)
+    sh.bind_key(h,one,"")
+    testing.expect(t,new_bindings(p)==.None && h.bindings[one]=="")
+    // What the package's default.cfg binds must not hide a new control.
+    for since in ([]string{"0","1","2"}) {
+        for k in 0..<len(h.bindings) do sh.bind_key(h,k,"")
+        for pair in ([][2]string{{"c","+movedown"},{"MOUSE1","+attack"},{"MOUSE2","+moveup"},{"SPACE","+moveup"}}) do sh.bind_key(h,sh.key_number(pair[0]),pair[1])
+        c.set(con,"in_knownKeys",since,.Engine)
+        testing.expect(t,new_bindings(p)==.None)
+        testing.expect(t,h.bindings['r']=="callride" && h.bindings['c']=="+movedown" && h.bindings[sh.key_number("PAD0_Y")]=="callride")
+        testing.expect(t,h.bindings[one]=="+sideleft" && h.bindings[two]=="+sideright")
+    }
+}
