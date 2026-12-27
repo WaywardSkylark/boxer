@@ -42,7 +42,10 @@ Gait_Def :: struct {
 	rod:            f64,       // how far the rods should be out while walking in place
 	strides:        f64,       // and how much further at full speed: a long step loses more height
 	tall:           f64,       // with knees: from hip to ankle while it walks,
-	beat:           f64,       // and seconds for a step
+	beat:           f64,       // seconds for a step,
+	apart:          f64,       // each foot's distance from the middle, 0: right under the hips,
+	slides:         f64,       // and metres the standing foot may slide in a step before it goes slower. 0: it doesn't mind
+	evens:          f64,       // on knees, of what a step lacks aside the next foothold makes up for so much. 0 where the feet see to that themselves
 }
 
 // What the control remembers. Plain values, part of the machine.
@@ -69,8 +72,12 @@ Gait :: struct {
 	heading: [2]f64,           // where the chassis should look
 	turning: f64,              // and how fast that turns left, radians a second, after `gaining`
 	started: bool,
+	was:     [2][2]f64,        // the middle of both feet when they last came down, the newest first,
+	leaves:  f64,              // and how much further right than planned a foot has to come down for the wished way aside, metres
 	grip_time: f64,           // how long to trust the last loaded contact, seconds
 	braking: bool,             // released at speed on a straight course
+	careful: f64,              // with knees: no faster than this since a foot slid, metres a second. 0: it hasn't
+	slides:  f64,              // and so many metres the standing one has slid in this step
 }
 
 // What the control did in the last step, for looking at it.

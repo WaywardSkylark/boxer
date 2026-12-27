@@ -73,7 +73,8 @@ mule_answers_its_buttons :: proc(t: ^testing.T) {
 		rides(t, &r, {move = {1, 0}, side = {0, 1}}, 300)
 		left := r.turned
 		testing.expectf(t, !r.fell && right < -0.2 && left > 0.2, "one trigger, %v kg, start %d: fell %v, turned %.2f and %.2f", cargo, start, r.fell, right, left)
-		rides(t, &r, {}, 300)
+		// Slowing down takes 3.3 seconds, then come the last steps.
+		rides(t, &r, {}, 480)
 		testing.expectf(t, !r.fell && !r.yard.m.gait.walks, "stops, %v kg, start %d: fell %v", cargo, start, r.fell)
 		log.infof("%v kg, start %d: leap %.2f m/s, %.2f s in the air; %.2f m/s, both triggers %.2f; shove %.2f m/s; turned %.2f and %.2f", cargo, start, up, air, plain / 3, both / 4, shove, right, left)
 	}
