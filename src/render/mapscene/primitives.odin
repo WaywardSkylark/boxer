@@ -193,12 +193,16 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		// Software flare visibility reads depth-writing vertices on the CPU.
 		s.read_depth=g.flares || s.settings.tris || s.settings.normals
 		if !s.settings.no_world do draw_world(s,&c,marked)
-		if !sub && !s.settings.no_entities && len(s.copies.groups)>0 do collect_copies(g,&c)
+		if !sub && !s.settings.no_entities {
+			scaled_parts(g)
+			if len(s.copies.groups)>0 do collect_copies(g,&c)
+		}
 	}
 	if !s.settings.no_entities do for &e in g.entities {
 		if sub && e.renderfx&api.RF_FIRST_PERSON!=0 {continue}
 		hidden:=!sub && e.renderfx&api.RF_THIRD_PERSON!=0
 		if hidden && g.shadows!=3 {continue}
+		if !sub && !no_world && s.daylight.mode>0 && s.daylight.part!=0 && e.model==s.daylight.part {continue}
 		if e.kind==.Model do draw_mesh(g,&c,&e,no_world,hidden)
 	}
 	finish_shadow(g,&c)

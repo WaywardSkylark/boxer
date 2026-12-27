@@ -11,6 +11,8 @@ import fs "../files"
 import engine "../core"
 
 Map_State :: struct {
+	sun:Sun_Map,
+	lit:[dynamic]vk.Pipeline,
 	cells:Cell_Store,
 	model_vertices,model_indices:Buffer,
 	poses:[FRAME_COUNT]Buffer,
@@ -31,6 +33,7 @@ Map_State :: struct {
 
 free_map :: proc(r: ^Renderer) {
 	free_cells(r)
+	free_sun(r)
 	free_buffer(r.device,&r.level.model_vertices)
 	free_buffer(r.device,&r.level.model_indices)
 	for &b in r.level.poses do free_buffer(r.device,&b)
@@ -45,6 +48,8 @@ free_map :: proc(r: ^Renderer) {
 }
 
 free_pipelines :: proc(r:^Renderer) {
+	for p in r.level.lit do vk.DestroyPipeline(r.device,p,nil)
+	delete(r.level.lit);r.level.lit=nil
 	for p in r.level.pipelines do vk.DestroyPipeline(r.device,p,nil)
 	delete(r.level.pipelines)
 	r.level.pipelines=nil
@@ -61,7 +66,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		check(r,vk.QueueWaitIdle(r.queue),"Finish loading views") or_return
 		for &b in l.vertices do free_buffer(r.device,&b)
 		for &b in l.indices do free_buffer(r.device,&b)
-		if level.reverse_depth do free_pipelines(r)
+		if level.reverse_depth || level.daylight.enabled do free_pipelines(r)
 		l.loading=false
 	} else {
 		l.scene=level
@@ -80,8 +85,11 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 	if len(level.copies.vertices)>0 {
 		upload_vertices(r,&l.model_vertices,mem.slice_to_bytes(level.copies.vertices[:])) or_return
 		upload_vertices(r,&l.model_indices,mem.slice_to_bytes(level.copies.indices[:]),true) or_return
-		for &b in l.poses do mapped_buffer(r,&b,ms.MAX_COPIES*size_of(ms.Pose),{.VERTEX_BUFFER}) or_return
+		capacity:=ms.MAX_COPIES
+		if level.daylight.enabled do capacity+=ms.SUN_PARTS
+		for &b in l.poses do mapped_buffer(r,&b,vk.DeviceSize(capacity*size_of(ms.Pose)),{.VERTEX_BUFFER}) or_return
 	}
+	if level.daylight.enabled do create_sun(r) or_return
 	map_buffers(r,level.max_vertices,level.max_indices) or_return
 	blob:=ms.light_image()
 	l.dlight=add_picture(r,Pixels{16,16,blob[:]},false,true) or_return
@@ -188,7 +196,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	bound:vk.Buffer
 	index_buffer:=b.handle
 	vk.CmdBindIndexBuffer(cmd,index_buffer,0,.UINT32)
-	last:=-1
+	last:vk.Pipeline
 	camera:=&l.camera
 	span:=0
 	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
@@ -220,7 +228,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 				draw_cells(r,cmd,camera)
 				if len(s.copies.draws)>0 do draw_models(r,cmd,camera,span-1)
 				bound=0
-				last= -1
+				last=0
 				index_buffer=0
 			}
 		}
@@ -230,13 +238,14 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		if set_depth_range(&vp,batch.sky,batch.weapon,s.reverse_depth) {
 			vk.CmdSetViewport(cmd,0,1,&vp)
 		}
-		if last!=batch.mode {
-			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[batch.mode])
+		pipeline:=surface_pipeline(l,batch.mode,!batch.sky && !batch.weapon && span>0 && s.spans[span-1].world_view)
+		if last!=pipeline {
+			vk.CmdBindPipeline(cmd,.GRAPHICS,pipeline)
 			if s.modes[batch.mode].offset {
 				sign:=f32(s.reverse_depth ? -1 : 1)
 				vk.CmdSetDepthBias(cmd,sign*s.settings.units,0,sign*s.settings.factor)
 			}
-			last=batch.mode
+			last=pipeline
 		}
 		mvp:=batch.sky ? camera.sky : camera.transform
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
@@ -330,7 +339,7 @@ draw_models :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera,span:int) {
 		part:=draw.part
 		if part.mode!=last {
 			last=part.mode
-			vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[last])
+			vk.CmdBindPipeline(cmd,.GRAPHICS,surface_pipeline(l,last,true))
 			options:=l.scene.modes[last].state>>28
 			vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		}

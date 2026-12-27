@@ -23,6 +23,7 @@ Face :: struct {
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool }
 Scene :: struct {
+	daylight:Sun,
 	air: Atmosphere,
 	copies:Copy_State,
 	owner:^Game,
@@ -83,6 +84,7 @@ Scene :: struct {
 
 destroy :: proc(s: ^Scene) {
 	free_copies(&s.copies)
+	delete(s.daylight.casters);delete(s.daylight.draws);delete(s.daylight.moving)
 	sh.destroy(&s.library)
 	delete(s.clouds)
 	delete(s.sky_materials)

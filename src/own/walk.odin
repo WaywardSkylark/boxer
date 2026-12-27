@@ -155,6 +155,7 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     r.clear_scene(r.data) or_return
     for &b in s.models do r.add_entity(r.data,&b.entity) or_return
     draw_things(s.valley)
+    daylight(s,h)
     axis:=move.axes(s.yaw,s.pitch)
     eye:=s.player.pos+move.Vec{0,0,move.eye(s.player)}
     if riding(s) { eye=ride_eye(s,h,axis) }

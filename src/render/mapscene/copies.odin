@@ -163,7 +163,7 @@ prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 
 // Once per main view after clear_scene. Both slices are borrowed through
 // render_scene. Empty groups keep their handle and current first index.
-// Copies omit portal and mirror views and cast no shadows.
+// Copies omit portal and mirror views. Only moving kinds cast into the sun map.
 // No per-copy fog or projected lights. Quake III uses ordinary entities.
 draw_copies :: proc(g:^Game,places:[]Instance,groups:[]Copies)->bool {
 	s:=&g.scene.copies
@@ -200,9 +200,12 @@ collect_copies :: proc(g:^Game,c:^Camera) {
 		if group.count==0 {continue}
 		mesh:=g.models[group.model-1]
 		model:=store.models[group.model]
+		first:=len(s.daylight.casters)
+		casts:=s.daylight.mode==2 && s.daylight.moving[group.model]
 		for &b in store.buckets do clear(&b)
 		for p in store.places[group.first:group.first+group.count] {
 			e:=api.Entity{origin=p.at,axis=transmute(api.Axes)la.matrix3_from_quaternion_f32(p.turn)}
+			if casts do sun_pose(&s.daylight,Pose{origin=p.at,axis=e.axis})
 			level:=0
 			if mesh.inline_id!=0 {
 				if outside_model(c,&e,g.bsp.models[mesh.inline_id].bounds) {continue}
@@ -217,6 +220,7 @@ collect_copies :: proc(g:^Game,c:^Camera) {
 			if model.details[level].lit do pose.light=entity_inputs(s,&e,g.lights[:],false).light
 			append(&store.buckets[level],pose)
 		}
+		if casts do caster_group(s,model.details[0],first)
 		for &b,level in store.buckets {
 			if len(b)==0 {continue}
 			d:=model.details[level]

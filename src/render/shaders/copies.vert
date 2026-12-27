@@ -15,15 +15,27 @@ layout(location=10) in vec3 direction;
 layout(location=0) out vec2 uv;
 layout(location=1) out vec4 color;
 layout(location=2) flat out uint test;
+#ifdef SUN
+layout(location=3) out vec3 sunPosition;
+layout(location=4) out vec3 sunNormal;
+layout(location=5) flat out float beam;
+#endif
 void main() {
     precise vec3 world = origin + axis_x * position.x + axis_y * position.y + axis_z * position.z;
     gl_Position = camera.mvp * vec4(world,1);
     uv = texture_uv;
     color = vertex_color;
+#ifdef SUN
+    beam=ambient.x<0. ? 0. : 1.;
+    sunPosition=world;
+    sunNormal=normalize(mat3(cross(axis_y,axis_z),cross(axis_z,axis_x),cross(axis_x,axis_y))*normal_lit.xyz);
+    if (normal_lit.w>0.) color.rgb=vec3(1.);
+#else
     if (normal_lit.w > 0) {
         precise float k = max(0.0, dot(normal_lit.xyz,direction));
         precise vec3 light = ambient + k * directed;
         color.rgb = floor(clamp(light,0.0,255.0)) / 255.0;
     }
+#endif
     test = camera.options & 7u;
 }

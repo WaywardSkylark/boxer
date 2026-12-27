@@ -215,6 +215,15 @@ enable it and 0 to turn it off unless noted below.
   `r_offsetUnits` (-2) control depth bias for decals. `r_flareSize` (40)
   and `r_flareFade` (7) tune surface flares with `r_flares 2`.
 
+## Sunlight
+
+In the yard and streamed valley, `r_sun 2` (default) lights the machines
+and props and draws a moving shadow across a 20 m patch around the machine.
+Use `r_sun 1` to keep the lighting and soft foot shadows alone, or
+`r_sun 0` for the original picture. The setting takes effect immediately.
+Cards without a sampleable depth format use level 1 in place of level 2.
+Quake III maps keep their original lighting at every setting.
+
 ## Frame pacing
 
 A fresh profile defaults to `r_swapInterval 0` (vsync off). A saved value

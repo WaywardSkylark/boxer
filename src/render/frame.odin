@@ -30,6 +30,7 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 		vk.CmdResetQueryPool(cmd, r.timing_pool, 0, 2)
 		vk.CmdWriteTimestamp(cmd, {.TOP_OF_PIPE}, r.timing_pool, 0)
 	}
+	record_sun(r,cmd)
 	vk.CmdBeginRenderPass(cmd, &info, .INLINE)
 	if r.level.scene==nil do vk.CmdBindPipeline(cmd, .GRAPHICS, t.pipeline)
 	vp := vk.Viewport{width = f32(t.size.width), height = f32(t.size.height), maxDepth = 1}
