@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package own
 
+import c "../console"
+import "../core"
 import "core:math"
 import "core:math/linalg"
 import "core:mem"
