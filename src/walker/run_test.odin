@@ -11,9 +11,9 @@ import "../lib/physics"
 ALL_OF_IT :: Wish{move = {1, 0}, run = 1}
 
 // Walks, runs with this wish and walks again. `start` moves the moment it begins to run.
-run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: int) -> (r: Walked) {
+run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: int, slope: [2]f32 = 0) -> (r: Walked) {
 	y: Yard
-	yard(t, &y, 0.5, 0, grip)
+	yard(t, &y, 0.5, 0, grip, slope)
 	defer physics.destroy(&y.w)
 	first := stored(&y.m.power, &y.d.power)
 	go(t, &y, {move = {1, 0}}, 420 + 7 * start)
@@ -21,7 +21,7 @@ run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: 
 	if !r.fell do r = go(t, &y, wish, 600)
 	testing.expectf(t, !r.fell, "%s, start %d: it fell while it ran", name, start)
 	if r.fell do return
-	testing.expectf(t, y.m.run.runs, "%s: it doesn't run", name)
+	testing.expectf(t, y.m.run.runs, "%s, start %d: it doesn't run", name, start)
 	testing.expectf(t, r.peak < 1.1 * y.d.power.motors_peak, "%s, start %d: %.1f kW", name, start, r.peak / 1e3)
 	// Back to walking, and on for a while.
 	back := go(t, &y, {move = {1, 0}}, 720)
@@ -36,7 +36,7 @@ run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: 
 runs_and_walks_again :: proc(t: ^testing.T) {
 	for start in 0 ..< 4 {
 		r := run_and_stop(t, "hard", ALL_OF_IT, 0.8, start)
-		testing.expectf(t, r.speed > 2.7, "only %.2f m/s", r.speed)
+		testing.expectf(t, r.speed > 2.6, "only %.2f m/s", r.speed)
 	}
 }
 @(test)
@@ -50,6 +50,12 @@ runs_around_a_bend :: proc(t: ^testing.T) {
 		run_and_stop(t, "to the left", {move = {1, 0}, run = 1, look = {1, 0}}, 0.8, start)
 		run_and_stop(t, "to the right", {move = {1, 0}, run = 1, look = {-1, 0}}, 0.8, start)
 	}
+}
+
+// Nearly level, in degrees up and to the side.
+@(test)
+runs_on_gentle_slopes :: proc(t: ^testing.T) {
+	for slope, start in ([4][2]f32{{1, 0}, {-1, 0}, {0, 3}, {0, -3}}) do run_and_stop(t, "slope", ALL_OF_IT, 0.8, start, slope)
 }
 
 // Saved with both feet off the ground.

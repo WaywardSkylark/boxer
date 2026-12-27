@@ -37,7 +37,8 @@ go :: proc(t: ^testing.T, y: ^Yard, wish: Wish, steps: int) -> (r: Walked) {
 		at, tilt := chassis(y)
 		r.tilt, r.peak = max(r.tilt, tilt), max(r.peak, (had - y.m.power.battery) / DT)
 		if i == steps - 60 do late = f.at
-		if at < 1.2 || tilt > 45 {
+		// Over the lower foot: the ground may slope.
+		if at - min(f.ankles[0].z, f.ankles[1].z) < 1 || tilt > 45 {
 			r.fell = true
 			break
 		}

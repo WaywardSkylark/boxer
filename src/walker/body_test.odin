@@ -18,10 +18,12 @@ Yard :: struct {
 	m: Machine,
 	d: Design,
 }
-yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0, grip: f32 = 0.9) {
+yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0, grip: f32 = 0.9, slope: [2]f32 = 0) {
 	y.d = HARE
 	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
-	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = grip}}
+	turn := quaternion128(1)
+	if slope != 0 do turn = linalg.quaternion_angle_axis_f32(-math.to_radians(slope.x), {0, 1, 0}) * linalg.quaternion_angle_axis_f32(math.to_radians(slope.y), {1, 0, 0})
+	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = linalg.quaternion_mul_vector3(turn, [3]f32{0, 0, -32}), turn = turn}, friction = grip}}
 	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
 	testing.expect_value(t, err, physics.Error.None)
 	at := [3]f32{0, 0, f32(height_over_ground(&y.d, rod) + above) * METRE}
