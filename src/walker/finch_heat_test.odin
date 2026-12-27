@@ -25,7 +25,7 @@ finch_walks_all_day :: proc(t: ^testing.T) {
 		watts := (stored(&d.warm, motor) - from[i][joint]) / r.seconds + motor.housing / 2 / d.warm.outside
 		ends := watts * (d.warm.inside + d.warm.outside)
 		if ends > 30 do log.infof("leg %d %v: %.0f W, would settle at %.0f K", i, joint, watts, ends)
-		testing.expectf(t, ends < 72, "leg %d %v would settle at %.0f K", i, joint, ends)
+		testing.expectf(t, ends < 70, "leg %d %v would settle at %.0f K", i, joint, ends)
 	}
 	for c in y.m.coils do testing.expectf(t, c.rest == d.coil.loose, "a spring is loose at %.3f", c.rest)
 }
