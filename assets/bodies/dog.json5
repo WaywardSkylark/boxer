@@ -1,0 +1,62 @@
+// 28 kg racing greyhound. F and H are the thoracic and pelvic limb studies
+// in J Anat 2008, doi:10.1111/j.1469-7580.2008.00962.x and .00961.x.
+// Table 3, dog 4 of each, gives arm/radius 19/23 and thigh/shank 20/26 cm.
+// Mass fractions from German Shepherds, doi:10.1371/journal.pone.0206037
+// table 1, transferred as a guess. Trunk takes the rounding remainder.
+// Labrador ranges from AJVR 2002 doi:10.2460/ajvr.2002.63.979
+// (EnCORE normal ROM table). Guess standing angles below, also all lateral
+// limits, thicknesses, paw and trunk geometry, grip and fixed appendage poses.
+{
+    name: "dog", mass: 28,
+    source: {kind: "food", energy: 300000, power: 1500}, // guess, mechanical
+    parts: [
+        {name: "trunk", box: [0.66, 0.17, 0.23], share: 0.6223},
+        {name: "neck", of: "trunk", at: [0.26, 0, 0.06], to: [0.15, 0, 0.16], thick: 0.11, share: 0.0661},
+        {name: "head", of: "neck", to: [0.23, 0, -0.04], thick: 0.115, share: 0.0770},
+        {name: "tail", of: "trunk", at: [-0.32, 0, 0.06], to: [-0.31, 0, -0.28], thick: 0.022, share: 0.0080},
+
+        // Shoulder 115, elbow 146 and wrist 180 degrees. Paws touch at z = -0.55.
+        {name: "arm", of: "trunk", at: [0.30, 0.085, -0.035], to: [-0.090, 0, -0.167], thick: 0.076, share: 0.0240, mirror: true,
+            joint: {name: "shoulder", forward: [-58, 50], sideways: [-18, 35]}},
+        {name: "forearm", of: "arm", to: [0.024, 0, -0.229], thick: 0.045, share: 0.0138,
+            joint: {name: "elbow", forward: [-20, 110]}},
+        {name: "forepaw", of: "forearm", to: [0.012, 0, -0.119], thick: 0.035, share: 0.0072,
+            joint: {name: "wrist", forward: [-148, 16]},
+            touches: [[-0.012, 0, -0.119], [0.065, 0.023, -0.119], [0.065, -0.023, -0.119]], grip: 1.0},
+
+        // Hip 110, knee 131 and hock 150 degrees.
+        {name: "thigh", of: "trunk", at: [-0.285, 0.080, 0.031], to: [0.090, 0, -0.179], thick: 0.095, share: 0.0451, mirror: true,
+            joint: {name: "hip", forward: [-52, 60], sideways: [-18, 35]}},
+        {name: "shin", of: "thigh", to: [-0.100, 0, -0.240], thick: 0.053, share: 0.0150,
+            joint: {name: "knee", forward: [-90, 31]}},
+        {name: "hindpaw", of: "shin", to: [0.022, 0, -0.162], thick: 0.032, share: 0.0082,
+            joint: {name: "hock", forward: [-15, 112]},
+            touches: [[0, 0, -0.162], [0.075, 0.022, -0.162], [0.075, -0.022, -0.162]], grip: 1.0},
+    ],
+    // F and H tables 1 and 4. Projected isometric forces, maximum levers.
+    // Guess constant levers and 10 fascicle lengths/s free speed. Groups
+    // use one representative fibre length. Lateral drives are guesses.
+    drives: [
+        {name: "supraspinatus", kind: "muscle", over: ["shoulder"], lever: [0.034], force: 684, speed: 0.59},
+        {name: "deltoid", kind: "muscle", over: ["shoulder"], lever: [-0.053], force: 186, speed: 0.76},
+        {name: "long_triceps", kind: "muscle", over: ["shoulder", "elbow"], lever: [-0.049, -0.036], force: 1273, speed: 0.65},
+        {name: "lateral_triceps", kind: "muscle", over: ["elbow"], lever: [-0.043], force: 246, speed: 1.04},
+        {name: "biceps", kind: "muscle", over: ["shoulder", "elbow"], lever: [0.024, 0.019], force: 642, speed: 0.18},
+        {name: "brachialis", kind: "muscle", over: ["elbow"], lever: [0.023], force: 156, speed: 0.42},
+        {name: "radial_extensor", kind: "muscle", over: ["wrist"], lever: [0.015], force: 235, speed: 0.32},
+        {name: "ulnar_flexor", kind: "muscle", over: ["wrist"], lever: [-0.026], force: 330, speed: 0.13},
+        {name: "deep_flexor", kind: "muscle", over: ["wrist"], lever: [-0.010], force: 893, speed: 0.13},
+        {name: "shoulder_out", kind: "muscle", over: ["shoulder.sideways"], lever: [0.025], force: 500, speed: 0.60},
+        {name: "shoulder_in", kind: "muscle", over: ["shoulder.sideways"], lever: [-0.025], force: 500, speed: 0.60},
+
+        {name: "gluteus_medius", kind: "muscle", over: ["hip"], lever: [-0.040], force: 565, speed: 0.52},
+        {name: "hamstring", kind: "muscle", over: ["hip", "knee"], lever: [-0.108, -0.091], force: 360, speed: 1.54},
+        {name: "sartorius", kind: "muscle", over: ["hip"], lever: [0.141], force: 310, speed: 1.90},
+        {name: "rectus", kind: "muscle", over: ["hip", "knee"], lever: [0.024, 0.025], force: 740, speed: 0.96},
+        {name: "vasti", kind: "muscle", over: ["knee"], lever: [0.031], force: 1250, speed: 0.80},
+        {name: "calf", kind: "muscle", over: ["knee", "hock"], lever: [-0.016, -0.031], force: 1110, speed: 0.19},
+        {name: "tibialis", kind: "muscle", over: ["hock"], lever: [0.022], force: 110, speed: 0.60},
+        {name: "hip_out", kind: "muscle", over: ["hip.sideways"], lever: [0.030], force: 650, speed: 0.65},
+        {name: "hip_in", kind: "muscle", over: ["hip.sideways"], lever: [-0.030], force: 650, speed: 0.65},
+    ],
+}
