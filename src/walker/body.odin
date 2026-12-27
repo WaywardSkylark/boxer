@@ -26,6 +26,7 @@ Turning :: struct {
 	low, high: f64,       // radians. For the left leg; the right one's sideways and turn are mirrored
 }
 Design :: struct {
+	buttons: Knee_Buttons_Def,
 	has:                     bit_set[Joint],     // the joints of a leg
 	power:                   Power_Def,
 	chassis:                 [2]Block,           // the frame and the rider
@@ -54,6 +55,7 @@ Design :: struct {
 }
 
 Machine :: struct {
+	buttons: Knee_Buttons,
 	first: u64,           // number of the chassis, the legs' parts follow. The joints have the same numbers from here
 	has:   bit_set[Joint], // as in the design it was built from
 	power: Power,

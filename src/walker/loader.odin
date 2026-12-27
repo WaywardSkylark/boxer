@@ -29,6 +29,7 @@ loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 	d.supply = {gas = 0.004, precharge = 20e6, relief = 28e6, shaft = 12e3,
 	            efficiency = 0.8, pump = 0.00192, delivery = 0.0065}
 	d.frame.stiff, d.frame.damping = 40000, 5000
+	d.frame.buttons = {boost = 0.30, bend = 0.5, dip = 0.10, push = 0.025, duration = 0.10, damping = 0.2, sinks = 0.25, both = true}
 	d.frame.gait = {forward = 0.35, back = 0.25, aside = 0.25, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.04, tall = 1.02, beat = 0.38}
 	d.swing = 10e6 if loaded else 8e6
 	d.energy, d.pressure = 10.8e6, 21e6

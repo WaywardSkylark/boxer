@@ -154,7 +154,10 @@ after_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, dt:
 		h.drift += work - u.work
 		h.used += abs(u.travel)*a.displacement/dt
 	}
-	if !oil_settle(&h.oil, &d.supply, h.low, h.target, dt, h.asks[:n], h.grants[:n], uses[:n]) do return false
+	// While crouching, use spare pump time to charge above walking pressure.
+	target := h.target
+	if h.body.buttons.dip > 0 do target = oil_volume(&d.supply, d.supply.relief)
+	if !oil_settle(&h.oil, &d.supply, h.low, target, dt, h.asks[:n], h.grants[:n], uses[:n]) do return false
 	h.pressure, _ = oil_store(&d.supply, h.oil.oil)
 	return true
 }
