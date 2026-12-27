@@ -26,6 +26,7 @@ Foot :: struct {
 	speed:  V3,          // of that, in the air
 	ground: f64,         // its height where it stands or is going to
 	left:   f64,         // and where it stood last
+	over:   f64,         // the highest ground found on its way through the air
 	aim:    V3,          // where it is going to, in the world
 	most:   f64,         // how high the ground under the trunk may be taken, or the leg doesn't reach down there
 	heel:   f64,         // radians a flat foot is tipped over its front edge
@@ -268,8 +269,10 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 
 	going := abs(c.going)
 	// From walking to running, in parts of the speed at which a leg of this length would leave the ground.
-	WALKS, RUNS :: 0.40, 0.75
-	runs := clamp((going / math.sqrt(GRAVITY * hip) - WALKS) / (RUNS - WALKS), 0, 1)
+	// Two legs change over later, about where people do, and by what is wished: their speed swings too much within a step.
+	WALKS, RUNS := 0.40, 0.75
+	if !m.broad do WALKS, RUNS = 0.70, 0.90
+	runs := clamp(((going if m.broad else abs(m.speed.x)) / math.sqrt(GRAVITY * hip) - WALKS) / (RUNS - WALKS), 0, 1)
 	c.stays = min(math.lerp(f64(1.9), 0.7, runs) * beat, 2 * m.sweep / max(going, 0.01))
 	c.flies = max((math.lerp(f64(1.25), 0.85, runs) * beat - c.stays) / 2, -0.35 * c.stays)
 	step := c.stays + c.flies
@@ -286,7 +289,7 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	even := tips * math.tanh(c.stays / 2 / tips)         // the foot this many seconds ahead keeps the speed
 	turns_it := tips / math.sinh(step / tips) * step     // and a foot further by this for each m/s² changes it
 	c.tips, c.step, c.walks = tips, step, 0 if m.broad else 1 - clamp(runs * 2, 0, 1)
-	aside := 0 if m.broad else -c.gains.x * turns_it - m.trim.x
+	aside := 0 if m.broad && c.flies <= 0 else -c.gains.x * turns_it - m.trim.x
 	way := c.going * even
 	c.from, c.till = clamp(way + aside, -m.sweep, m.sweep), clamp(-way + aside, -m.sweep, m.sweep)
 	c.beside = c.sideways * c.stays / 2 if m.broad else c.sideways * even + KEEPS / step * turns_it * (c.sideways - m.speed.y) - c.gains.y * turns_it - m.trim.y
@@ -398,6 +401,7 @@ lift :: proc(m: ^Mover, set: int) {
 	for &foot, i in m.feet do if m.legs[i].set == set && foot.stands {
 		foot.stands = false
 		foot.push = 0
+		foot.over = foot.left
 		// The leg goes on as it went.
 	}
 }
@@ -507,7 +511,12 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	whole := max(m.time[l.set] + time, dt)
 	if lifts := 0.55 * whole; time > lifts {
 		half := time - lifts
-		up := goal.z + max(foot.left - foot.ground, 0) + min(0.3, 0.1 + 0.08 * abs(c.going)) * (m.tall + m.hips)
+		// A walker lifts its feet just over what is there, a runner far. A step to an unusual place, aside or to other ground, goes with the
+		// knee well bent: such a leg is quicker and has room left.
+		odd := max(abs(linalg.dot(place, c.left) - l.home.y), abs(foot.left - foot.ground)) - 0.05 * m.tall
+		ahead := t.at + t.turn * foot.point + c.ahead * (0.15 * m.tall)
+		if hit, found := physics.ray(w, units({ahead.x, ahead.y, t.at.z}, metre), units({0, 0, -2 * m.tall}, metre), t.body); found do foot.over = max(foot.over, metres(hit.at, metre).z)
+		up := goal.z + max(foot.over - foot.ground, 0) + math.lerp(min(0.3, 0.1 + 0.08 * abs(c.going)), clamp(0.06 + 5 * odd / m.tall, 0.06, 0.2), c.walks) * (m.tall + m.hips)
 		drive_foot(m, b, l, foot, to_body * goal, to_body * pace, to_body * V3{0, 0, 1}, up, max(half, dt), time, power, dt)
 	} else do drive_foot(m, b, l, foot, to_body * goal, to_body * pace, {}, 0, 0, time, power, dt)
 
@@ -753,7 +762,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 
 	// Shared among the points so that all legs together strain least.
 	wanted := [6]f64{push.x, push.y, push.z, torque.x, torque.y, torque.z}
-	for round in 0 ..< 4 {
+	for round in 0 ..< 12 {
 		sum: [6][6]f64
 		for i in 0 ..< 3 {
 			sum[i][i] = soft_push[i] * soft_push[i]
