@@ -3,6 +3,7 @@ package walker
 
 // The Mule: 600 kg with its rider on two knees, for 200 kg of cargo. Only sizes here.
 MULE :: Design {
+	position_rate = POSITION_RATE,
 	has     = {.Sideways, .Turn, .Forward, .Knee, .Ankle},
 	power   = {battery = 0.36e6, motors_peak = 25e3, returned = 0.6},
 	chassis = {

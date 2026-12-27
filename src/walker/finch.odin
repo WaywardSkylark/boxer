@@ -4,6 +4,7 @@ package walker
 // The Finch: light, electric, on a bird's legs. The knee bends forward and sits close under the hip, what one sees bending backwards is
 // the hock. 321 kg with its rider.
 FINCH :: Design {
+	position_rate = POSITION_RATE,
 	has     = {.Sideways, .Turn, .Forward, .Knee, .Hock, .Tip, .Ankle},
 	power   = {battery = 1.8e6, motors_peak = 12e3, returned = 0.6},
 	chassis = {
