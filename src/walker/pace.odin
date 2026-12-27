@@ -27,6 +27,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	SLOWER, SLOWEST :: 0.7, 0.2            // where a foot slides it goes on with this part of its speed, but no slower than so many metres a second
 	TRIES :: 0.02                          // and gains so much of it a second
 	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
+	LEVELS :: 0.001                        // metres of difference in height that still are level ground
 	GAP :: 0.05                            // metres between two soles, at least
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
@@ -100,9 +101,14 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		edge = clamp((step.y + before.y - side * (2 * d.apart - comes) - linalg.dot(catch - foot, left) * soon) / (1 - soon), -0.8 * d.toes[1].y, 0.8 * d.toes[1].y)
 	}
 	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
-	to := [2]f64{end - before.x - middle, aside - before.y - side * comes}
+	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
 	if to.y * -side < least do to.y = -side * least
 	g.to = foot + ahead * to.x + left * to.y
+	// As much higher as the ground is there.
+	_, under, stood := surface_under(m, w, foot, 0, metre)
+	grade, there, found := surface_under(m, w, g.to, rest, metre)
+	if !stood || !found do grade = {}
+	else if abs(there - under) > LEVELS do g.to.z += there - under
 	m.record.foothold[other] = g.to
 
 	// Out of standing the other foot pushes first, until it is as if the standing one had just come down.
@@ -134,6 +140,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
 			pose.speed = 12
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
+			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
 			continue
 		}
@@ -165,6 +172,13 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
 		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * d.apart) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
+		// What it went aside in the last two steps, as a left and a right one differ, against what it should have. In a turn the way ahead
+		// was a bit to the right of what is ahead now.
+		if d.gait.evens > 0 && g.was[1] != 0 {
+			lacks := step.y - step.x * g.turning * beat.whole - linalg.dot(between.xy - g.was[1], left.xy) / 2
+			g.leaves = clamp(g.leaves + d.gait.evens * lacks, -0.1, 0.1)
+		}
+		g.was = {between.xy, g.was[0]}
 		g.last = ends
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false
