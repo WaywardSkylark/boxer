@@ -26,8 +26,17 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	SLOWER, SLOWEST :: 0.7, 0.2            // where a foot slides it goes on with this part of its speed, but no slower than so many metres a second
 	TRIES :: 0.02                          // and gains so much of it a second
 	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
+	BEARS :: 0.4                           // under this part of its share a foot gets less of the hip's torque: just come down it would be thrown aside, and the machine falls
+	ACROSS :: 0.03                         // metres of rise a metre from where a flat foot stands on its upper edge only
 	LEVELS :: 0.001                        // metres of difference in height that still are level ground
 	GAP :: 0.05                            // metres between two soles, at least
+	beat := beat
+	if m.gait.walks && base.gait.slant > 0 {
+		if leans, _, stood := surface_under(m, w, f.ankles[m.gait.stance], 0, metre, group = {m.first, m.first + BODIES}); stood {
+			sooner := (base.gait.beat - base.gait.slant) * min(abs(linalg.dot(leans, f.left)) / ACROSS, 1)
+			beat.left, beat.whole = beat.left - sooner, beat.whole - sooner
+		}
+	}
 	// In a step shorter than this the foot goes on evenly and starts sooner: its fastest moment would be too much for the hip.
 	hurry := clamp((0.36 - beat.whole) / 0.04, 0, 1)
 	both := 0.08 - 0.016 * hurry           // seconds on both feet
@@ -78,7 +87,15 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	ahead := [3]f64{g.heading.x, g.heading.y, 0}
 	left := [3]f64{-g.heading.y, g.heading.x, 0}
 	foot := f.ankles[g.stance]
-	inner := d.parts[.Foot].half.y if d.flat else 0         // a board tips on its inner edge, as the weight is between the feet
+	own := [2]u64{m.first, m.first + BODIES}
+	leans, under, stood := surface_under(m, w, foot, 0, metre, group = own)
+	// A board tips on its inner edge, as the weight is between the feet. Across a slope both stand on the upper one: a leg can't tilt its foot.
+	inner := d.parts[.Foot].half.y if d.flat else 0
+	rims := [LEGS]f64{-inner, inner}
+	across := linalg.dot(leans, left) if stood else 0
+	if d.flat {
+		for &rim in rims do rim += (math.copy_sign(inner, across) - rim) * min(abs(across) / ACROSS, 1)
+	}
 	reach := d.parts[.Foot].half.x if d.flat else d.parts[.Foot].half.x - d.parts[.Foot].half.z
 
 	// Where that point will be when the foot comes down, and from there the foothold.
@@ -93,11 +110,11 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	press := clamp((aims - is * grows) / (1 - grows), middle - 0.8 * reach, middle + 0.8 * reach)
 	grows = growth(rate * rest)
 	end := press + (is - press) * grows
-	edge := -side * inner
+	edge := rims[g.stance]
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
 	track := 2 * (d.gait.apart if d.gait.apart > 0 else d.apart)
-	apart := track - 2 * inner
-	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
+	apart := track - side * (rims[other] - rims[g.stance])
+	comes := apart * (1 / (1 + grown) + shares) + side * rims[other]      // and this far beside it, on the inside
 	least := 2 * inner + GAP
 	if d.toes != {} {
 		// A foot that can tip sideways presses where it brings the feet as far apart as the hips.
@@ -111,15 +128,13 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	if to.y * -side < least do to.y = -side * least
 	g.to = foot + ahead * to.x + left * to.y
 	// As much higher as the ground is there.
-	own := [2]u64{m.first, m.first + BODIES}
-	_, under, stood := surface_under(m, w, foot, 0, metre, group = own)
 	grade, there, found := surface_under(m, w, g.to, rest, metre, group = own)
 	if !stood || !found do grade = {}
 	else if abs(there - under) > LEVELS do g.to.z += there - under
 	m.record.foothold[other] = g.to
 
 	// Out of standing the other foot pushes first, until it is as if the standing one had just come down.
-	if g.leans do g.leans, g.time = -side * linalg.dot(catch - foot, left) > comes, 0
+	if g.leans do g.leans, g.time = -side * linalg.dot(catch - foot, left) > comes - side * (rims[0] + rims[1]), 0
 	if g.last {
 		// Both feet are down for good, and the weight swings back from this one. Over the middle it stands.
 		g.last = still
@@ -138,6 +153,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	}
 	m.record.carries, m.record.press = carries, {press, edge}
 	off := linalg.dot(ahead, f.left)
+	calm := min(STEADY, d.gait.calm * nods(d) / f.mass) if d.gait.calm > 0 else STEADY
 	for &pose, leg in poses {
 		if leg == other && g.off {
 			part := clamp((g.time - g.began + LAG) / max(g.time - g.began + rest, 0.01), 0, 1)
@@ -154,25 +170,28 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		pose.speed = 3
 		pose.free = {.Forward, .Ankle, .Sideways, .Turn}
 		share, load := carries[leg], m.record.load[leg]
+		level := f.mass * share * clamp(load / max(BEARS * share * f.mass * GRAVITY, CARRIES), 0, 1)
 		hip := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart) + f.axes[2] * d.hip
 		knee := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart)
 		ankle := f.ankles[leg]
 		// The ground pushes through the middle of all mass.
 		above := (hip.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
-		on := inner * (-1 if leg == 0 else 1)
+		on := rims[leg]
 		lever := linalg.dot(hip - ankle, f.left) - on - (linalg.dot(f.at - ankle, f.left) - on) * above
 		under := ankle + ahead * press
 		tips := linalg.dot(f.middle - under, f.forward) - linalg.dot(f.at - under, f.forward) * (f.middle.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
-		pose.torque[.Forward] = (LEVEL * f.pitch + STEADY * f.pitching) * f.mass * share - tips * load
-		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * f.mass * share + lever * load
-		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * f.mass * share
+		pose.torque[.Forward] = (LEVEL * f.pitch + calm * f.pitching) * level - tips * load
+		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * level + lever * load
+		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * level
 		if leg == g.stance {
 			pose.torque[.Sideways] *= eases
 			pose.torque[.Turn] *= eases
 		}
 		pose.torque[.Ankle] = press * load
 		length := linalg.length(knee - ankle)
-		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (d.gait.tall - m.hop.below - (knee.z - ankle.z)) - d.damping * f.speed.z))
+		// As high over the ground in the middle: across a slope one leg is longer than the other.
+		tall := d.gait.tall - m.hop.below + across * linalg.dot(f.middle - ankle, left)
+		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (tall - (knee.z - ankle.z)) - d.damping * f.speed.z))
 		press_down(m, w, d, leg, max(up, 0) * length / max(knee.z - ankle.z, 0.3), &pose)
 	}
 	if g.down {
@@ -190,6 +209,20 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false
 		g.slid, g.slides = g.slides, 0
+	}
+	return
+}
+
+// The chassis' inertia against nodding, around its own middle, kg m².
+@(private = "file")
+nods :: proc "contextless" (d: ^Design) -> (inertia: f64) {
+	mass: f64
+	at: [3]f64
+	for b in d.chassis do mass, at = mass + b.mass, at + b.mass * b.middle
+	at /= mass
+	for b in d.chassis {
+		off := b.middle - at
+		inertia += b.mass * ((b.half.x * b.half.x + b.half.z * b.half.z) / 3 + off.x * off.x + off.z * off.z)
 	}
 	return
 }
