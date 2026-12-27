@@ -47,7 +47,7 @@ The first is the trunk. Every other hangs on one written before it.
 | `muscle` | only pulls. `lever` in metres for each joint, above 0 turns it to more degrees. `force`, and `speed` in m/s, where nothing is left. A `tendon` lies in line with it: `stretch` in metres at full force, `back` the part that returns |
 | `fluid` | the same by pressure, only pushes |
 | `motor` | one joint, both ways: `torque`, `speed` in radians a second |
-| `spring` | one joint: `torque` after `wind` degrees from `rest`. `clutch: true`: can be hooked in at any angle |
+| `spring` | one joint: `torque` after `wind` degrees from `rest`. `clutch: true`: it is hooked in only while the leg has to go forward about as fast as the spring throws it, and let go when it is loose |
 
 `cost`: watts that holding the most takes. `source`: `battery`, `food` or `engine`, `energy` when full, `power` at most, `back` the part of braking it takes back.
 
