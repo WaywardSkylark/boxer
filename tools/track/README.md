@@ -27,3 +27,21 @@ build/track finch bend=70 trace             # one start, a line for every twenti
 - In a bend only what happens in the bend counts, except for the worst values. For a slow machine lower `target=`, or it never gets there.
 - The columns give the middle start; load, most power and metres beside the way the worst of all.
 - A new machine, or a trial of one, is one line in `pick` in main.odin.
+
+## The course
+
+```sh
+build/track course hare target=3         # ten kinds of awkward ground, 4 starts each
+build/track course hare only=4 starts=20 # the steps alone; 0 to 9 as in the table it prints
+```
+
+Level, 15 degrees up, down and across, 30 cm steps (three up, three down, 3 m apart), 1 m gaps (1 m deep, 5 m between), loose stones up to 20 cm, wet,
+a bend, and shoves from the side (0.5 m/s of its whole weight within 0.2 s, every 2.5 s). Each has a world of its own and is entered at speed from the level.
+
+- `target=` sets only the lengths: the run-up is 0.8 x target² metres, at least 10, a section 6 s long, 20 to 90 m, the bend a third of the weight to the side. How fast
+  it really was is in the table.
+- **falls a km** is over all metres in the section. A machine that falls at its beginning gets a huge number: it can't do it. **stuck**: 12 s without getting 2 m
+  further. **before**: it fell on the run-up already. Its last 1.5 m belong to the section, because the front legs are there first.
+- The judge reads only what is in `Seen`: place, speed, energy left, fallen. Another way of walking is one more `Judged`, as `ready` in course.odin makes one
+  for today's machines.
+- The corners of the ground are sharp and nothing leads round them. The rider holds the stick ahead and steers along the line, it doesn't slow down.
