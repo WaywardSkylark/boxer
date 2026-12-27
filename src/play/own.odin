@@ -168,7 +168,8 @@ own_input :: proc(p:^Program) {
             return
         }
         // The shell also sends togglemenu through the command queue.
-        if k!=27 && c.same(h.bindings[k],"togglemenu") do return
+        // A typed letter comes with 1024 added and has no binding.
+        if k!=27 && k<len(h.bindings) && c.same(h.bindings[k],"togglemenu") do return
         s:=&owner(h).own.session
         own.key(s,&h.console,k)
         sh.set_catcher(h,s.page==.Walk ? 0 : 2)
