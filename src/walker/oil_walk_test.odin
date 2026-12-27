@@ -118,3 +118,31 @@ slope_ride :: proc(t: ^testing.T, loaded: bool, axis: [3]f32, degrees: f32, wish
 	log.infof("loaded %v, %v degrees around %v, %v, %v %v: %.2f m ahead, %.2f m to the left", loaded, degrees, axis, wish.move, press.side, press.load, gone.x, gone.y)
 	return
 }
+
+// A toe that hangs down while its leg is tilted and turned drags over the ground midway. On rubber it holds there, and that ends in a fall.
+@(test)
+loader_swings_clear_of_the_ground :: proc(t: ^testing.T) {
+	d := loader(false)
+	h: Hydraulic
+	w: physics.World
+	testing.expect_value(t, physics.init(&w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+	defer physics.destroy(&w)
+	ground := [?]physics.Shape{{solid = physics.Box{{1024, 1024, METRE}}, place = {at = {0, 0, -METRE}, turn = 1}, friction = 0.8}}
+	physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+	high := height_over_ground(&d.frame, d.frame.stands - d.frame.ankle)
+	testing.expect_value(t, build_hydraulic(&h, &w, &d, 100, {{0, 0, f32(high) * METRE}, 1}, METRE), physics.Error.None)
+	h.oil.oil = h.target
+	steps, scuffs := 0, 0
+	off, scuffed: bool
+	for i in 0 ..< 900 {
+		testing.expect_value(t, walk_oil(&h, &w, &d, {move = {1 if i >= 60 else 0, 0}}, 0, DT, METRE), physics.Error.None)
+		testing.expect_value(t, physics.step(&w, DT), physics.Error.None)
+		testing.expect(t, after_hydraulic(&h, &w, &d, DT, METRE))
+		g := &h.body.gait
+		if g.off && !off do steps, scuffed = steps + 1, false
+		off = g.off
+		if !g.off || g.time < 0.12 || g.time > 0.22 || scuffed do continue
+		if load, _ := on_foot(&h.body, &w, 1 - g.stance, METRE); load > 0 do scuffs, scuffed = scuffs + 1, true
+	}
+	testing.expectf(t, steps > 30 && scuffs * 10 <= steps, "%d of %d steps touch the ground midway", scuffs, steps)
+}
