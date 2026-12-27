@@ -13,6 +13,7 @@ import "../protocol"
 import sh "../shell"
 import "../things"
 import "move"
+import "../walker"
 
 // The player walks or rides for so many pictures of 16 ms, as tick does it.
 @(private="file")
@@ -235,8 +236,13 @@ hold_moveup_then_land :: proc(t:^testing.T) {
 
 @(test)
 leave_loaded_ride :: proc(t:^testing.T) {
-    Exit :: enum {Off, Thrown, Reset}
-    for exit in Exit {
+    total :: proc(m:^Ride)->f64 {
+        p:=&m.machine.power
+        sum:=walker.stored(p,&m.design.power)+p.book.motors+p.book.legs+p.book.rounding
+        for lost in p.book.lost do sum+=lost
+        return sum
+    }
+    for thrown in ([2]bool{false,true}) {
         r,h:=begin(t)
         defer end(r,h)
         s:=&r.s
@@ -250,28 +256,30 @@ leave_loaded_ride :: proc(t:^testing.T) {
         }
         testing.expect(t,m.on && m.report.legs[0].caught && m.report.load>0.5)
         // Keep the machine upright to isolate the ejection from the impact.
-        if exit==.Thrown { m.down=true; m.lying=THROWN+1 }
-        if exit==.Reset {
-            // Set it upright before a single venting step.
-            m.on=false
-            m.down=true
-            s.player.pos=m.now[0].at+{0,-80,0}
-            s.player.pos.z=24.125
-        }
-        floor:=m.report.feet[0].at.z
-        peak:=0.0
+        if thrown { m.down=true; m.lying=THROWN+1 }
+        first:=total(m)
+        floor,hips:=m.report.feet[0].at.z,m.report.at.z
+        peak,rise:=0.0,0.0
+        // Losing the rider opens the catches. Measure the hop early, before
+        // the legs of an unpowered machine can fold up during its fall.
         for i in 0..<120 {
-            play_on(t,s,h,1,button=i==0 && exit!=.Thrown)
-            peak=max(peak,min(m.report.feet[0].at.z,m.report.feet[1].at.z)-floor)
+            play_on(t,s,h,1,button=i==0 && !thrown)
+            clear_of_it(t,s)
+            if i<30 {
+                peak=max(peak,min(m.report.feet[0].at.z,m.report.feet[1].at.z)-floor)
+                rise=max(rise,m.report.at.z-hips)
+            }
         }
-        testing.expectf(t,!m.on && peak<0.02,"%v, feet rose %.3f m",exit,peak)
-        for leg in m.report.legs do testing.expect(t,!leg.caught && leg.pressure<1.01e5)
-        if exit==.Thrown {
-            s.player.pos=m.now[0].at+{0,-80,0}
-            s.player.pos.z=24.125
+        log.infof("thrown %v, feet %.3f m, hips %.3f m",thrown,peak,rise)
+        testing.expect(t,!m.on && peak>0.05 && rise>0.1)
+        testing.expect(t,abs(total(m)-first)<first*1e-9)
+        for leg in m.report.legs do testing.expect(t,!leg.caught)
+        if thrown {
             play_on(t,s,h,1,button=true)
-            play_on(t,s,h,120)
-            testing.expect(t,!m.on && !m.down && m.report.stands && m.report.load==0)
-        } else do testing.expect(t,!m.down && m.report.stands && m.report.load==0)
+            play_on(t,s,h,240)
+        }
+        testing.expect(t,m.here && !m.down && m.report.stands && m.report.load==0)
+        play_on(t,s,h,1,button=true)
+        testing.expect(t,m.on)
     }
 }

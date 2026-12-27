@@ -89,7 +89,7 @@ Book :: struct {
 
 Leg_Order :: struct {
 	lock:        bool,
-	catch:       f64,       // fraction of rated grip, zero when open
+	catch:       bool,
 	fill, empty: f64,      // how far the valves are open, 0 to 1
 }
 
@@ -153,7 +153,7 @@ force_at :: proc "contextless" (d: ^Power_Def, leg: Leg, length: f64) -> f64 {
 before_step :: proc "contextless" (p: ^Power, d: ^Power_Def, orders: [LEGS]Leg_Order, speeds: [LEGS]f64, dt: f64) -> (pushes: [LEGS]Push) {
 	PARTS :: 8      // the rod moves while the air flows
 	h := dt / PARTS
-	for order, i in orders do p.legs[i].locked, p.legs[i].caught = order.lock, order.catch > 0
+	for order, i in orders do p.legs[i].locked, p.legs[i].caught = order.lock, order.catch
 	for _ in 0 ..< PARTS do for order, i in orders {
 		leg := &p.legs[i]
 		if order.fill > 0 {

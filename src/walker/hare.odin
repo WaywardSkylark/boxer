@@ -61,7 +61,7 @@ HARE :: Design {
 	load    = {
 		catch_force = 14e3, min_pressure = 7e5, compression = 0.24, valve = 0.85,
 		catch_at = 0.18, fill_at = 0.06, stop_at = 0.95,
-		vent = 0.10, ease = 0.25, push = 0.10, landing = 1,
+		push = 0.10, landing = 1,
 		tuck_speed = 0.4, tuck_at = 0.46, tuck_to = 0.44,
 		forward = 0.14, dry_scale = 0.4, brake = 2100,
 	},

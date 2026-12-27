@@ -124,7 +124,7 @@ catch_slips_on_overload :: proc(t: ^testing.T) {
 	peak, shortest := 0.0, 0.5
 	for _ in 0 ..< 60 {
 		poses := stand(&y.m, &y.w, &y.d, METRE)
-		for &pose in poses do pose.order.catch = 1
+		for &pose in poses do pose.order.catch = true
 		testing.expect_value(t, before(&y.m, &y.w, &y.d, &poses, DT, METRE), physics.Error.None)
 		testing.expect_value(t, physics.step(&y.w, DT), physics.Error.None)
 		after(&y.m, &y.w, &y.d, DT, METRE)

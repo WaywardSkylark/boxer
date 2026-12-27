@@ -12,7 +12,6 @@ Load_Def :: struct {
 	compression:                f64, // m of spring travel to aim for
 	valve:                      f64, // fraction open
 	catch_at, fill_at, stop_at: f64, // close catch, start filling, stop filling since press
-	vent, ease:                 f64, // vent under full grip, then ease off
 	push, landing:              f64, // successive durations after release
 	tuck_speed:                 f64, // minimum upward speed in m/s
 	tuck_at, tuck_to:           f64, // retract above this length, target length in m
@@ -26,17 +25,10 @@ Charge :: struct {
 	recovery: f64, // time left for takeoff and landing
 	ahead:    f64, // forward stick at release
 	dry:      bool,
-	bleeding: bool,
-	vented:   f64,
 }
 
 loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, metre: f32, f: ^Feel, poses: ^[LEGS]Pose) -> bool {
 	c, l := &m.charge, &d.load
-	if c.bleeding {
-		poses^ = stand(m, w, d, metre)
-		let_down(m, d, dt, poses)
-		return true
-	}
 	if wish.load <= 0 && c.held > 0 {
 		c^ = {recovery = l.push + l.landing, ahead = clamp(wish.move.x, 0, 1)}
 	}
@@ -86,33 +78,14 @@ loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64,
 		leg := m.power.legs[i]
 		// Motors squat against the locked rods. The catches then hold
 		// the sliders while the rods advance inside them under pressure.
-		pose.order = {lock = true, catch = 1 if c.held >= l.catch_at else 0}
-		if pose.order.catch == 0 do pose.torque[.Slide] -= d.joints[.Slide].motor.torque
+		pose.order = {lock = true, catch = c.held >= l.catch_at}
+		if !pose.order.catch do pose.torque[.Slide] -= d.joints[.Slide].motor.torque
 		pose.torque[.Ankle] = press * max(0, m.record.load[i])
 		if !c.dry && c.held >= l.fill_at && c.held < l.stop_at && leg.rod - leg.length < l.compression {
 			pose.order.fill = l.valve
 			// Do not unlock until the air can hold the rod where it is.
-			if pose.order.catch > 0 && rod_at(&d.power, Leg{air = leg.air}, leg.length) >= leg.rod do pose.order.lock = false
+			if pose.order.catch && rod_at(&d.power, Leg{air = leg.air}, leg.length) >= leg.rod do pose.order.lock = false
 		}
 	}
 	return true
-}
-
-// A missing rider is different from a rider releasing the button. Keep the
-// sliders braked while air and spring pressure fall together. Relock the rods
-// at the shorter length before easing off the brakes.
-cancel_load :: proc(m: ^Machine) {
-	if m.charge.held > 0 do m.charge = {bleeding = true}
-}
-
-let_down :: proc(m: ^Machine, d: ^Design, dt: f64, poses: ^[LEGS]Pose) {
-	c, l := &m.charge, &d.load
-	if !c.bleeding do return
-	c.vented += dt
-	left := l.vent + l.ease - c.vented
-	grip := clamp(left / l.ease, 0, 1) if l.ease > 0 else 0.0
-	for &pose in poses {
-		pose.order = {empty = 1, lock = c.vented > l.vent, catch = grip}
-	}
-	if left <= 0 do c^ = {}
 }

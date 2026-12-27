@@ -198,7 +198,6 @@ get_off :: proc(s:^Session,r:^Ride) {
         hit,met:=physics.sweep(&o.world.bodies,physics.Box{{15,15,28}},{at=t.end+{0,0,4},turn=1},{0,0,-1})
         if met && mine(o,hit.body) do continue
         s.player={pos=t.end}
-        walker.cancel_load(&r.machine)
         r.on=false
         return
     }
@@ -293,11 +292,7 @@ ride_before :: proc(o:^Things) {
     m,w,d:=&r.machine,&o.world.bodies,&r.design
     poses:[walker.LEGS]walker.Pose
     if !r.down { poses=walker.steer(m,w,d,r.wish,DT,METRE) }
-    else {
-        walker.cancel_load(m)
-        for &p in poses do p={free={.Sideways,.Turn,.Forward,.Slide,.Ankle},order={lock=true}}
-        walker.let_down(m,d,DT,&poses)
-    }
+    else do for &p in poses do p={free={.Sideways,.Turn,.Forward,.Slide,.Ankle},order={lock=true}} // no motor does anything
     if walker.before(m,w,d,&poses,DT,METRE)!=.None do r.down=true
 }
 
