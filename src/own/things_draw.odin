@@ -13,6 +13,7 @@ import "../things"
 Things_Look :: struct {
     game:^ms.Game, // nil without a picture
     models:[things.MOST]api.Handle, // 0: this kind has none, and isn't drawn
+    machine_part:api.Handle,
     places:[dynamic]ms.Instance,
     groups:[dynamic]ms.Copies,
 }
@@ -26,6 +27,7 @@ start_look :: proc(l:^Things_Look,game:^ms.Game,lists:^things.Lists)->core.Kind 
         id:=ms.register_model(game,fmt.tprintf("models/things/%s.md3",e.name)) or_return
         if id>0 && ms.prepare_copies(game,id) do l.models[i]=id
     }
+    l.machine_part=ms.register_model(game,"models/machines/part.md3") or_return
     return .None
 }
 

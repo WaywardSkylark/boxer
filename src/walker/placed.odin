@@ -53,7 +53,7 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 	load: [LEGS]f64
 	stands: [LEGS]bool
 	for &l, i in load {
-		l = on_foot(m, w, i, metre)
+		l, _ = on_foot(m, w, i, metre)
 		stands[i] = l > LOADED
 		m.record.load[i], m.record.stands[i] = l, stands[i]
 	}

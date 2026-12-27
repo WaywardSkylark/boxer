@@ -46,6 +46,8 @@ Design :: struct {
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
 	run:                     Run_Def,
+	assist:                  Assist_Def,
+	bound:                   Bound_Def,
 	load:                    Load_Def,
 	damping:                 f64,                // of the slider or the bent leg: newton for each metre a second
 	grip:                    f64,
@@ -57,6 +59,8 @@ Machine :: struct {
 	power: Power,
 	gait:  Gait,
 	run:   Run,
+	assist: Assist,
+	bound: Bound,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
 	charge: Charge,
@@ -111,8 +115,9 @@ height_over_ground :: proc "contextless" (d: ^Design, length: f64) -> f64 {
 
 // `place` is the middle between the hips' forward axes, in the world's units. The rods are out by `rod`, and locked. With knees
 // the legs are bent, and longer than straight by `rod`, which is below 0.
+// A compound chassis can replace the two default shapes. Its origin is still the hip midpoint.
 // After an error nothing of the machine is in the world.
-build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: physics.Place, metre: f32, rod: f64 = 0) -> (err: physics.Error) {
+build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: physics.Place, metre: f32, rod: f64 = 0, chassis: []physics.Shape = nil) -> (err: physics.Error) {
 	m^ = {first = first, has = d.has, power = make_power(&d.power)}
 	for &leg in m.power.legs {
 		leg.rod, leg.length = rod, rod
@@ -127,7 +132,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 	}
 	frame: [2]physics.Shape
 	for b, i in d.chassis do frame[i] = box(b, d.grip, metre, b.middle)
-	made[0] = physics.create(w, {number = first, kind = .Free, place = place, gravity = 1, shapes = frame[:]}) or_return
+	made[0] = physics.create(w, {number = first, kind = .Free, place = place, gravity = 1, shapes = chassis if len(chassis) > 0 else frame[:]}) or_return
 	count = 1
 	for leg in 0 ..< LEGS {
 		side := [3]f64{0, d.apart if leg == 0 else -d.apart, 0}
@@ -316,7 +321,7 @@ limits_of :: proc "contextless" (d: ^Design, leg: int, joint: Joint, metre: f32)
 @(private)
 vector :: proc "contextless" (v: [3]f64, metre: f32) -> [3]f32 {return {f32(v.x), f32(v.y), f32(v.z)} * metre}
 
-@(private = "file")
+@(private)
 box :: proc "contextless" (b: Block, grip: f64, metre: f32, at: [3]f64) -> physics.Shape {
 	h := vector(b.half, metre)
 	return {solid = physics.Box{h}, place = {vector(at, metre), 1}, density = f32(b.mass) / (8 * h.x * h.y * h.z), friction = f32(grip)}
