@@ -26,7 +26,7 @@ Placed :: struct {
 	started: bool,
 	does:    enum u8 {Stands, Pushes, Flies},
 	height:  f64,        // wished, from hip to ankle
-	wound:   bool,       // it is crouched because the rider wants to leap
+	deep:    f64,        // how far it is crouched for a leap, 0 to 1
 	over:    f64,        // 0 between both feet, 1 on one,
 	on:      int,        // this
 	up:      [LEGS]bool, // that foot is off the ground on purpose
@@ -45,6 +45,7 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 	TURN, TURNS :: 1500, 220
 	CALM :: 20                          // of each joint that carries: newton metres for each radian a second
 	TOO_FAR :: 0.07                     // metres beside the foot it stands on
+	TOUCH :: 0.15                       // of the whole crouch: less makes no leap
 	BACK :: 1.0                         // how much further than needed it presses, to come back
 	f := feel(m, w, d, metre)
 	p := &m.placed
@@ -64,18 +65,21 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 	switch p.does {
 	case .Stands:
 		if !any_down && p.time > 0.1 do p.does, p.time = .Flies, 0
-		else if wish.load > 0 do p.wound = true
-		else if p.wound do p.wound, p.does, p.time = false, .Pushes, 0
+		else if wish.load > 0 do p.deep = clamp((d.stands - (f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2)) / (d.stands - d.placed.low), 0, 1)
+		else {
+			if p.deep > TOUCH do p.does, p.time = .Pushes, 0
+			else do p.deep = 0
+		}
 		aim := d.stands + (d.placed.low - d.stands) * clamp(wish.load, 0, 1)
 		p.height += clamp(aim - p.height, -d.placed.sinks * dt, d.placed.sinks * dt)
 	case .Pushes:
 		if !any_down || p.time > 0.6 do p.does, p.time = .Flies, 0
 	case .Flies:
-		if any_down && p.time > 0.05 do p.does, p.time, p.height = .Stands, 0, d.stands
+		if any_down && p.time > 0.05 do p.does, p.time, p.height, p.deep = .Stands, 0, d.stands, 0
 	}
 	// A trigger lifts its foot, once the weight is over the other.
 	lifts := -1
-	if p.does == .Stands && p.time > 0.3 && !p.wound do for side, i in wish.side do if side > 0.5 && lifts < 0 do lifts = i
+	if p.does == .Stands && p.time > 0.3 && p.deep == 0 do for side, i in wish.side do if side > 0.5 && lifts < 0 do lifts = i
 	if lifts >= 0 && (p.over == 0 || p.on == 1 - lifts) do p.on, p.over = 1 - lifts, min(p.over + dt / d.placed.shifts, 1)
 	else if !p.up[1 - p.on] || p.does != .Stands do p.over = max(p.over - dt / d.placed.shifts, 0)
 
@@ -120,10 +124,10 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 		press += f.forward * p.settles.x + f.left * p.settles.y
 	} else do p.settles = 0
 	force := [3]f64{0, 0, f.mass * GRAVITY}
-	if p.does == .Pushes do force.z *= d.placed.pushes
+	if p.does == .Pushes do force.z *= 1 + (d.placed.pushes - 1) * p.deep
 	else do force.z = clamp(force.z + STIFF * (p.height - (f.middle.z - held.z)) - SLOW * f.speed.z, 0, 3 * force.z)
 	pitching, rolling := LEVEL * f.pitch + STEADY * f.pitching, LEVEL * f.roll + STEADY * f.rolling
-	off := math.asin(clamp(f.forward.x * p.heading.y - f.forward.y * p.heading.x, -1, 1))
+	off := math.atan2(f.forward.x * p.heading.y - f.forward.y * p.heading.x, f.forward.x * p.heading.x + f.forward.y * p.heading.y)
 	spin := clamp(TURN * off - TURNS * (f.turning - p.turning), -d.joints[.Turn].motor.torque, d.joints[.Turn].motor.torque)
 
 	share: [LEGS]f64
