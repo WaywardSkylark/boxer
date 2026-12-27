@@ -33,7 +33,8 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 	b.effort = {}
 	if def^ == {} do return d, wish
 	if !m.gait.walks do m.hop = {}     // none is left over for the next walk
-	if wish.side == {} && wish.load == 0 && b.dip == 0 && b.time == 0 && m.assist.turn == 0 do return d, wish
+	low := def.current > 0 && (wish.load > 0 || b.dip > 0 || m.hop != {}) // bent that far one leg can't hold it with what it has all day
+	if wish.side == {} && wish.load == 0 && b.dip == 0 && b.time == 0 && m.assist.turn == 0 && !low do return d, wish
 	tuned^ = d^
 	gait := &tuned.gait
 	command := wish
@@ -41,7 +42,7 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 	if def.current > 0 {
 		cool := 1.0
 		for leg in m.warm do for joint in leg do cool = min(cool, clamp((HOT - joint.winding) / (HOT - WARM), 0, 1))
-		b.effort = [LEGS]f64{left, right} * (def.current * cool)
+		b.effort = ([LEGS]f64{1, 1} if low else {left, right}) * (def.current * cool)
 	}
 	scale := 1 + min(left, right) * def.boost
 	if (wish.load > 0 || b.dip > 0 || b.time > 0) && def.crouched > 0 do scale *= def.crouched
