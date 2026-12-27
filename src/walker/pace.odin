@@ -71,6 +71,11 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
 	if to.y * -side < 2 * inner + GAP do to.y = -side * (2 * inner + GAP)
 	g.to = foot + ahead * to.x + left * to.y
+	// As much higher as the ground is there.
+	_, under, stood := surface_under(m, w, foot, 0, metre)
+	grade, there, found := surface_under(m, w, g.to, rest, metre)
+	if stood && found do g.to.z += there - under
+	else do grade = {}
 	m.record.foothold[other] = g.to
 
 	// Out of standing the other foot pushes first, until it is as if the standing one had just come down.
@@ -93,6 +98,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - d.gait.beat, 0) * 0.5
 			pose.speed = 12
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
+			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > d.gait.beat + LATE)
 			continue
 		}
