@@ -66,10 +66,11 @@ main :: proc() {
     }
     if len(courses)==0 do append(&courses,Course{})
     check(starts>0 && count>0 && count<=64 && how.hz>=20 && how.hz<=960 && how.sub>0 && how.sub<=64 && how.target>0 && how.stick>0 && how.stick<=1,usage)
+    for &c in courses do c.run_up=run_up(how.target)
     for c in courses do check(c.radius>=0 && c.radius<=400 && abs(c.slope)<=30,"radius up to 400 m, slope up to 30 degrees")
 
     fmt.printf("%s, target %.1f m/s for %.0f s, %d starts, friction %.2f, %d steps a second in %d parts\n",how.machine,how.target,HOLD,starts,how.grip,how.hz,how.sub)
-    fmt.println("course       held slow fell broke | top m/s | s to target | held s | pace m/s | kW mean | kW most | leg kN | beside m | stop m    s  | m until a fall")
+    fmt.println("course       held slow wide fell broke | top m/s | s to target | held s | pace m/s | kW mean | kW most | leg kN | beside m | stop m    s  | m until a fall")
     for c in courses {
         job:=Work{how=how,results=make([]Result,starts)}
         job.how.course=c
@@ -100,9 +101,9 @@ row :: proc(c:Course,all:[]Result) {
         return list[len(list)/2]
     }
     most :: proc(all:[]Result,of:proc(r:Result)->f64)->(m:f64) { for r in all do m=max(m,of(r)); return }
-    stopped :: proc(r:Result)->bool { return r.end==.Held || r.end==.Slow }
+    stopped :: proc(r:Result)->bool { return r.end==.Held || r.end==.Slow || r.end==.Wide }
     name:=c.radius>0 ? fmt.tprintf("bend %.0f",c.radius) : c.slope!=0 ? fmt.tprintf("slope %+.0f",c.slope) : "straight"
-    fmt.printf("%-11s %4d %4d %4d %5d | %7.2f | %11.1f | %6.1f | %8.2f | %7.1f | %7.1f | %6.1f | %8.2f | %6.1f %5.1f | %.0f\n",name,ends[.Held],ends[.Slow],ends[.Fell]+ends[.Fell_Stopping],ends[.Broke],
+    fmt.printf("%-11s %4d %4d %4d %4d %5d | %7.2f | %11.1f | %6.1f | %8.2f | %7.1f | %7.1f | %6.1f | %8.2f | %6.1f %5.1f | %.0f\n",name,ends[.Held],ends[.Slow],ends[.Wide],ends[.Fell]+ends[.Fell_Stopping],ends[.Broke],
         middle(all,proc(r:Result)->(f64,bool) { return r.top,true }),
         middle(all,proc(r:Result)->(f64,bool) { return r.reached,r.reached>0 }),
         middle(all,proc(r:Result)->(f64,bool) { return r.held,true }),
@@ -115,4 +116,7 @@ row :: proc(c:Course,all:[]Result) {
         middle(all,proc(r:Result)->(f64,bool) { return r.stop_time,stopped(r) }),
         middle(all,proc(r:Result)->(f64,bool) { return r.metres,r.end==.Fell }))
     if ends[.Fell_Stopping]>0 do fmt.printf("            %d of the falls while stopping\n",ends[.Fell_Stopping])
+    away:=0
+    for r in all do if c.radius>0 && !r.bent do away+=1
+    if away>0 do fmt.printf("            %d never came to the bend, %.0f m on: a lower target= puts it nearer\n",away,c.run_up)
 }

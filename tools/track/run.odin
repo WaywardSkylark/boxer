@@ -9,13 +9,15 @@ import "../../src/walker"
 M :: 32 // units a metre, as in the game
 FIRST :: 100
 HALF :: 1050.0 // metres of ground to each side of the middle
-RUN_UP :: 150.0 // metres straight before a bend
 HOLD :: 20.0 // seconds
-GIVES_UP :: 60.0 // seconds with the stick ahead, when it never gets that fast
+WIDE :: 5.0 // metres beside the way: it didn't get round the bend
+GIVES_UP :: 60.0 // seconds with the stick ahead, when it never gets that fast or to the bend, and at most in a bend
 TO_STOP :: 30.0
 
 // Straight ahead, or after a run-up half a circle to the left. The ground is a plane, tilted along the way.
-Course :: struct { radius,slope:f64 }
+Course :: struct { radius,slope,run_up:f64 }
+// Enough to get that fast with 0.63 m/s², and a slow machine doesn't spend its time on the straight.
+run_up :: proc(target:f64)->f64 { return max(0.8*target*target,10) }
 How :: struct {
     machine:string,
     course:Course,
@@ -25,7 +27,7 @@ How :: struct {
     whole:bool, // the whole straight, however long it has held the speed
     trace:bool,
 }
-End :: enum { Held, Slow, Fell, Fell_Stopping, Broke }
+End :: enum { Held, Slow, Wide, Fell, Fell_Stopping, Broke }
 Result :: struct {
     end:End,
     top:f64, // metres a second, the mean of its best second
@@ -37,6 +39,7 @@ Result :: struct {
     beside:f64, // metres off its way at most
     stop,stop_time:f64, // metres and seconds from letting go of the stick
     metres,seconds:f64, // the stick ahead
+    bent:bool, // it came to the bend. From there on all but the load, the power at most and the way beside counts
 }
 
 Rider :: struct { turns:bool }
@@ -71,16 +74,16 @@ step :: proc(a:^Any,w:^physics.World,wish:walker.Wish,dt:f64,primed:bool)->bool 
 
 // From the nearest point of the way: how far to the left of it, and how far along.
 where_on :: proc(c:Course,at:[2]f64)->(left,along:f64) {
-    if c.radius<=0 || at.x<RUN_UP do return at.y,at.x
-    r:=at-[2]f64{RUN_UP,c.radius}
+    if c.radius<=0 || at.x<c.run_up && at.y<c.radius do return at.y,at.x // the bend ends beside where it began
+    r:=at-[2]f64{c.run_up,c.radius}
     angle:=math.atan2(r.x,-r.y) // 0 where the bend begins
     if angle<0 do angle+=math.TAU
-    return c.radius-linalg.length(r),RUN_UP+angle*c.radius
+    return c.radius-linalg.length(r),c.run_up+angle*c.radius
 }
 point_on :: proc(c:Course,along:f64)->[2]f64 {
-    if c.radius<=0 || along<RUN_UP do return {along,0}
-    y,x:=math.sincos((along-RUN_UP)/c.radius)
-    return {RUN_UP+y*c.radius,c.radius*(1-x)}
+    if c.radius<=0 || along<c.run_up do return {along,0}
+    y,x:=math.sincos((along-c.run_up)/c.radius)
+    return {c.run_up+y*c.radius,c.radius*(1-x)}
 }
 
 run :: proc(how:How,start:int)->(r:Result) {
@@ -94,7 +97,7 @@ run :: proc(how:How,start:int)->(r:Result) {
     check(physics.init(&w,{gravity={0,0,-9.8*M},metre=M,sub_steps=how.sub})==.None,"world")
     defer physics.destroy(&w)
     // The course begins 1 km before the middle, so that no number gets large.
-    from:=how.course.radius>0 ? -RUN_UP : -(HALF-20)
+    from:=how.course.radius>0 ? -how.course.run_up : -(HALF-20)
     angle:=math.to_radians(how.course.slope)
     sine,cosine:=math.sincos(angle)
     turn:=linalg.quaternion_angle_axis_f32(f32(-angle),{0,1,0})
@@ -133,15 +136,21 @@ run :: proc(how:How,start:int)->(r:Result) {
     half_way,half_stores,half_at:=0.0,begin,0
     tenth_stores:=begin
     way,last:=0.0,f.at
+    entered:=0.0
     n:=0
     for ;;n+=1 {
         s:=f64(n)*dt
         done:=now_hold>=seconds(how,HOLD) && !how.whole && how.course.radius<=0
         q:=along_of(&f,from,cosine)
         left,along:=where_on(how.course,q)
-        ends:=how.course.radius>0 ? RUN_UP+math.PI*how.course.radius : 2*HALF-90
-        if done || along>ends || s>GIVES_UP && now_hold==0 do break
+        ends:=how.course.radius>0 ? how.course.run_up+math.PI*how.course.radius : 2*HALF-90
+        if how.course.radius>0 && !r.bent && along>=how.course.run_up {
+            r.bent,entered=true,s
+            hold_way,hold_stores=way,stores(a)
+        }
+        if done || along>ends || s-entered>GIVES_UP && (now_hold==0 || r.bent) do break
         r.beside=max(r.beside,abs(left))
+        if r.bent && r.beside>WIDE { r.end=.Wide; break }
         wish:=drives(k,d,how,&rider,&f,along,q)
         if !step(a,&w,wish,dt,true) { r.end=.Broke; break }
         f=walker.feel(k,&w,d,M)
@@ -151,17 +160,21 @@ run :: proc(how:How,start:int)->(r:Result) {
         sum+=going-speeds[n%window]
         speeds[n%window]=going
         mean:=n>=window ? sum/f64(window) : 0
-        r.top=max(r.top,mean)
+        if how.course.radius<=0 || r.bent && s-entered>=1 do r.top=max(r.top,mean)
         have:=stores(a)
         if n%(how.hz/10)==0 { r.most_watts=max(r.most_watts,(tenth_stores-have)*10); tenth_stores=have }
         for l in k.record.load do r.load=max(r.load,l)
-        if mean>=how.target {
+        if how.course.radius>0 {
+            // The whole bend is what counts.
+            if h:=s+dt-entered;r.bent do r.held,r.pace,r.watts=h,(way-hold_way)/h,(hold_stores-have)/h
+        } else if mean>=how.target {
             if r.reached==0 do r.reached=s
             if now_hold==0 do hold_way,hold_stores=way,have
             now_hold+=1
             if h:=f64(now_hold)*dt;h>r.held do r.held,r.pace,r.watts=h,(way-hold_way)/h,(hold_stores-have)/h
         } else do now_hold=0
-        if s<=GIVES_UP/2 do half_way,half_stores,half_at=way,have,n
+        if how.course.radius>0 {}
+        else if s<=GIVES_UP/2 do half_way,half_stores,half_at=way,have,n
         else if r.reached==0 {
             h:=f64(n-half_at)*dt
             r.pace,r.watts=(way-half_way)/h,(half_stores-have)/h
@@ -171,7 +184,7 @@ run :: proc(how:How,start:int)->(r:Result) {
     }
     r.metres,r.seconds=way,f64(n)*dt
     if r.end==.Fell || r.end==.Broke do return
-    r.end=r.held>=HOLD || how.course.radius>0 && r.reached>0 ? .Held : .Slow
+    if r.end!=.Wide do r.end=(how.course.radius>0 ? r.bent && r.pace>=how.target : r.held>=HOLD) ? .Held : .Slow
 
     // And back to a stand.
     let_go,still:=f.at,0
