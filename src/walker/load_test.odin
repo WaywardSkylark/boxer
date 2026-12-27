@@ -135,7 +135,7 @@ catch_slips_on_overload :: proc(t: ^testing.T) {
 		}
 	}
 	log.infof("peak %.2f N, shortest %.4f m, catch heat %.2f J", peak, shortest, p.book.lost[.Catch])
-	testing.expect(t, peak <= CATCH_FORCE + 0.1 && peak > 0.95 * CATCH_FORCE)
+	testing.expect(t, peak <= y.d.load.catch_force + 0.1 && peak > 0.95 * y.d.load.catch_force)
 	testing.expect(t, shortest < 0.49 && p.book.lost[.Catch] > 1)
 	testing.expect(t, missing(p, &y.d.power, first) < 1e-9)
 }

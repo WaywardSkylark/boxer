@@ -24,7 +24,6 @@ import "core:math"
 
 OUTSIDE :: 1e5         // pascal
 LEGS :: 2
-CATCH_FORCE :: 14e3 // newtons per leg
 
 Motor_Def :: struct {
 	torque:  f64,      // the most, up to half of `fastest`. From there it falls to nothing

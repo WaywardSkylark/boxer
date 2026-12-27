@@ -34,6 +34,7 @@ Design :: struct {
 	joints:                  [Joint]Turning,     // the slider's comes from `power`
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
+	load:                    Load_Def,
 	damping:                 f64,                // of the slider: newton for each metre a second
 	grip:                    f64,
 }
@@ -171,7 +172,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			}
 			// A friction brake asks for zero speed up to its rated force.
 			if orders[leg].catch > 0 {
-				drive.motor = {mode = .Speed, most = f32(min(1, orders[leg].catch) * CATCH_FORCE) * metre}
+				drive.motor = {mode = .Speed, most = f32(min(1, orders[leg].catch) * d.load.catch_force) * metre}
 			}
 		} else {
 			pose := &poses[leg]

@@ -296,7 +296,7 @@ ride_before :: proc(o:^Things) {
     else {
         walker.cancel_load(m)
         for &p in poses do p={free={.Sideways,.Turn,.Forward,.Slide,.Ankle},order={lock=true}}
-        walker.let_down(m,DT,&poses)
+        walker.let_down(m,d,DT,&poses)
     }
     if walker.before(m,w,d,&poses,DT,METRE)!=.None do r.down=true
 }
