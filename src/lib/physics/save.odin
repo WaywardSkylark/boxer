@@ -8,10 +8,11 @@ import "core:slice"
 
 // A saved world: 8 bytes of name and version, the settings, the hulls and meshes it needs, the bodies by number, and the
 // contacts between them. Version 2 has the joints after those, and is only written when there are any. Version 3 also has
-// sleepers that touched something which isn't in the save: `asleep` is 2 for them. All little endian, floats by their bits.
+// sleepers that touched something which isn't in the save: `asleep` is 2 for them. Version 4 adds one rate per joint when any motor sets one.
+// All little endian, floats by their bits.
 
 MAGIC :: "SkyPhys"
-FORMAT :: 3
+FORMAT :: 4
 
 // ---- Writing
 
@@ -70,10 +71,14 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 		case Mesh: if !slice.contains(meshes[:], v.number) do append(&meshes, v.number)
 		}
 	}
+	rates := false
 	links := 0
 	for l in s.links {
 		if (places[l.a] != 0) != (places[l.b] != 0) do return nil, .Torn
-		if places[l.a] != 0 do links += 1
+		if places[l.a] != 0 {
+			links += 1
+			rates |= l.drive.motor.rate != 0
+		}
 	}
 	// Who touched something that isn't saved.
 	lost, e2 := make([]bool, len(s.slots), allocator)
@@ -90,7 +95,7 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 	sort_by(meshes[:], s, upwards)
 
 	for c in transmute([]byte)string(MAGIC) do write(&w, c)
-	version := u8(3 if torn else 2 if links > 0 else 1)
+	version := u8(4 if rates else 3 if torn else 2 if links > 0 else 1)
 	write(&w, version)
 	write_v(&w, s.def.gravity)
 	write(&w, s.def.metre)
@@ -183,6 +188,7 @@ do_save :: proc(s: ^State, list: []Handle, all: bool, allocator: runtime.Allocat
 		write(&w, places[l.a] - 1)
 		write(&w, places[l.b] - 1)
 		for v in link_values(&l) do write(&w, v^)
+		if version >= 4 do write(&w, l.drive.motor.rate)
 	}
 	if w.full do return nil, .Out_Of_Memory
 	shrink(&w.out)
@@ -278,7 +284,7 @@ do_load :: proc(s: ^State, data: []byte, replace: bool) -> (solid: u32, err: Err
 	lost.allocator = s.allocator
 	defer delete(lost)
 	err = read_bodies(s, &r, &news, &lost, version)
-	if err == .None && version >= 2 do err = read_links(s, &r, news[:])
+	if err == .None && version >= 2 do err = read_links(s, &r, news[:], version)
 	if err == .None && (r.bad || len(r.data) > 0) do err = .Damaged
 	if err == .None && len(lost) > 0 do err = find_support(s, news[:], lost[:])
 
@@ -433,7 +439,7 @@ read_bodies :: proc(s: ^State, r: ^Reader, news: ^[dynamic]Handle, lost: ^[dynam
 }
 
 @(private = "file")
-read_links :: proc(s: ^State, r: ^Reader, news: []Handle) -> Error {
+read_links :: proc(s: ^State, r: ^Reader, news: []Handle, version: u8) -> Error {
 	last := u64(0)
 	count := read(r, u32)
 	for _ in 0 ..< count {
@@ -443,6 +449,7 @@ read_links :: proc(s: ^State, r: ^Reader, news: []Handle) -> Error {
 		for &f in flags do f = read(r, u8)
 		a, b := read(r, u32), read(r, u32)
 		for v in link_values(&l) do v^ = read(r, f32)
+		if version >= 4 do l.drive.motor.rate = read(r, f32)
 		if r.bad || l.number <= last || int(a) >= len(news) || int(b) >= len(news) || flags[0] > u8(max(Joint_Kind)) || flags[3] > 2 do return .Damaged
 		if max(flags[1], flags[2], flags[4], flags[5]) > 1 || !(abs(dot(l.axis, l.axis) - 1) < 1e-3) do return .Damaged
 		last = l.number

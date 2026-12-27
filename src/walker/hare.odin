@@ -40,6 +40,7 @@ HARE_LEG_LIFT     :: Motor_Def{torque = 3000, fastest = 1.2, heat = 1200}
 HARE_LEG_SWING    :: Motor_Def{torque = 600, fastest = 3, heat = 1200}
 
 HARE :: Design {
+	position_rate = POSITION_RATE,
 	has     = {.Sideways, .Turn, .Forward, .Slide, .Ankle},
 	power   = HARE_POWER,
 	chassis = {

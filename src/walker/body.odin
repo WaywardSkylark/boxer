@@ -25,7 +25,12 @@ Turning :: struct {
 	motor:     Motor_Def,
 	low, high: f64,       // radians. For the left leg; the right one's sideways and turn are mirrored
 }
+// The old one-fifth per substep at 60 Hz with four substeps.
+// Round up so the solver's own ceiling still wins at that rate.
+POSITION_RATE :: 48.00001
+
 Design :: struct {
+	position_rate:           f32,                // position motor gain per second
 	buttons: Knee_Buttons_Def,
 	has:                     bit_set[Joint],     // the joints of a leg
 	power:                   Power_Def,
@@ -309,6 +314,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 				drive.damping += f32(RODS_DAMPING) * metre * metre
 			}
 		}
+		if drive.motor.mode == .Position do drive.motor.rate = d.position_rate
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return
 	}
 	return .None

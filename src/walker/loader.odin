@@ -6,6 +6,7 @@ PALLET_AT_REST :: [3]f64{0,0,1.78}
 // Wild Lines Loader. The pallet rides on the centre line. Its height is relative to the hips.
 loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 	d.frame = {
+		position_rate = POSITION_RATE,
 		has = {.Sideways, .Turn, .Forward, .Knee, .Ankle},
 		chassis = {{mass = 300, middle = {0, 0, 0.435}, half = {0.54, 0.24, 0.115}},
 		           {mass = 80, middle = {0, 0, 1.20}, half = {0.23, 0.19, 0.30}}},

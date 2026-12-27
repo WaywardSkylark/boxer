@@ -41,6 +41,7 @@ Row :: struct {
 	link:            ^Link,
 	x, y:            ^Mover,
 	from:            V3,             // from the centre of a to that of b when the step began
+	first:           Reaction,
 	arm_a, arm_b:    V3,             // where they push on each other, from the centres
 	axis:            V3,
 	off:             V3,             // from the point of a to that of b
@@ -88,8 +89,8 @@ enter_link :: proc(s: ^State, l: Link) -> Error {
 }
 
 fine_drive :: proc(kind: Joint_Kind, d: Drive) -> bool {
-	if !fine(d.low, d.high, d.stiffness, d.rest, d.damping, d.force, d.motor.wish, d.motor.fastest, d.motor.most) do return false
-	if min(d.stiffness, d.damping, d.motor.fastest, d.motor.most) < 0 || d.low > d.high || d.motor.mode > max(type_of(d.motor.mode)) do return false
+	if !fine(d.low, d.high, d.stiffness, d.rest, d.damping, d.force, d.motor.wish, d.motor.fastest, d.motor.most, d.motor.rate) do return false
+	if min(d.stiffness, d.damping, d.motor.fastest, d.motor.most, d.motor.rate) < 0 || d.low > d.high || d.motor.mode > max(type_of(d.motor.mode)) do return false
 	return kind == .Slider || (d.low >= -3 && d.high <= 3)
 }
 
@@ -274,7 +275,11 @@ solve_links :: proc(s: ^State, h: f32, relax: bool, rate, share, less: f32) {
 		d, p := &l.drive, &l.along
 		if d.motor.mode != .Off {
 			wish := d.motor.wish
-			if d.motor.mode == .Position do wish = clamp((wish - r.position) * (CATCH_UP / h), -d.motor.fastest, d.motor.fastest)
+			if d.motor.mode == .Position {
+				part := f32(CATCH_UP)
+				if d.motor.rate > 0 do part = min(part, d.motor.rate*h)
+				wish = clamp((wish - r.position) * (part / h), -d.motor.fastest, d.motor.fastest)
+			}
 			new := clamp(p.motor + (wish - drive_speed(&r)) / r.light, -d.motor.most * h, d.motor.most * h)
 			push_along(&r, new - p.motor)
 			p.motor = new

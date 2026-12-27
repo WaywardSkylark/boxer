@@ -117,7 +117,7 @@ drive_ports :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, n: int,
 			if j in pose.free {
 				drive.motor.most = f32(min(most, abs(pose.torque[j]))) * metre * metre
 			} else {
-				drive.motor = {mode = .Position, wish = f32(pose.at[j]), fastest = f32(abs(g.speed)), most = drive.motor.most}
+				drive.motor = {mode = .Position, rate = d.frame.position_rate, wish = f32(pose.at[j]), fastest = f32(abs(g.speed)), most = drive.motor.most}
 			}
 		}
 		physics.set_drive(w, number, drive) or_return
