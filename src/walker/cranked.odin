@@ -111,12 +111,17 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, i
 
 	// The engine keeps its turns while it walks, and runs up all the way for a leap, or for both triggers while it stands.
 	most := d.shaft.cruise if g.walks || asks else d.shaft.idle
-	hurry := clamp(wish.load, 0, 1)
+	hurry := clamp(wish.load, 0, 1) if m.hop.wants == 0 else 1
 	if !g.walks do hurry = max(hurry, clamp(min(both.x, both.y), 0, 1))
 	most += (d.shaft.fastest - most) * hurry
 	o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
 	o.clutch, o.band = 0, 0
-	if g.walks && !g.leans && !g.last {
+	if m.hop.now != .Walks {
+		// The step has just begun. The cranks wait there until the feet are down again, and the engine can recover.
+		o.band = 1
+		most = d.shaft.fastest
+		o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
+	} else if g.walks && !g.leans && !g.last {
 		// One leg's crank is half a turn behind the other's. The one ahead has to wait.
 		o.clutch = 1
 		ahead := round(m.cranks[g.stance].turn - m.cranks[1 - g.stance].turn - math.PI)
