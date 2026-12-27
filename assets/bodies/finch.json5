@@ -1,0 +1,42 @@
+// FINCH in src/walker/finch.odin. 128 kg chassis, 80 kg rider, 56.6 kg each leg.
+// The forward hip is 0.90 m above the ankle at rest. Forward angles here
+// count from that bent pose and increase in the opposite sense to rotation about +Y.
+{
+    name: "finch", mass: 321.2,
+    source: {kind: "battery", energy: 1800000, power: 12000, back: 0.6},
+    parts: [
+        {name: "trunk", box: [0.90, 0.32, 0.36], share: 0.3985056040},
+        {name: "rider", of: "trunk", at: [0, 0, 0.20], to: [0, 0, 0.50], box: [0.44, 0.40, 0.50], share: 0.2490660025},
+
+        // Roll and yaw share a pivot 12 cm above the forward hip.
+        // Six parts per leg. Combine the 10 kg bearing and 15 kg yoke at their shared centre of mass.
+        {name: "yoke", of: "trunk", at: [0, 0.17, -0.23], to: [0, 0, -0.08], box: [0.14, 0.14, 0.14], share: 0.0778331258, mirror: true,
+            joint: {name: "mount", sideways: [-28.647890, 34.377468], turn: [-111.726770, 111.726770]}},
+
+        // Hip to knee 22 cm, knee to hock 42 cm, hock to ankle 42 cm.
+        {name: "thigh", of: "yoke", at: [0, 0, -0.12], to: [0.093330093, 0, -0.199222222], thick: 0.10, share: 0.0367372354,
+            joint: {name: "hip", forward: [-93.856724, 66.571459]}},
+        {name: "shin", of: "thigh", to: [-0.271505724, 0, -0.320444444], thick: 0.07, share: 0.0336239103,
+            joint: {name: "knee", forward: [-60.675033, 64.229766]}},
+        {name: "shank", of: "shin", to: [0.178175631, 0, -0.380333334], thick: 0.06, share: 0.0108966376,
+            joint: {name: "hock", forward: [-64.229766, 60.675033]}},
+
+        {name: "ball", of: "shank", to: [0, 0, 0.16], box: [0.08, 0.09, 0.20], share: 0.0062266501,
+            joint: {name: "tip", sideways: [-28.647890, 28.647890]}},
+        {name: "foot", of: "ball", at: [0, 0, 0], to: [0.06, 0, -0.09], box: [0.47, 0.23, 0.05], share: 0.0108966376,
+            joint: {name: "ankle", forward: [-32.193991, 93.856724]},
+            touches: [[0.25, 0, -0.07], [0.22, 0.10, -0.07], [0.22, -0.10, -0.07], [-0.18, 0.09, -0.07], [-0.18, -0.09, -0.07]], grip: 1.5},
+    ],
+    drives: [
+        {name: "lean", kind: "motor", over: ["mount.sideways"], torque: 700, speed: 8, cost: 700},
+        {name: "steer", kind: "motor", over: ["mount.turn"], torque: 250, speed: 10, cost: 300},
+        {name: "swing", kind: "motor", over: ["hip"], torque: 800, speed: 14, cost: 1244},
+        {name: "bend", kind: "motor", over: ["knee"], torque: 750, speed: 14, cost: 1159},
+        {name: "stretch", kind: "motor", over: ["hock"], torque: 900, speed: 14, cost: 1800},
+        {name: "balance", kind: "motor", over: ["tip.sideways"], torque: 300, speed: 14, cost: 600},
+        {name: "pitch", kind: "motor", over: ["ankle"], torque: 400, speed: 14, cost: 800},
+        // 780 Nm/rad, loose at 0.5 rad of absolute hock bend.
+        // The plan mover has no catch yet. The coil stays connected.
+        {name: "coil", kind: "spring", over: ["hock"], torque: 780, wind: 57.295780, rest: -36.727792},
+    ],
+}
