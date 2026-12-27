@@ -27,6 +27,7 @@ grab_settings :: proc(con:^c.Console)->core.Kind {
         {"cg_grabForce","12000",60000}, // N
         {"cg_grabSpeed","10",20}, // m/s
         {"cg_grabThrow","800",4000}, // N s
+        {"cg_grabPush","800",4000}, // N s at the muzzle
     }) {
         v:=c.get(con,setting.name,setting.value,c.ARCHIVE) or_return
         c.check_range(con,v,1,setting.high,false)
@@ -45,10 +46,45 @@ supported_by :: proc(o:^Things,b:physics.Handle)->bool {
     return o.under!=0 && (o.under==b || (mine(o,b) && mine(o,o.under)))
 }
 
+GRAB_REACH :: 20*METRE
+PUSH_WAIT :: 300
+
+@(private="file")
+throw_limit :: proc(mass,impulse:f32)->f32 {
+    return min(impulse,20*METRE*mass)
+}
+
+@(private="file")
+shove :: proc(s:^Session,eye,ahead:move.Vec,impulse:f32) {
+    o:=s.space.things
+    s.cue=1 // click, unless the push takes
+    if o==nil || o.world==nil do return
+    w:=&o.world.bodies
+    hit,ok:=physics.ray(w,eye,ahead*GRAB_REACH,o.player)
+    if !ok || hit.part>=1 || supported_by(o,hit.body) do return
+    mass,_,found:=physics.mass_of(w,hit.body)
+    if !found || mass<=0 do return
+    if s.space.world!=nil {
+        wall:=brush_trace(&s.space,eye,hit.at,{},{},1)
+        if wall.solid || wall.fraction<1 do return
+    }
+    // Hit the part under the crosshair, including a limb. Falloff follows
+    // the speed cap so that even a light object gets less at long range.
+    blow:=ahead*(throw_limit(mass,impulse)*(1-hit.part))
+    if physics.push(w,hit.body,blow,hit.at)!=.None do return
+    things.pushed(o.world,hit.body)
+    recoil:=blow/PLAYER_MASS
+    // Braced feet pass nine tenths of the reaction into the floor.
+    if s.player.grounded && s.player.knocked==0 do recoil*=0.1
+    s.player.velocity-=recoil
+    s.hand.push_wait=PUSH_WAIT
+    s.cue=3
+}
+
 @(private="file")
 take_hold :: proc(o:^Things,g:^Grab_State,eye,ahead:move.Vec) {
     w:=&o.world.bodies
-    hit,ok:=physics.ray(w,eye,ahead*(20*METRE),o.player)
+    hit,ok:=physics.ray(w,eye,ahead*GRAB_REACH,o.player)
     if !ok || supported_by(o,hit.body) do return
     b:=hit.body
     // Pull the frame, never a light link through its hinges.
@@ -72,20 +108,26 @@ visible_grip :: proc(o:^Things,b:physics.Handle,eye,centre:move.Vec)->bool {
 
 grab :: proc(s:^Session,h:^sh.Shell,ms:int) {
     g,o:=&s.hand.grab,s.space.things
+    s.hand.push_wait=max(0,s.hand.push_wait-ms)
     if o!=nil do o.grab=g
-    if o==nil || o.world==nil || s.hand.tool!=.Grab || s.noclip {
+    if s.hand.tool!=.Grab || s.noclip {
         g^={}
         return
     }
     eye:=s.player.pos+move.Vec{0,0,move.eye(s.player)}
     ahead:=move.axes(s.yaw,s.pitch)[0]
-    if s.hand.second {
+    if o==nil || o.world==nil {
+        g^={}
+    } else if s.hand.second {
         if g.body!=0 { g^={}; return }
         take_hold(o,g,eye,ahead)
     }
-    if g.body==0 do return
+    if g.body==0 {
+        if s.hand.fire && s.hand.push_wait==0 do shove(s,eye,ahead,sh.value(h,"cg_grabPush")*METRE)
+        return
+    }
     g.ahead=ahead
-    g.distance=clamp(g.distance+f32(s.hand.range_step)*(0.5*METRE),1.5*METRE,20*METRE)
+    g.distance=clamp(g.distance+f32(s.hand.range_step)*(0.5*METRE),1.5*METRE,GRAB_REACH)
     g.limit=sh.value(h,"cg_grabMass")
     g.force=sh.value(h,"cg_grabForce")*METRE
     g.speed=sh.value(h,"cg_grabSpeed")*METRE
@@ -94,7 +136,7 @@ grab :: proc(s:^Session,h:^sh.Shell,ms:int) {
         w:=&o.world.bodies
         mass,centre,ok:=physics.mass_of(w,g.body)
         if ok && visible_grip(o,g.body,eye,centre) {
-            physics.push(w,g.body,ahead*min(g.throw,20*METRE*mass),centre)
+            physics.push(w,g.body,ahead*throw_limit(mass,g.throw),centre)
         }
         g^={}
     }

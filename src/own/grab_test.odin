@@ -8,6 +8,7 @@ import "../core"
 import "../lib/physics"
 import sh "../shell"
 import "../things"
+import world "../world"
 import "move"
 
 @(private="file")
@@ -163,4 +164,82 @@ grab_frame :: proc(t:^testing.T) {
     advance_grab(t,b,120)
     p,_=physics.place_of(w,id)
     testing.expectf(t,abs(p.turn.w)>0.999 && move.length(p.at-move.Vec{3*METRE,0,0})<0.1, "held at %v",p)
+}
+
+@(test)
+push_off_centre :: proc(t:^testing.T) {
+    // Ordinary object, plan trunk, machine link. No hold and no redirection to the frame.
+    for number in ([3]u64{5,2,MACHINE+1}) {
+        b:=start_grab(t)
+        defer finish_grab(b)
+        w:=&b.world.bodies
+        id:=block(t,b,number,5.5,160)
+        b.s.player.pos.y=8
+        b.s.player.velocity={30,20,10}
+        before:=b.s.player.velocity
+        press(b,fire=true)
+        v,spin,_:=physics.motion_of(w,id)
+        testing.expect(t,v.x==3.75*METRE && spin.z<0)
+        testing.expect(t,move.length(v*160+(b.s.player.velocity-before)*PLAYER_MASS)<0.01)
+        testing.expect(t,b.s.hand.grab.body==0 && b.s.hand.push_wait==PUSH_WAIT && b.s.cue==3)
+        press(b,fire=true)
+        again,_,_:=physics.motion_of(w,id)
+        testing.expect(t,again==v)
+        advance_grab(t,b,1)
+        p,_:=physics.place_of(w,id)
+        testing.expect(t,p.at.x>5.5*METRE && p.turn.z<0)
+    }
+}
+
+@(test)
+push_range :: proc(t:^testing.T) {
+    b:=start_grab(t)
+    defer finish_grab(b)
+    w:=&b.world.bodies
+    b.s.player.grounded=true
+    id:=block(t,b,5,21,18)
+    press(b,fire=true)
+    v,_,_:=physics.motion_of(w,id)
+    testing.expect(t,v=={} && b.s.player.velocity=={} && b.s.cue==1)
+    physics.set_place(w,id,{{10.5*METRE,0,0},1})
+    wall:=block(t,b,6,4,0)
+    press(b,fire=true)
+    v,_,_=physics.motion_of(w,id)
+    testing.expect(t,v=={} && b.s.player.velocity=={} && b.s.hand.push_wait==0)
+    physics.remove(w,wall)
+    press(b,fire=true)
+    v,_,_=physics.motion_of(w,id)
+    testing.expect(t,v.x==10*METRE && abs(b.s.player.velocity.x+v.x*18/PLAYER_MASS*0.1)<0.001)
+    testing.expect(t,c.set_number(&b.h.console,"cg_grabPush",100)==.None)
+    grab(&b.s,&b.h,PUSH_WAIT)
+    again,_,_:=physics.motion_of(w,id)
+    testing.expect(t,abs((again.x-v.x)*18/METRE-50)<0.001)
+}
+
+@(test)
+held_throw_ignores_push :: proc(t:^testing.T) {
+    b:=start_grab(t)
+    defer finish_grab(b)
+    testing.expect(t,c.set_number(&b.h.console,"cg_grabPush",10)==.None)
+    id:=block(t,b,5,4,160)
+    b.s.player.pos.y=8
+    press(b,second=true)
+    b.s.hand.push_wait=PUSH_WAIT
+    press(b,fire=true)
+    v,spin,_:=physics.motion_of(&b.world.bodies,id)
+    testing.expect(t,v.x==5*METRE && spin=={} && b.s.player.velocity=={} && b.s.hand.grab.body==0)
+}
+
+@(test)
+push_stops_at_brush :: proc(t:^testing.T) {
+    b:=start_grab(t)
+    defer finish_grab(b)
+    room:world.World
+    testing.expect(t,world.load(&room,tiny({64,-64,-64},{80,64,64}),&b.errors)==.None)
+    defer world.destroy(&room)
+    b.s.space.world=&room
+    id:=block(t,b,5,4,40)
+    press(b,fire=true)
+    v,spin,_:=physics.motion_of(&b.world.bodies,id)
+    testing.expect(t,v=={} && spin=={} && b.s.player.velocity=={} && b.s.cue==1)
 }
