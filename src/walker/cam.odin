@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package walker
 
-// A knee without a motor: a spring turns it, and a cam moves the angle at which that spring is loose. The shaft drives the cam. So the spring
-// presses and the shaft winds it. On its way back it gives
-// the shaft what it lets out of the spring.
+// A knee without a motor: a spring turns it, and a cam moves the angle at which that spring is loose. The shaft drives the cam.
+// So the spring presses and the shaft winds it. On its way back the cam gives the shaft what it lets out of the spring.
 //
 // All the cam does is done between two steps of the world, while the knee stands still: so its work is to the bit what the spring got.
 
@@ -42,7 +41,7 @@ turn_cam :: proc "contextless" (m: ^Machine, d: ^Design, leg: int, pose: ^Pose, 
 	to := bend + speed * dt + clamp(torque, -most, most) / d.cam.stiff
 	from := c.rest
 	// Carrying, it follows calmly: each trembling of the wish would cost the shaft.
-	if .Knee in pose.free do to = from + (to - from) * d.cam.calm
+	if .Knee in pose.free && !pose.pushing do to = from + (to - from) * d.cam.calm
 	way := clamp(to - from, -d.cam.fastest * dt, d.cam.fastest * dt)
 	c.rest = from + way
 	costs := in_cam(c, &d.cam) - had

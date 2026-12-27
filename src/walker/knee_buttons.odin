@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package walker
 
+import "core:math/linalg"
+import "../lib/physics"
+
 // A changes the height requested of the carrying legs. Only the joint
 // drives can deliver the resulting force, at the usual cost and limits.
 Knee_Buttons_Def :: struct {
@@ -9,6 +12,8 @@ Knee_Buttons_Def :: struct {
 	current: f64, // extra current available to the pressed leg
 	dip, sinks: f64, // metres and metres per second
 	push, duration: f64, // extra extension requested in metres, seconds
+	leap: f64, // from standing the legs press with this times the weight instead. 0: only the extension
+	rises: f64, // metres per second out of the crouch while it walks. 0: at once
 	damping: f64, // share of ordinary damping during extension
 	both: bool, // wait for double support before extending
 }
@@ -53,14 +58,18 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 	// soles carry weight. A short pull requests only part of the stroke.
 	if wish.load > 0 {
 		b.dip = min(def.dip * min(wish.load, 1), b.dip + def.sinks * dt)
+	} else if b.dip > 0 && b.time > 0 {
+		b.dip = max(b.dip - def.rises * dt, 0)
 	} else if b.dip > 0 && (!def.both || m.record.stands[0] && m.record.stands[1]) {
 		b.time, b.extra = def.duration, def.push * b.dip / def.dip
-		b.dip = 0
+		if def.rises == 0 || !g.walks do b.dip = 0
 	}
 	gait.tall -= b.dip
+	tuned.stands -= b.dip
 	if b.time > 0 {
 		b.time = max(b.time - dt, 0)
 		gait.tall += b.extra
+		tuned.stands += b.extra
 		tuned.damping *= def.damping
 	}
 	return tuned, command
@@ -76,4 +85,36 @@ carrying_height :: proc(m: ^Machine, d: ^Design, dt: f64) -> (height, damping: f
 		return p.height + b.extra, SLOW * d.buttons.damping
 	}
 	return p.height, SLOW
+}
+
+// Both legs press the machine off the ground. The push goes through the middle of all mass, and past it by what still turns: whatever
+// turns when the feet leave goes on turning until it lands.
+@(private)
+leaps :: proc(m: ^Machine, w: ^physics.World, d, base: ^Design, f: ^Feel, metre: f32) -> (poses: [LEGS]Pose, still: bool) {
+	SOON :: 0.05              // seconds until nothing should turn
+	EARLY :: 0.06             // metres before it stands up straight the feet let go: a knee that hits its end turns the machine
+	b := &m.buttons
+	ankles := (f.ankles[0] + f.ankles[1]) / 2
+	if b.time <= 0 || d.buttons.leap <= 0 do return
+	long: f64
+	for ankle, i in f.ankles do long = max(long, linalg.length(f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart) - ankle))
+	if !m.record.stands[0] || !m.record.stands[1] || long > base.stands - EARLY {
+		for &pose, i in poses {
+			hip := f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
+			pose.speed = 8
+			pose.at = reaching(d, f, i, hip + f.speed * {0.15, 0.15, 0} - {0, 0, base.stands - 2 * EARLY}, 0)
+		}
+		return poses, true
+	}
+	from := ankles - {0, 0, underside(d)} + f.forward * d.parts[.Foot].middle.x
+	force := [3]f64{0, 0, f.mass * GRAVITY * (1 + (d.buttons.leap - 1) * b.extra / d.buttons.push)}
+	high := f.at.z - from.z
+	force.xy = (f.at - from).xy * (force.z / high)
+	force += (f.forward * linalg.dot(f.spins, f.left) - f.left * linalg.dot(f.spins, f.forward)) / (SOON * high)
+	for &pose, i in poses {
+		pose.speed, pose.free, pose.pushing = 3, m.has, true
+		at := f.ankles[i] - {0, 0, underside(d)} + f.forward * d.parts[.Foot].middle.x
+		pose.torque = carrying(m, w, d, i, at, force / LEGS, {}, metre)
+	}
+	return poses, true
 }

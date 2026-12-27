@@ -39,6 +39,8 @@ MULE :: Design {
 		levers = 0.85, dynamo = 2000, charges = 0.85,
 	},
 	cam     = {stiff = 4000, fastest = 25, calm = 0.4, gives = 0.85},
+	buttons = {boost = 0.12, bend = 0.5, crouched = 0.6, dip = 0.12, sinks = 0.45, push = 0.008, leap = 3, duration = 0.12, rises = 1.1, damping = 0.5, both = true},
+	// Faster than 1.3 m/s it falls in this gear: what is left up to there is for the triggers.
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
-	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5},
+	gait    = {forward = 1.1, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5},
 }

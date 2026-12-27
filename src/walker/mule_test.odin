@@ -19,7 +19,7 @@ drive :: proc(t: ^testing.T, name: string, d: Design, turns: bool) {
 	}
 	if !turns && !r.fell do r = go(t, &y, {move = {1, 0}}, 480)
 	testing.expectf(t, !r.fell, "%s: it fell", name)
-	if !turns do testing.expectf(t, r.speed > 1.2, "%s: only %.2f m/s", name, r.speed)
+	if !turns do testing.expectf(t, r.speed > 0.95 * d.gait.forward, "%s: only %.2f m/s", name, r.speed)
 	if !r.fell do halt(t, &y)
 }
 

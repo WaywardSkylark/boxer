@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package walker
+
+import "core:log"
+import "core:testing"
+import "../lib/physics"
+
+@(private = "file")
+Ride :: struct {
+	yard:         Yard,
+	low, up, air: f64,        // of the hips over the lower ankle, metres; metres a second; seconds with no foot on the ground
+	turned, tilt: f64,        // radians to the left; degrees
+	fell:         bool,
+}
+
+@(private = "file")
+rides :: proc(t: ^testing.T, r: ^Ride, wish: Wish, steps: int) -> (far: f64) {
+	from := feel(&r.yard.m, &r.yard.w, &r.yard.d, METRE).at
+	r.low, r.up, r.air, r.turned, r.tilt = 9, 0, 0, 0, 0
+	for _ in 0 ..< steps {
+		if r.fell do return
+		poses := steer(&r.yard.m, &r.yard.w, &r.yard.d, wish, DT, METRE)
+		testing.expect_value(t, before(&r.yard.m, &r.yard.w, &r.yard.d, &poses, DT, METRE), physics.Error.None)
+		testing.expect_value(t, physics.step(&r.yard.w, DT), physics.Error.None)
+		after(&r.yard.m, &r.yard.w, &r.yard.d, DT, METRE)
+		f := feel(&r.yard.m, &r.yard.w, &r.yard.d, METRE)
+		_, tilt := chassis(&r.yard)
+		high := f.middle.z - min(f.ankles[0].z, f.ankles[1].z)
+		load: f64
+		for leg in 0 ..< LEGS {
+			on, _ := on_foot(&r.yard.m, &r.yard.w, leg, METRE)
+			load += on
+		}
+		r.low, r.up, r.tilt = min(r.low, high), max(r.up, f.speed.z), max(r.tilt, tilt)
+		r.turned += f.turning * DT
+		if load == 0 do r.air += DT
+		r.fell = high < 0.5 || tilt > 45
+	}
+	return feel(&r.yard.m, &r.yard.w, &r.yard.d, METRE).at.x - from.x
+}
+
+// Every button does something, standing and walking, empty and with cargo, whenever in a step it comes.
+@(test)
+mule_answers_its_buttons :: proc(t: ^testing.T) {
+	AHEAD :: Wish{move = {1, 0}}
+	for cargo in ([]f64{0, 200}) do for start in 0 ..< 4 {
+		d := MULE
+		d.chassis[0].mass += cargo
+		r: Ride
+		bent_yard(t, &r.yard, d)
+		defer physics.destroy(&r.yard.w)
+
+		rides(t, &r, {}, 60)
+		rides(t, &r, {load = 1}, 60 + 8 * start)
+		low := r.low
+		rides(t, &r, {}, 150)
+		up, air := r.up, r.air
+		testing.expectf(t, !r.fell && low < 0.96 && up > 1.2 && air > 0.2, "leap, %v kg, start %d: fell %v, %.2f m, %.2f m/s, %.2f s", cargo, start, r.fell, low, up, air)
+
+		rides(t, &r, AHEAD, 333 + 8 * start)
+		plain := rides(t, &r, AHEAD, 180)
+		both := rides(t, &r, {move = {1, 0}, side = {1, 1}}, 240)
+		testing.expectf(t, !r.fell && both / 240 > 1.08 * plain / 180, "triggers, %v kg, start %d: fell %v, %.2f instead of %.2f m/s", cargo, start, r.fell, both / 4, plain / 3)
+
+		rides(t, &r, {move = {1, 0}, load = 1}, 90)
+		crouched := r.low
+		rides(t, &r, AHEAD, 180)
+		testing.expectf(t, !r.fell && crouched < 0.86 && r.up > 0.45, "shove, %v kg, start %d: fell %v, %.2f m, %.2f m/s", cargo, start, r.fell, crouched, r.up)
+		shove := r.up
+
+		rides(t, &r, {move = {1, 0}, side = {1, 0}}, 180)
+		right := r.turned
+		rides(t, &r, {move = {1, 0}, side = {0, 1}}, 300)
+		left := r.turned
+		testing.expectf(t, !r.fell && right < -0.2 && left > 0.2, "one trigger, %v kg, start %d: fell %v, turned %.2f and %.2f", cargo, start, r.fell, right, left)
+		rides(t, &r, {}, 300)
+		testing.expectf(t, !r.fell && !r.yard.m.gait.walks, "stops, %v kg, start %d: fell %v", cargo, start, r.fell)
+		log.infof("%v kg, start %d: leap %.2f m/s, %.2f s in the air; %.2f m/s, both triggers %.2f; shove %.2f m/s; turned %.2f and %.2f", cargo, start, up, air, plain / 3, both / 4, shove, right, left)
+	}
+}
