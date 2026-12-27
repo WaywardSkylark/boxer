@@ -34,7 +34,7 @@ share_out :: proc(m: ^Mover, t: ^Trunk, shapes: []Shape, points: []Point, push, 
 		j := ways(l, &shapes[p.leg], to_body * (p.at - t.at))
 		for k in 0 ..< l.count {
 			load.ways[load.count][k] = t.turn * j[k]
-			if load.count == 0 do load.costs[k] = cost_of(l, k, -load.ways[0][k].z)
+			if load.count == 0 do load.costs[k] = cost_of(l, k, -load.ways[0][k].z)      // a guess, for a push straight up
 		}
 		load.count += 1
 	}
@@ -79,6 +79,7 @@ share_out :: proc(m: ^Mover, t: ^Trunk, shapes: []Shape, points: []Point, push, 
 				if again do continue
 			}
 			_, _, got := pull(l, asked, springs_of(l, foot), foot.spins, foot.held, dt)
+			// Far harder than the wanted push, or the weight would overrun it.
 			for k in 0 ..< l.count do if most := max(l.strong[k][0], l.strong[k][1]); abs(asked[k]) > 0.04 * most && got[k] / asked[k] < 0.95 {
 				load.held[k], load.gives[k], load.costs[k] = true, got[k], 10_000 / (most * most)
 				again = true

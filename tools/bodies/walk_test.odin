@@ -47,6 +47,20 @@ human_walks :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(went - 1) < 0.1, "%.2f m/s", went)
 }
 
+// Its ankle can't hold it on its toes: the push has to stay under the foot.
+@(test)
+weak_ankles_walk :: proc(t: ^testing.T) {
+	went := walks(t, #load("../../assets/bodies/finch.json5"), 0.8, 0)
+	testing.expectf(t, abs(went - 0.8) < 0.1, "%.2f m/s", went)
+}
+
+// Two feet at a time, and joints far weaker one way than the other.
+@(test)
+dog_trots :: proc(t: ^testing.T) {
+	went := walks(t, #load("../../assets/bodies/dog.json5"), 1.4, 0)
+	testing.expectf(t, abs(went - 1.4) < 0.14, "%.2f m/s", went)
+}
+
 @(test)
 spider_walks_up_a_step :: proc(t: ^testing.T) {
 	went := walks(t, #load("../../assets/bodies/spider.json5"), 1.4, 0.3)
