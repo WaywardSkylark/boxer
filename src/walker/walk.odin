@@ -85,7 +85,10 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	START :: 0.08       // metres beside the foot
 	CALM :: 0.1         // metres a second
 	f := feel(m, w, d, metre)
-	if .Knee in d.has do return pace(m, w, d, &f, wish, dt, metre)
+	if .Knee in d.has {
+		left := d.gait.beat - (m.gait.time if m.gait.walks else 0)
+		return pace(m, w, d, &f, wish, {left, d.gait.beat}, dt, metre)
+	}
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
 

@@ -5,13 +5,17 @@ import "core:math"
 import "core:math/linalg"
 import "../lib/physics"
 
+// Seconds until the foot in the air should come down, and for a whole step at the present pace.
+Beat :: struct {left, whole: f64}
+
 // Walking on knees. The legs hold the hips at one height, so the weight moves like a pendulum upside down with a level path. Of its
 // place and speed only one sum grows by itself: `at + speed / rate`, the point where a foot would bring it to rest. The next foot
 // comes down at a distance from that point which makes the following step as long as wished.
 // After Englsberger, Ott, Albu-Schäffer: Three-Dimensional Bipedal Walking Control Based on Divergent Component of Motion, 2015,
 // and Khadiv and others: Step Timing Adjustment, arXiv 1610.02377. The time of a step stays the same here.
+// `beat` is the time of this step: a clock's, or that of a crank which turns with the step.
 @(private)
-pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
+pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, beat: Beat, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 19, 7                 // the chassis over the standing leg: newton metres a kilogram for each radian, and for each radian a second
 	TWIST, TWIST_BACK :: 0.42, 2.5         // the same around the upright
 	BOTH :: 0.08                           // seconds on both feet
@@ -51,10 +55,10 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 	reach := d.parts[.Foot].half.x if d.flat else d.parts[.Foot].half.x - d.parts[.Foot].half.z
 
 	// Where that point will be when the foot comes down, and from there the foothold.
-	rest := max(d.gait.beat - g.time, 0)
-	grown := growth(rate * d.gait.beat)
+	rest := max(beat.left - dt, 0)
+	grown := growth(rate * beat.whole)
 	grows := growth(rate * max(rest, 0.1))
-	step := g.speed * d.gait.beat
+	step := g.speed * beat.whole
 	shares := rate * BOTH / 4                               // while both feet carry, the old one still pushes it on: this part of their distance
 	before := step * (1 / (grown - 1) - shares)             // it is this far ahead of a foot that comes down
 	aims := middle + step.x + before.x                      // and this far ahead of the standing one at the end
@@ -85,14 +89,14 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 	off := linalg.dot(ahead, f.left)
 	for &pose, leg in poses {
 		if leg == other && g.off {
-			part := clamp((g.time - g.began + LAG) / (d.gait.beat - g.began), 0, 1)
+			part := clamp((g.time - g.began + LAG) / max(g.time - g.began + rest, 0.01), 0, 1)
 			smooth := part * part * (3 - 2 * part)
 			at := g.from + (g.to - g.from) * smooth
 			half := (2 * part - 1) * (2 * part - 1)
-			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - d.gait.beat, 0) * 0.5
+			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
 			pose.speed = 12
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
-			g.down = part > 0.8 && (m.record.stands[leg] || g.time > d.gait.beat + LATE)
+			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
 			continue
 		}
 		pose.speed = 3
