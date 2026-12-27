@@ -17,6 +17,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 	BOTH :: 0.08                           // seconds on both feet
 	LATE :: 0.3                            // seconds a foot may look for the ground
 	LAG :: 0.045                           // seconds a joint's motor is behind where it is sent
+	LEARNS :: 0.02                         // of what a step lacks aside. With 0.05 it falls at full speed
 	GAP :: 0.05                            // metres between two soles, at least
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
@@ -67,7 +68,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	apart := 2 * (d.apart - inner)
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
-	to := [2]f64{end - before.x - middle, aside - before.y - side * comes}
+	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
 	if to.y * -side < 2 * inner + GAP do to.y = -side * (2 * inner + GAP)
 	g.to = foot + ahead * to.x + left * to.y
 	m.record.foothold[other] = g.to
@@ -119,6 +120,13 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
 		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * d.apart) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
+		// What it went aside in the last two steps, as a left and a right one differ, against what it should have. In a turn the way ahead
+		// was a bit to the right of what is ahead now.
+		if g.was[1] != 0 {
+			lacks := step.y - step.x * g.turning * d.gait.beat - linalg.dot(between.xy - g.was[1], left.xy) / 2
+			g.leaves = clamp(g.leaves + LEARNS * lacks, -0.1, 0.1)
+		}
+		g.was = {between.xy, g.was[0]}
 		g.walks = !ends
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false
