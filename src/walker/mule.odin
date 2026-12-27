@@ -2,7 +2,7 @@
 package walker
 
 // The Mule: 600 kg with its rider on two knees, for 200 kg of cargo. Only sizes here.
-// shortcut: motors with a battery turn its hips and knees, and a clock gives the beat. Until the shaft and its cranks are in the machine.
+// shortcut: a battery pays for the levers and the knees, not the shaft. Until it has a dynamo, and springs in the knees.
 MULE :: Design {
 	has     = {.Sideways, .Turn, .Forward, .Knee, .Ankle},
 	power   = {battery = 3.6e6, motors_peak = 25e3, returned = 0.6},
@@ -33,6 +33,10 @@ MULE :: Design {
 		.Forward  = {{2400, 6, 1200}, -1.5, 1.2},
 		.Knee     = {{4000, 10, 2000}, 0.02, 2},
 		.Ankle    = {{1200, 12, 1600}, -1.2, 0.9},
+	},
+	shaft   = {
+		fuel = 10.8e6, watts = 12e3, idle = 94.2, rated = 314.2, fastest = 377, inertia = 0.05, drag = 4,
+		gears = {62, 50, 32}, shift = 0.25, train = 0.9, clutch = 2000, band = 3000, heavier = 10, cruise = 314.2,
 	},
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
 	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5},

@@ -36,6 +36,7 @@ Shaft_Def :: struct {
 	clutch:  f64,          // the most it holds, at the crank
 	band:    f64,          // the same for the brake
 	heavier: f64,          // kg m² at the crank
+	cruise:  f64,          // radians a second: kept while it walks
 }
 GEARS :: 3
 
@@ -152,6 +153,7 @@ after_shaft :: proc "contextless" (s: ^Shaft, d: ^Shaft_Def, pushes, work: [LEGS
 // all of it. At the ends of its way the crank holds nothing, and the lever everything.
 Crank :: struct {
 	turn:         f64,     // radians, -pi to pi
+	speed:        f64,     // radians a second
 	stroke, trim: f64,     // radians of the joint. A stroke below 0 goes backwards
 }
 crank_joint :: proc "contextless" (c: Crank, sine, cosine: f64) -> (angle: f64, by: struct {turn, stroke: f64}) {

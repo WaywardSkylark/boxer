@@ -42,6 +42,7 @@ Design :: struct {
 	coil:                    Coil_Def,
 	placed:                  Placed_Def,
 	warm:                    Warm_Def,           // of each motor but the slider's
+	shaft:                   Shaft_Def,          // an engine that swings the hips by cranks. 0 watts: it has none
 	flat:                    bool,               // the foot is a board, not a bar on two round pads
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
@@ -66,6 +67,10 @@ Machine :: struct {
 	charge: Charge,
 	coils:  [LEGS]Coil,
 	warm:   [LEGS][Joint]Warm,
+	shaft:  Shaft,
+	cranks: [LEGS]Crank,
+	order:  Shaft_Order,  // of the shaft, for the next step. The gear is the rider's
+	swung:  f64,          // joules the cranks gave the hips, less what they got back
 	placed: Placed,
 }
 
@@ -124,6 +129,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 		leg.rod, leg.length = rod, rod
 		leg.air = OUTSIDE * room_behind(&d.power, rod)
 	}
+	if d.shaft.watts > 0 do start_cranks(m, d)
 	made: [BODIES]physics.Handle
 	count := 0
 	defer if err != .None do physics.remove_part(w, made[:count])
@@ -289,6 +295,12 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 	lengths, work: [LEGS]f64
 	joules := 1 / (f64(metre) * f64(metre))
+	cranked: [LEGS]f64
+	if d.shaft.watts > 0 {
+		torques: [LEGS]f64
+		for &torque, leg in torques do torque = f64((physics.state_of(w, joint_number(m, leg, .Forward)) or_else {}).motor) * joules
+		cranked = turn_cranks(m, d, torques, dt)
+	}
 	for leg in 0 ..< LEGS do for joint in m.has {
 		state, _ := physics.state_of(w, joint_number(m, leg, joint))
 		stop, damped := f64(state.work.limit) * joules, f64(state.work.damper) * joules
@@ -304,7 +316,9 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
 			if joint == d.coil.joint && d.coil.stiff > 0 do after_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), f64(state.work.spring) * joules)
-			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
+			// Crank and lever sit one behind the other: the same torque goes through both, and the lever does the rest of the work.
+			by_crank := cranked[leg] if joint == .Forward else 0
+			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules - by_crank, f64(state.motor) * joules, dt)
 			warm_step(&d.warm, &m.warm[leg][joint], heat, dt)
 		}
 	}
