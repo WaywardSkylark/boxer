@@ -9,6 +9,7 @@ import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "../../src/lib/procedural"
 import bsp "../../src/lib/bsp/q3bsp"
 
 Vertex :: bsp.Vertex
@@ -229,7 +230,11 @@ make_ground :: proc(v:^Valley) {
                     normal=unit({at(l,ci-1,cj)-at(l,ci+1,cj),at(l,ci,cj-1)-at(l,ci,cj+1),2*CELL})
                 }
                 p:=Point{f64(ci)*CELL-l.half,f64(cj)*CELL-l.half,h[k]}
-                shade:=0.9+0.2*f64((ci*7919+cj*104729)%17)/16
+                // Vary patches and individual corners without repeating stripes across the slope.
+                x0,y0:=f64(ci),f64(cj)
+                patch:=procedural.noise2(x0/4,y0/4,l.seed+4)
+                grain:=procedural.noise2(x0,y0,l.seed+5)
+                shade:=0.9+0.125*patch+0.075*grain
                 append(&s.vertices,vertex(p,normal,{p.x,-p.y}/CELL,tint*shade))
             }
             order:=main ? [6]int{0,3,1,0,2,3} : [6]int{0,2,1,1,2,3}
