@@ -27,6 +27,7 @@ Gait_Def :: struct {
 	firm_braking:   f64,       // on straight release, m/s². Zero disables it.
 	brake_from:     f64,       // minimum speed at release, m/s
 	brake_ease:     f64,       // start reducing the extra braking here, m/s
+	brake_grade:    f64,       // maximum rise per metre for a timed landing on a slope
 	brake_end:      f64,       // back to ordinary braking here, m/s
 	brake_grip:     f64,       // shear / normal load demonstrated on the ground
 	step_speed:     f64,       // approach speeds in metres a second
@@ -98,7 +99,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		going := f.at + f.speed * math.sqrt(max(f.at.z - min(f.ankles[0].z, f.ankles[1].z), 0.5) / GRAVITY)
 		if foot, falls := tips(d, &f, going); falls && carried > 0.5 {
 			begin(g, &f, foot)
-			return walk(m, w, d, &f, still, dt, metre)
+			return walk(m, w, d, &f, still, still, dt, metre)
 		}
 		if still || !g.leans && (linalg.length(f.speed) > CALM || abs(carried - 1) > 0.2) {
 			g.time += dt
@@ -173,7 +174,8 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		}
 		v += clamp(want[i] - v, -most, most)
 	}
-	return walk(m, w, d, &f, g.speed == 0 && g.turning == 0, dt, metre)
+	released := want == 0 && wish.look.x == 0
+	return walk(m, w, d, &f, g.speed == 0 && g.turning == 0, released, dt, metre)
 }
 
 // Count only a force the ground has actually supplied. A lightly grazing
@@ -214,7 +216,7 @@ tips :: proc "contextless" (d: ^Design, f: ^Feel, going: [3]f64) -> (stance: int
 }
 
 @(private = "file")
-walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
+walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still, released: bool, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 11300, 4100           // the chassis over the standing leg: newton metres for each radian, and for each radian a second
 	TWIST, TWIST_BACK :: 250, 1500         // the same around the upright
 	PIVOT :: 90                            // against a foot that spins on the ground: newton metres for each radian a second
@@ -269,12 +271,14 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 	g.rises |= g.off && f.speed.z > 0 && m.record.load[g.stance] > LOW * f.mass * GRAVITY
 	// A braking stride can flatten the bounce until the predicted crest
 	// disappears. Finish the stride on time instead of lifting the foot
-	// again to chase a later crest. On a slope the two landings are at
-	// different heights and the swing needs its full travel time.
+	// again to chase a later crest. On gentle slopes the body can still
+	// outrun the feet after the speed request reaches zero. Keep the
+	// limit through the first half of settling there.
 	limit := 1.5
-	if g.braking && g.speed.x < d.gait.brake_ease {
+	if released && g.speed.x < d.gait.brake_ease && g.calm < 0.5 && g.speed.y == 0 && g.turning == 0 {
 		ground, _ := incline(m, w, foot, 0, metre)
-		if ground == 0 do limit = max(0, STEP - g.time)
+		shallow := linalg.dot(ground, ground) <= d.gait.brake_grade * d.gait.brake_grade
+		if shallow && (g.braking || ground != 0) do limit = max(0, STEP - g.time)
 	}
 	rest := bounce(d, &b, stands, before, 0 if g.off else LATE - g.time, g.rises, limit)
 	g.rest = rest
