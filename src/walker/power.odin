@@ -263,9 +263,11 @@ motor_limits :: proc "contextless" (p: ^Power, d: ^Power_Def, motors: []Motor_De
 }
 
 // `work` is what the motor gave the bodies in the step, less than nothing when it braked. `torque` is the step's average.
-motor_step :: proc "contextless" (p: ^Power, d: ^Power_Def, m: Motor_Def, work, torque, dt: f64) {
+// Returns the joules that stay in its winding: the torque's heat, and what a full battery doesn't take. The rest of the braking is lost
+// on the way there.
+motor_step :: proc "contextless" (p: ^Power, d: ^Power_Def, m: Motor_Def, work, torque, dt: f64) -> (heat: f64) {
 	part := torque / m.torque
-	heat := m.heat * part * part * dt
+	heat = m.heat * part * part * dt
 	p.book.motors += work
 	p.book.lost[.Motor_Heat] += heat
 	p.battery -= heat
@@ -276,6 +278,7 @@ motor_step :: proc "contextless" (p: ^Power, d: ^Power_Def, m: Motor_Def, work, 
 	back := min(-work * d.returned, d.battery - p.battery)
 	p.battery += back
 	p.book.lost[.Braking] += -work - back
+	return heat - work * d.returned - back
 }
 
 // Runs until the tank is full.

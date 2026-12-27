@@ -18,12 +18,13 @@ Pace :: struct {
 Kind :: enum {Knee, Knee_On_Boards, Hock}
 
 @(private = "file")
-paces :: proc(t: ^testing.T, kind: Kind, ways: []Pace) {
+paces :: proc(t: ^testing.T, kind: Kind, ways: []Pace, slope: [2]f32 = 0) {
 	for way in ways {
 		d := bird() if kind == .Hock else bent()
 		d.flat = kind == .Knee_On_Boards
+		if d.flat do d.gait.beat, d.gait.lift, d.gait.pull = 0.36, 0.06, 0.12      // a toe catches the ground on longer, higher steps
 		y: Yard
-		bent_yard(t, &y, d)
+		bent_yard(t, &y, d, slope = slope)
 		defer physics.destroy(&y.w)
 		first := stored(&y.m.power, &y.d.power)
 		seen: Seen
@@ -35,7 +36,7 @@ paces :: proc(t: ^testing.T, kind: Kind, ways: []Pace) {
 			physics.push(&y.w, body, way.push * METRE, centre)
 		}
 		r := go(t, &y, way.wish, 720)
-		testing.expectf(t, !start.fell && !r.fell, "%v, %s: it fell", kind, way.name)
+		testing.expectf(t, !start.fell && !r.fell, "%v, %s, slope %v: it fell", kind, way.name, slope)
 		if start.fell || r.fell do continue
 		stop := halt(t, &y)
 		log.infof("%v, %s: %.2f m/s, leans %.1f degrees, %.1f kW, peak %.1f; stops in %.1f m",
@@ -63,24 +64,46 @@ TURN :: Pace{"turning on the spot", {look = {1, 0}}, 0}
 LEFT :: Pace{"to the left", {move = {0, 1}}, 0}
 @(private = "file")
 RIGHT :: Pace{"to the right", {move = {0, -1}}, 0}
+@(private = "file")
+FULL_LEFT :: Pace{"full, turning left", {move = {1, 0}, look = {1, 0}}, 0}
+@(private = "file")
+FULL_RIGHT :: Pace{"full, turning right", {move = {1, 0}, look = {-1, 0}}, 0}
+@(private = "file")
+BACK_LEFT :: Pace{"backwards, turning left", {move = {-1, 0}, look = {1, 0}}, 0}
+@(private = "file")
+FAST_LEFT :: Pace{"0.8 of full, turning left", {move = {0.8, 0}, look = {1, 0}}, 0}
+@(private = "file")
+FAST_RIGHT :: Pace{"0.8 of full, turning right", {move = {0.8, 0}, look = {-1, 0}}, 0}
+@(private = "file")
+FULL_ASIDE :: Pace{"full, to the left too", {move = {1, 1}}, 0}
 
 @(test)
 paces_on_knees :: proc(t: ^testing.T) {
-	paces(t, .Knee, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, {"full, turning right", {move = {1, 0}, look = {-1, 0}}, 0}, {"backwards, turning left", {move = {-1, 0}, look = {1, 0}}, 0}})
+	paces(t, .Knee, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, FULL_RIGHT, BACK_LEFT})
 }
 @(test)
 paces_on_when_pushed :: proc(t: ^testing.T) {
 	paces(t, .Knee, {{"in place, pushed left", {move = {0.01, 0}}, {0, 100, 0}}, {"half, pushed right", {move = {0.5, 0}}, {0, -100, 0}}, {"full, pushed ahead", {move = {1, 0}}, {100, 0, 0}}, {"full, pushed back", {move = {1, 0}}, {-100, 0, 0}}})
 }
-// Not here, as it still falls or is too slow: turning at full speed, and going aside.
+// Not here, as it still falls: turning at full speed.
 @(test)
 paces_on_flat_soles :: proc(t: ^testing.T) {
-	paces(t, .Knee_On_Boards, {STILL, HALF, FULL, BACK, TURN})
+	paces(t, .Knee_On_Boards, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, BACK_LEFT, FAST_LEFT, FAST_RIGHT, FULL_ASIDE})
 }
-// Not here, as it still falls: faster than 0.9 m/s, turning while it goes, and flat soles.
+// Not here, as it still falls: faster than 1 m/s, sharper turns at that speed, and flat soles.
 @(test)
 paces_on_hocks :: proc(t: ^testing.T) {
-	paces(t, .Hock, {STILL, HALF, BACK, TURN, LEFT, RIGHT})
+	paces(t, .Hock, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, FULL_LEFT, FULL_RIGHT, BACK_LEFT, {"half, turning left", {move = {0.5, 0}, look = {1, 0}}, 0}, FULL_ASIDE})
+}
+
+// Not here, as they still fall: a hock across a slope, and at full speed or turning up it; flat soles at full speed.
+@(test)
+paces_up_and_down_slopes :: proc(t: ^testing.T) {
+	for slope in ([]([2]f32){{5, 0}, {-5, 0}}) do paces(t, .Knee, {HALF, FULL, BACK, LEFT, TURN}, slope)
+}
+@(test)
+paces_across_a_slope :: proc(t: ^testing.T) {
+	paces(t, .Knee, {HALF, FULL, BACK, LEFT, TURN}, {0, 5})
 }
 
 // Saved in the middle of a step and loaded into another world: from there the same to the bit.

@@ -18,7 +18,7 @@ clock_beat :: proc "contextless" (d: ^Design, g: ^Gait) -> Beat {return {d.gait.
 // and Khadiv and others: Step Timing Adjustment, arXiv 1610.02377. The time of a step stays the same here.
 // `beat` is the time of this step: a clock's, or that of a crank which turns with the step.
 @(private)
-pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, beat: Beat, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
+pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wish, beat: Beat, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 19, 7                 // the chassis over the standing leg: newton metres a kilogram for each radian, and for each radian a second
 	TWIST, TWIST_BACK :: 0.42, 2.5         // the same around the upright
 	LATE :: 0.3                            // seconds a foot may look for the ground
@@ -26,6 +26,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 	SLOWER, SLOWEST :: 0.7, 0.2            // where a foot slides it goes on with this part of its speed, but no slower than so many metres a second
 	TRIES :: 0.02                          // and gains so much of it a second
 	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
+	LEARNS :: 0.02                         // of what a step lacks aside. With 0.05 it falls at full speed
 	GAP :: 0.05                            // metres between two soles, at least
 	both := min(0.08, beat.whole / 5)       // seconds on both feet
 	hurry := 0.6 * clamp((0.42 - beat.whole) / 0.1, 0, 1)      // in a short step the foot goes on evenly, as its fastest moment is too much for the hip
@@ -37,6 +38,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 		m.record.stands[i] = load > CARRIES
 	}
 
+	tuned: Design
+	d, wish := knee_buttons(m, base, input, dt, &tuned)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	still := want == 0 && turns == 0
@@ -88,12 +91,24 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 	end := press + (is - press) * grows
 	edge := -side * inner
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
-	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	apart := 2 * ((d.gait.apart if d.gait.apart > 0 else d.apart) - inner)
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
-	to := [2]f64{end - before.x - middle, aside - before.y - side * comes}
-	if to.y * -side < 2 * inner + GAP do to.y = -side * (2 * inner + GAP)
+	least := 2 * inner + GAP
+	if d.toes != {} {
+		// A foot that can tip sideways presses where it brings the feet as far apart as the hips.
+		least = 2 * d.toes[1].y + GAP
+		soon := growth(rate * max(rest, 0.1))
+		edge = clamp((step.y + before.y - side * (2 * d.apart - comes) - linalg.dot(catch - foot, left) * soon) / (1 - soon), -0.8 * d.toes[1].y, 0.8 * d.toes[1].y)
+	}
+	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
+	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
+	if to.y * -side < least do to.y = -side * least
 	g.to = foot + ahead * to.x + left * to.y
+	// As much higher as the ground is there.
+	_, under, stood := surface_under(m, w, foot, 0, metre)
+	grade, there, found := surface_under(m, w, g.to, rest, metre)
+	if stood && found do g.to.z += there - under
+	else do grade = {}
 	m.record.foothold[other] = g.to
 
 	// Out of standing the other foot pushes first, until it is as if the standing one had just come down.
@@ -114,6 +129,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 		carries[g.stance] = 0.5 + 0.5 * min(g.time / both, 1) if !g.leans else 0.1
 		carries[other] = 1 - carries[g.stance]
 	}
+	m.record.carries, m.record.press = carries, {press, edge}
 	off := linalg.dot(ahead, f.left)
 	for &pose, leg in poses {
 		if leg == other && g.off {
@@ -124,6 +140,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
 			pose.speed = 12 + 7 * hurry
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
+			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
 			continue
 		}
@@ -155,6 +172,13 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, b
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
 		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * d.apart) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
+		// What it went aside in the last two steps, as a left and a right one differ, against what it should have. In a turn the way ahead
+		// was a bit to the right of what is ahead now.
+		if g.was[1] != 0 {
+			lacks := step.y - step.x * g.turning * beat.whole - linalg.dot(between.xy - g.was[1], left.xy) / 2
+			g.leaves = clamp(g.leaves + LEARNS * lacks, -0.1, 0.1)
+		}
+		g.was = {between.xy, g.was[0]}
 		g.last = ends
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false

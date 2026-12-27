@@ -46,14 +46,18 @@ bird :: proc() -> (d: Design) {
 	d.parts[.Shin] = {mass = 14, middle = {0, 0, -0.575}, half = {0.05, 0.05, 0.2}}
 	d.parts[.Shank] = {mass = 12, middle = {0, 0, -0.95}, half = {0.04, 0.04, 0.13}}
 	d.joints[.Hock] = {{4000, 10, 2000}, -2, -0.02}
+	d.gait.forward, d.gait.beat, d.gait.lift, d.gait.pull = 0.95, 0.36, 0.06, 0.12
 	return
 }
 
 @(private)
-bent_yard :: proc(t: ^testing.T, y: ^Yard, d: Design, above: f64 = 0, ground := 0.9) {
+// `slope` in degrees, as in `yard`: up ahead, and up to the left.
+bent_yard :: proc(t: ^testing.T, y: ^Yard, d: Design, above: f64 = 0, ground := 0.9, slope: [2]f32 = 0) {
 	y.d = d
 	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
-	floor := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = f32(ground)}}
+	turn := quaternion128(1)
+	if slope != 0 do turn = linalg.quaternion_angle_axis_f32(-math.to_radians(slope.x), {0, 1, 0}) * linalg.quaternion_angle_axis_f32(math.to_radians(slope.y), {1, 0, 0})
+	floor := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = linalg.quaternion_mul_vector3(turn, [3]f32{0, 0, -32}), turn = turn}, friction = f32(ground)}}
 	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
 	testing.expect_value(t, err, physics.Error.None)
 	rod := d.stands - d.ankle

@@ -26,6 +26,7 @@ Turning :: struct {
 	low, high: f64,       // radians. For the left leg; the right one's sideways and turn are mirrored
 }
 Design :: struct {
+	buttons: Knee_Buttons_Def,
 	has:                     bit_set[Joint],     // the joints of a leg
 	power:                   Power_Def,
 	chassis:                 [2]Block,           // the frame and the rider
@@ -41,6 +42,7 @@ Design :: struct {
 	toes:                    [5][2]f64,          // where the foot's tips are, ahead and left of the ankle. All 0: it has none
 	coil:                    Coil_Def,
 	placed:                  Placed_Def,
+	warm:                    Warm_Def,           // of each motor but the slider's
 	flat:                    bool,               // the foot is a board, not a bar on two round pads
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
@@ -53,6 +55,7 @@ Design :: struct {
 }
 
 Machine :: struct {
+	buttons: Knee_Buttons,
 	first: u64,           // number of the chassis, the legs' parts follow. The joints have the same numbers from here
 	has:   bit_set[Joint], // as in the design it was built from
 	power: Power,
@@ -64,6 +67,7 @@ Machine :: struct {
 	record: Record,
 	charge: Charge,
 	coils:  [LEGS]Coil,
+	warm:   [LEGS][Joint]Warm,
 	placed: Placed,
 }
 
@@ -78,6 +82,7 @@ Pose :: struct {
 	order:  Leg_Order,
 	drags:  [Joint]f64,       // a damper beside the motor, newton metres for each radian a second. Not the slider's
 	unhook: bool,             // the catch keeps the coil wound
+	tied:   bool,             // two rods hold the hock at `at`, beside its motor's torque
 }
 
 // Only of parts and joints that it has.
@@ -208,6 +213,13 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		i := spot(m.has, leg, joint)
 		state := physics.state_of(w, joint_number(m, leg, joint)) or_continue
 		motors[i] = motor_of(m, d, joint)
+		if m.gait.walks && m.buttons.effort[leg] > 0 {
+			// Overcurrent raises the limit. Actual heat is still
+			// proportional to torque squared at the original rating.
+			gain := 1 + m.buttons.effort[leg]
+			motors[i].torque *= gain
+			motors[i].heat *= gain * gain
+		}
 		speeds[i] = f64(state.speed)
 		if joint == .Slide {
 			speeds[i] /= f64(metre)
@@ -222,6 +234,10 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		// A motor that holds a place may use all it has, and mostly needs about what it needed last.
 		likely[i] = poses[leg].torque[joint] if joint in poses[leg].free else f64(state.motor / (metre * metre))
 		asked[i] = poses[leg].torque[joint] if joint in poses[leg].free else math.copy_sign(poses[leg].torque[joint] if poses[leg].torque[joint] > 0 else motors[i].torque, poses[leg].at[joint] - f64(state.position))
+		if d.warm.winding > 0 {
+			has := motors[i].torque * warm_share(&d.warm, motors[i], m.warm[leg][joint])
+			asked[i] = clamp(asked[i], -has, has)
+		}
 	}
 	motor_limits(&m.power, &d.power, motors[:count], asked[:count], likely[:count], speeds[:count], most[:count], dt)
 
@@ -266,6 +282,12 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 				stiff, rest := before_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), side * f64(state.speed), pose.unhook, dt)
 				drive.stiffness, drive.rest = f32(stiff) * metre * metre, f32(side * rest)
 			}
+			if joint == .Hock && pose.tied {
+				rods, coil := f32(RODS) * metre * metre, drive.stiffness
+				drive.rest = (rods * f32(pose.at[joint]) + coil * drive.rest) / (rods + coil)
+				drive.stiffness = rods + coil
+				drive.damping += f32(RODS_DAMPING) * metre * metre
+			}
 		}
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return
 	}
@@ -291,7 +313,8 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
 			if joint == d.coil.joint && d.coil.stiff > 0 do after_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), f64(state.work.spring) * joules)
-			motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
+			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
+			warm_step(&d.warm, &m.warm[leg][joint], heat, dt)
 		}
 	}
 	if .Slide in m.has do after_step(&m.power, &d.power, lengths, work)

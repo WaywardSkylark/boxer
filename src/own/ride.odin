@@ -17,7 +17,7 @@ import "move"
 
 // The machine that walks, in a map in cells, and the player on it. It goes in the steps of the things, on the same ground, and
 // knows nothing of the player but the sticks. While someone rides, the walk stands still and the player's place is the rider's.
-Ride_Kind :: enum { Hare, Loader, Finch }
+Ride_Kind :: enum { Hare, Loader, Finch, Mule }
 Ride :: struct {
     kind:Ride_Kind,
     oil:walker.Hydraulic,
@@ -89,11 +89,13 @@ call_button :: proc(s:^Session,name:string="")->bool {
     case "hare": kind=.Hare
     case "loader": kind=.Loader
     case "finch": kind=.Finch
+    case "mule": kind=.Mule
     case "next":
         switch r.kind {
         case .Hare: kind=.Loader
         case .Loader: kind=.Finch
-        case .Finch: kind=.Hare
+        case .Finch: kind=.Mule
+        case .Mule: kind=.Hare
         }
     case: return false
     }
@@ -222,7 +224,7 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     most:=walker.turns_at_most(m,&r.design) // what a full stick asks for
     allowed:=most if m.run.runs else min(g.turning,PULL/max(abs(m.gait.speed.x),0.1))
     gaining:=g.gaining
-    if r.design.placed.high>0 {
+    if r.design.placed.high>0 && !m.gait.walks {
         most,allowed=r.design.placed.turning,r.design.placed.turning
         gaining=r.design.placed.gaining
     }
@@ -332,6 +334,7 @@ set_up :: proc(s:^Session,r:^Ride,at:move.Vec,kind:Ride_Kind,yaw:f32)->bool {
         r.hydraulics=walker.loader(true)
         r.design=r.hydraulics.frame
     case .Finch: r.design=walker.FINCH
+    case .Mule: r.design=walker.MULE
     }
     if .Knee in r.design.has do rod=r.design.stands-r.design.ankle
     up:=f32(walker.height_over_ground(&r.design,rod))*METRE
