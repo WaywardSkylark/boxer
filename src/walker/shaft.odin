@@ -36,6 +36,9 @@ Shaft_Def :: struct {
 	clutch:  f64,          // the most it holds, at the crank
 	band:    f64,          // the same for the brake
 	heavier: f64,          // kg m² at the crank
+	levers:  f64,          // the part of the work that gets through to the levers at the hips, either way
+	dynamo:  f64,          // watts for the battery, while it isn't full and the engine turns fast enough,
+	charges: f64,          // and the part of the shaft's work that gets there
 	cruise:  f64,          // radians a second: kept while it walks
 }
 GEARS :: 3

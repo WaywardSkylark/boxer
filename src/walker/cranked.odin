@@ -43,6 +43,26 @@ turn_cranks :: proc "contextless" (m: ^Machine, d: ^Design, torques: [LEGS]f64, 
 	return
 }
 
+// The lever at a hip did this much. The shaft pays; what it can't, the battery does.
+@(private)
+work_lever :: proc "contextless" (m: ^Machine, d: ^Design, work: f64) {
+	by_shaft := min(work, spare_in_shaft(&m.shaft, &d.shaft, d.shaft.levers))
+	draw(&m.shaft, &d.shaft, by_shaft, d.shaft.levers)
+	m.levered += by_shaft
+	m.power.battery -= work - by_shaft
+	m.power.book.motors += work - by_shaft
+}
+
+// A battery that isn't full holds the engine back a bit.
+@(private)
+charge :: proc "contextless" (m: ^Machine, d: ^Design, dt: f64) {
+	if m.shaft.speed < 0.97 * d.shaft.cruise do return     // not while it labours
+	gets := clamp(d.power.battery - m.power.battery, 0, d.shaft.dynamo * dt)
+	draw(&m.shaft, &d.shaft, gets, d.shaft.charges)
+	m.power.battery += gets
+	m.power.book.dynamo += gets
+}
+
 @(private)
 in_cranks :: proc "contextless" (m: ^Machine, d: ^Design) -> (sum: f64) {
 	for c in m.cranks do sum += d.shaft.heavier * c.speed * c.speed / 2

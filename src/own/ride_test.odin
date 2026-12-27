@@ -283,7 +283,7 @@ hold_moveup_then_land :: proc(t:^testing.T) {
 leave_loaded_ride :: proc(t:^testing.T) {
     total :: proc(m:^Ride)->f64 {
         p:=&m.machine.power
-        sum:=walker.stored(p,&m.design.power)+p.book.motors+p.book.legs+p.book.rounding
+        sum:=walker.stored(p,&m.design.power)+p.book.motors+p.book.legs+p.book.rounding-p.book.dynamo
         for lost in p.book.lost do sum+=lost
         return sum
     }

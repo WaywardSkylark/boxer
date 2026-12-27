@@ -11,7 +11,7 @@ import "../lib/physics"
 @(private = "file")
 engine_side :: proc(m: ^Machine, d: ^Design) -> (sum: f64) {
 	s := &m.shaft
-	sum = stored_in_shaft(s, &d.shaft) + in_cranks(m, d) + m.swung + s.book.rounding
+	sum = stored_in_shaft(s, &d.shaft) + in_cranks(m, d) + m.swung + m.levered + m.power.book.dynamo + s.book.rounding
 	for l in s.book.lost do sum += l
 	for &c in m.cams do sum += in_cam(&c, &d.cam) + c.given + c.rounding
 	return
@@ -29,8 +29,9 @@ walks_on_cranks :: proc(t: ^testing.T) {
 		go(t, &y, {}, 30)
 		start := go(t, &y, {move = {1, 0}}, 420)
 		bend := go(t, &y, {move = {1, 0}, look = {0.5, 0}}, 240)
+		turns := y.m.shaft.speed * 9.5493
 		halt(t, &y)
-		log.infof("%v kg of cargo: %.2f m/s, leans %.1f degrees, fuel %.0f J, clutch %.0f J, cranks gave %.0f J", cargo, start.last, max(start.tilt, bend.tilt), d.shaft.fuel - y.m.shaft.fuel, y.m.shaft.book.lost[.Clutch], y.m.swung)
+		log.infof("%v kg of cargo: %.2f m/s, leans %.1f degrees; fuel %.0f J, from the battery %.0f; to the hips by cranks %.0f and levers %.0f, to the knees %.0f; %.0f turns a minute", cargo, start.last, max(start.tilt, bend.tilt), d.shaft.fuel - y.m.shaft.fuel, battery - stored(&y.m.power, &d.power), y.m.swung, y.m.levered, y.m.cams[0].given + y.m.cams[1].given, turns)
 		testing.expect(t, !start.fell && !bend.fell && start.last > 1.1)
 		testing.expect(t, abs(engine_side(&y.m, &d) - first) < 1e-3)
 		testing.expect(t, missing(&y.m.power, &d.power, battery) < 1e-9)

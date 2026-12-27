@@ -72,7 +72,8 @@ Machine :: struct {
 	cranks: [LEGS]Crank,
 	cams:   [LEGS]Cam,
 	order:  Shaft_Order,  // of the shaft, for the next step. The gear is the rider's
-	swung:  f64,          // joules the cranks gave the hips, less what they got back
+	swung:  f64,          // joules the cranks gave the hips, less what they got back,
+	levered: f64,         // and the levers there
 	placed: Placed,
 }
 
@@ -330,11 +331,15 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 				continue
 			}
 			// Crank and lever sit one behind the other: the same torque goes through both, and the lever does the rest of the work.
-			by_crank := cranked[leg] if joint == .Forward else 0
-			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules - by_crank, f64(state.motor) * joules, dt)
+			if joint == .Forward && d.shaft.watts > 0 {
+				work_lever(m, d, f64(state.work.motor) * joules - cranked[leg])
+				continue
+			}
+			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
 			warm_step(&d.warm, &m.warm[leg][joint], heat, dt)
 		}
 	}
+	if d.shaft.watts > 0 do charge(m, d, dt)
 	if .Slide in m.has do after_step(&m.power, &d.power, lengths, work)
 	compress(&m.power, &d.power, dt)
 }

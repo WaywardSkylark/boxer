@@ -10,6 +10,7 @@ package walker
 Cam_Def :: struct {
 	stiff:   f64,          // newton metres for each radian
 	fastest: f64,          // of the cam, radians a second
+	calm:    f64,          // the part of the way it goes in a step while the leg carries
 	gives:   f64,          // the part of the work that gets through, either way
 }
 // Plain values, part of the machine.
@@ -40,6 +41,8 @@ turn_cam :: proc "contextless" (m: ^Machine, d: ^Design, leg: int, pose: ^Pose, 
 	most := d.joints[.Knee].motor.torque
 	to := bend + speed * dt + clamp(torque, -most, most) / d.cam.stiff
 	from := c.rest
+	// Carrying, it follows calmly: each trembling of the wish would cost the shaft.
+	if .Knee in pose.free do to = from + (to - from) * d.cam.calm
 	way := clamp(to - from, -d.cam.fastest * dt, d.cam.fastest * dt)
 	c.rest = from + way
 	costs := in_cam(c, &d.cam) - had

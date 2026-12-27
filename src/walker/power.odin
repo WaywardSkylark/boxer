@@ -86,6 +86,7 @@ Book :: struct {
 	motors, legs: f64,          // given to the bodies, less what those gave back
 	lost:         [Loss]f64,    // each only grows, but .Stops, where a motor that presses gets back what it gives, and .Give within a landing
 	rounding:     f64,          // air and catch work within a solver step
+	dynamo:       f64,          // came into the battery from an engine
 }
 
 Leg_Order :: struct {
