@@ -109,7 +109,7 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     if work.step>0 {
         // The things in a step of their own: the file is no longer in temporary memory.
         defer e.took+=time.tick_since(from)
-        e.things,e.why=things_load((cast(^Ready)work.user).world,work.cell,v.ground.size,work.memory)
+        e.things,e.why=things_load((cast(^Ready)work.user).world,work.cell,v.ground.size,work.memory,lists=v.things.world.def.lists)
         return e.things!=nil ? .Done : .Failed
     }
     defer e.took=time.tick_since(from)
@@ -186,8 +186,8 @@ bad_list :: proc(errors:^core.Errors,name:string)->core.Kind {
 }
 
 // Nothing to do for a map without a list. After start, because the base has to be there, and before the
-// level is complete, because of the materials. Draws only when given the game and its renderer.
-start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false,game:^ms.Game=nil,gpu:^render.Renderer=nil)->core.Kind {
+// level is complete, because of the materials. Draws only when given the game and its renderer. `lists`: nil is Boxer's own.
+start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false,game:^ms.Game=nil,gpu:^render.Renderer=nil,lists:^things.Lists=nil)->core.Kind {
     path:=fmt.tprintf("maps/%s.list",s.path)
     f,found:=files.open(fs,path)
     if !found do return .None
@@ -257,11 +257,11 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
         v.things.world=new(things.World)
         low,high:=cells.Cell{i32(from),i32(from)},cells.Cell{i32(from+count-1),i32(from+count-1)}
         floor:=s.space.world.models[0].bounds[0].z-1024
-        if err:=things.init(v.things.world,{size=f32(size),low=low,high=high,floor=floor,room=min(total,10000)+128});err!=.None {
+        if err:=things.init(v.things.world,{size=f32(size),low=low,high=high,floor=floor,room=min(total,10000)+128,lists=lists});err!=.None {
             return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: things, %v.",s.path,err))
         }
         s.space.things=&v.things
-        if game!=nil do start_look(&v.look,game) or_return
+        if game!=nil do start_look(&v.look,game,v.things.world.def.lists) or_return
     }
     if gpu!=nil {
         v.paint.game,v.paint.gpu=game,gpu

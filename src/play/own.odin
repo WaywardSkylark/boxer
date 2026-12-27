@@ -4,7 +4,6 @@ package play
 import "core:fmt"
 import "core:mem"
 import "core:os"
-import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl3"
 import c "../console"
@@ -80,6 +79,10 @@ own_settings :: proc(p:^Program)->core.Kind {
         own.ride_button(&owner(con.host).own.session)
         return .None
     })
+    c.register(con,"callride",proc(con:^c.Console,args:[]string)->core.Kind {
+        own.call_button(&owner(con.host).own.session)
+        return .None
+    })
     c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
         p:=owner(con.host)
         if p.own.walking { p.own.session.noclip=!p.own.session.noclip }
@@ -106,35 +109,40 @@ own_settings :: proc(p:^Program)->core.Kind {
 }
 
 // Fill holes in the package defaults. A user's later unbind stays unbound.
-// `added`: only the keys that came with this one of KEYS or later.
-own_bindings :: proc(h:^sh.Shell,added:=0) {
-    NEW :: [?]string{"savemoment","gotomoment","ride"} // since 1
+// `since`: only the keys that came with this one of KEYS or later.
+own_bindings :: proc(h:^sh.Shell,since:=0) {
+    came_with :: proc(cmd:string)->int {
+        switch cmd {
+        case "savemoment","gotomoment","ride": return 1
+        case "callride": return 2
+        }
+        return 0
+    }
     for pair in ([][2]string{
         {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
         {"F5","savemoment"},{"F9","gotomoment"},{"PAD0_DPAD_LEFT","savemoment"},{"PAD0_DPAD_RIGHT","gotomoment"},
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
-        {"e","ride"},{"PAD0_X","ride"},
+        {"e","ride"},{"PAD0_X","ride"},{"c","callride"},{"PAD0_Y","callride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
         {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
         {"PAD0_RIGHTSTICK_LEFT","+left"},{"PAD0_RIGHTSTICK_RIGHT","+right"},
     }) {
-        new:=NEW
-        if added>0 && !slice.contains(new[:],pair[1]) do continue
+        if came_with(pair[1])<since do continue
         k:=sh.key_number(pair[0])
         if h.bindings[k]=="" do sh.bind_key(h,k,pair[1])
     }
 }
 
 // A saved profile unbinds all keys first, so what is new since it was written would have none.
-KEYS :: "1"
+KEYS :: "2"
 new_bindings :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     c.get(con,"in_knownKeys","0",c.ARCHIVE) or_return
     if get(p,"in_knownKeys")==KEYS do return .None
-    own_bindings(&p.shell,1)
+    own_bindings(&p.shell,number(p,"in_knownKeys")+1)
     _,kind:=c.set(con,"in_knownKeys",KEYS,.Engine)
     return kind
 }

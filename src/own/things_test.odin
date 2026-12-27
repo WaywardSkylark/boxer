@@ -200,7 +200,7 @@ list_for_the_picture :: proc(t:^testing.T) {
     defer close(&y)
     l:Things_Look
     defer { delete(l.places); delete(l.groups) }
-    l.models={5,0,7,9} // the barrel has none
+    for id,i in ([4]i32{5,0,7,9}) do l.models[i]=id // the barrel has none
     for ms in ([?]int{16,17,16,7}) do tick(t,&y,{ms=ms})
     list_things(&y.o,&l)
     testing.expect(t,len(l.groups)==3 && len(l.places)==3)
@@ -244,8 +244,8 @@ push_evenly :: proc(t:^testing.T) {
 
 @(test)
 ground_kinds :: proc(t:^testing.T) {
-    testing.expect(t,ground_friction("textures/ground/gravel")==0.5)
-    testing.expect(t,ground_friction("textures/ground/wet_earth")==0.25)
-    testing.expect(t,ground_friction("textures/ground/hard")==0.8)
-    testing.expect(t,ground_friction("other")==0.8)
+    testing.expect(t,things.friction_of("textures/ground/gravel")==0.5)
+    testing.expect(t,things.friction_of("textures/ground/wet_earth")==0.25)
+    testing.expect(t,things.friction_of("textures/ground/hard")==0.8)
+    testing.expect(t,things.friction_of("other")==0.8)
 }
