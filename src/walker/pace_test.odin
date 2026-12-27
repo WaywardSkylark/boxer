@@ -63,10 +63,16 @@ TURN :: Pace{"turning on the spot", {look = {1, 0}}, 0}
 LEFT :: Pace{"to the left", {move = {0, 1}}, 0}
 @(private = "file")
 RIGHT :: Pace{"to the right", {move = {0, -1}}, 0}
+@(private = "file")
+FULL_LEFT :: Pace{"full, turning left", {move = {1, 0}, look = {1, 0}}, 0}
+@(private = "file")
+FULL_RIGHT :: Pace{"full, turning right", {move = {1, 0}, look = {-1, 0}}, 0}
+@(private = "file")
+BACK_LEFT :: Pace{"backwards, turning left", {move = {-1, 0}, look = {1, 0}}, 0}
 
 @(test)
 paces_on_knees :: proc(t: ^testing.T) {
-	paces(t, .Knee, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, {"full, turning right", {move = {1, 0}, look = {-1, 0}}, 0}, {"backwards, turning left", {move = {-1, 0}, look = {1, 0}}, 0}})
+	paces(t, .Knee, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, FULL_RIGHT, BACK_LEFT})
 }
 @(test)
 paces_on_when_pushed :: proc(t: ^testing.T) {
@@ -77,10 +83,10 @@ paces_on_when_pushed :: proc(t: ^testing.T) {
 paces_on_flat_soles :: proc(t: ^testing.T) {
 	paces(t, .Knee_On_Boards, {STILL, HALF, FULL, BACK, TURN})
 }
-// Not here, as it still falls: faster than 0.9 m/s, turning while it goes, and flat soles.
+// Not here, as it still falls: faster than 1 m/s, sharper turns at that speed, and flat soles.
 @(test)
 paces_on_hocks :: proc(t: ^testing.T) {
-	paces(t, .Hock, {STILL, HALF, BACK, TURN, LEFT, RIGHT})
+	paces(t, .Hock, {STILL, HALF, FULL, BACK, TURN, LEFT, RIGHT, FULL_LEFT, FULL_RIGHT, BACK_LEFT, {"half, turning left", {move = {0.5, 0}, look = {1, 0}}, 0}, {"full, to the left too", {move = {1, 1}}, 0}})
 }
 
 // Saved in the middle of a step and loaded into another world: from there the same to the bit.

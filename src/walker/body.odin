@@ -82,6 +82,7 @@ Pose :: struct {
 	order:  Leg_Order,
 	drags:  [Joint]f64,       // a damper beside the motor, newton metres for each radian a second. Not the slider's
 	unhook: bool,             // the catch keeps the coil wound
+	tied:   bool,             // two rods hold the hock at `at`, beside its motor's torque
 }
 
 // Only of parts and joints that it has.
@@ -273,6 +274,12 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 				side := math.sign(f64(state.position))
 				stiff, rest := before_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), side * f64(state.speed), pose.unhook, dt)
 				drive.stiffness, drive.rest = f32(stiff) * metre * metre, f32(side * rest)
+			}
+			if joint == .Hock && pose.tied {
+				rods, coil := f32(RODS) * metre * metre, drive.stiffness
+				drive.rest = (rods * f32(pose.at[joint]) + coil * drive.rest) / (rods + coil)
+				drive.stiffness = rods + coil
+				drive.damping += f32(RODS_DAMPING) * metre * metre
 			}
 		}
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return

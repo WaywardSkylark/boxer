@@ -88,7 +88,7 @@ hold_up :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, weight, mo
 // The torque with which the knee presses the ground away with this force along the leg.
 @(private)
 press_down :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, force: f64, pose: ^Pose) {
-	AHEAD :: 1.0 / 60        // seconds until the hock is there
+	STEP :: 1.0 / 60
 	is: [Joint]f64
 	for joint in m.has do is[joint] = f64((physics.state_of(w, joint_number(m, leg, joint)) or_else {}).position)
 	forward, knee, hock := is[.Forward], is[.Knee], is[.Hock]
@@ -104,6 +104,16 @@ press_down :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, force: 
 	at_knee := shin + shank
 	pose.torque[.Knee] = pose.torque[.Ankle] - (at_knee.z * push.x - at_knee.x * push.z)
 	pose.free += {.Knee}
-	// Two joints could fold with the ankle staying where it is. So the hock keeps to the knee, with whatever that takes.
-	if .Hock in m.has do pose.at[.Hock] = -(knee + AHEAD * f64((physics.state_of(w, joint_number(m, leg, .Knee)) or_else {}).speed))
+	if .Hock not_in m.has do return
+	// Two joints could fold with the ankle staying where it is. So the hock's motor carries its part, and rods hold it to the knee.
+	// Their damper is on the hock alone: it lags by as much as is added here.
+	turns := f64((physics.state_of(w, joint_number(m, leg, .Knee)) or_else {}).speed)
+	pose.torque[.Hock] = pose.torque[.Ankle] - (shank.z * push.x - shank.x * push.z)
+	pose.free += {.Hock}
+	pose.at[.Hock] = -(knee + (STEP + RODS_DAMPING / RODS) * turns)
+	pose.tied = true
 }
+
+// Of the rods between knee and hock: newton metres for each radian, and for each radian a second. With 5000 it still falls.
+@(private)
+RODS, RODS_DAMPING :: 60e3, 1e3
