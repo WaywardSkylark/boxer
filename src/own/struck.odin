@@ -15,10 +15,12 @@ Struck :: struct {
     shift:move.Vec, // how far from the walk's place that has brought it
     lately:move.Vec, // the same, dying away in a sixth of a second: being shoved costs the footing too
     blow:move.Vec, // the speed they gave, for whoever wants to show or hear it
-    apart:int, // steps for which the player isn't in the physics world, because they have just left something they were on
+    apart:bool, // they have just left something they were on, and aren't in the physics world until they are clear of it
 }
 
 PLAYER_MASS :: 75 // kg
+PLAYER_HALF :: move.Vec{14,14,28} // a little slimmer than the player, and as high: touching is the walk's affair. What lies on their head presses this onto the ground
+PLAYER_RAISED :: move.Vec{0,0,4} // its middle above the player's place
 PLAYER_BOUNCE :: 0.2 // what hits them leaves them again, or a leg would shove them along
 MOST_FROM_BLOWS :: 8*things.METRE // units a second: no blow makes the player faster than this
 AT_REST :: 6 // units a second. What moves less than this gives no blow, or the player would tremble beside it
@@ -32,8 +34,8 @@ loose_for :: proc(speed:f32)->int { return speed<LOOSE_FROM ? 0 : int(min(speed*
 
 @(private)
 make_player :: proc(o:^Things,s:^move.State)->things.Error {
-    half:=move.Vec{14,14,28} // a little slimmer than the player, and as high: touching is the walk's affair. What lies on their head presses this onto the ground
-    shapes:=[1]physics.Shape{{solid=physics.Box{half},place={at={0,0,4},turn=1},density=PLAYER_MASS/(8*half.x*half.y*half.z),friction=0.2,bounce=PLAYER_BOUNCE}}
+    half:=PLAYER_HALF
+    shapes:=[1]physics.Shape{{solid=physics.Box{half},place={at=PLAYER_RAISED,turn=1},density=PLAYER_MASS/(8*half.x*half.y*half.z),friction=0.2,bounce=PLAYER_BOUNCE}}
     oops:physics.Error
     o.player,oops=physics.create(&o.world.bodies,{number=PLAYER,kind=.Free,place={at=s.pos,turn=1},shapes=shapes[:]})
     o.struck.at,o.struck.hit,o.struck.shift=s.pos,false,{}
