@@ -84,11 +84,13 @@ mule_climbs_in_first_gear :: proc(t: ^testing.T) {
 		y.m.order.gear = 0
 		go(t, &y, {}, 60)
 		r := go(t, &y, {move = {1, 0}}, 300)
-		slowest := 1.0
+		slowest, had := 1.0, y.m.power.battery
 		for i := 0; i < 30 && !r.fell; i += 1 {
 			r = go(t, &y, {move = {1, 0}}, 10)
 			slowest = min(slowest, y.m.shaft.speed / d.shaft.cruise)
 		}
+		drain := (had - y.m.power.battery) / 5
+		testing.expectf(t, drain < 300, "%v degrees up: the dynamo doesn't keep up, %.0f W from the battery", up, drain)
 		speed := linalg.length(feel(&y.m, &y.w, &y.d, METRE).speed.xy)
 		testing.expectf(t, !r.fell && slowest > 0.8 && speed > 0.6 && speed < 1.05, "%v degrees up: fell %v, %.2f m/s, the engine down to %.2f", up, r.fell, speed, slowest)
 	}

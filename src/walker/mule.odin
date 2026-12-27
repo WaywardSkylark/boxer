@@ -36,7 +36,7 @@ MULE :: Design {
 	shaft   = {
 		fuel = 10.8e6, watts = 12e3, idle = 94.2, rated = 314.2, fastest = 377, inertia = 0.05, drag = 4,
 		usable = 2, gears = {62, 50, 32}, shift = 0.25, train = 0.9, clutch = 2000, band = 3000, heavier = 10, cruise = 314.2,
-		paces = MULE_GEARS, levers = 0.85, dynamo = 2000, charges = 0.85,
+		paces = MULE_GEARS, levers = 0.85, dynamo = 4000, charges = 0.85,
 	},
 	cam     = {stiff = 4000, fastest = 25, calm = 0.4, gives = 0.85},
 	buttons = {boost = 0.12, bend = 0.5, crouched = 0.6, dip = 0.12, sinks = 0.45, push = 0.008, leap = 3, duration = 0.12, rises = 1.1, damping = 0.5, both = true},

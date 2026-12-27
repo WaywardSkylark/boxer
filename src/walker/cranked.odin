@@ -56,8 +56,9 @@ work_lever :: proc "contextless" (m: ^Machine, d: ^Design, work: f64) {
 // A battery that isn't full holds the engine back a bit.
 @(private)
 charge :: proc "contextless" (m: ^Machine, d: ^Design, dt: f64) {
-	if m.shaft.speed < 0.97 * d.shaft.cruise do return     // not while it labours
-	gets := clamp(d.power.battery - m.power.battery, 0, d.shaft.dynamo * dt)
+	// Less and less when it labours, and nothing before it dies.
+	share := clamp((m.shaft.speed / d.shaft.cruise - 0.85) / 0.12, 0, 1)
+	gets := clamp(d.power.battery - m.power.battery, 0, d.shaft.dynamo * share * dt)
 	draw(&m.shaft, &d.shaft, gets, d.shaft.charges)
 	m.power.battery += gets
 	m.power.book.dynamo += gets
