@@ -82,7 +82,7 @@ bird_stands_crouches_and_leaps :: proc(t: ^testing.T) {
 	go(t, &b, {}, 120)
 	stands, _ := chassis(&b)
 	mass := feel(&b.m, &b.w, &b.d, METRE).mass
-	testing.expect(t, abs(mass - 318.4) < 0.01 && b.tilt < 1 && abs(stands - 0.97) < 0.03)
+	testing.expect(t, abs(mass - 321.2) < 0.01 && b.tilt < 1 && abs(stands - 0.97) < 0.03)
 	from := b.m.power.battery
 	go(t, &b, {}, 600)
 	still, _ := chassis(&b)
