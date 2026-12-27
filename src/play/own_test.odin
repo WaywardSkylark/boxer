@@ -116,4 +116,13 @@ side_bindings :: proc(t:^testing.T) {
     testing.expect(t,c.execute(con)==.None && !h.buttons[.Sideleft].active)
     sh.bind_key(h,one,"")
     testing.expect(t,new_bindings(p)==.None && h.bindings[one]=="")
+    // What the package's default.cfg binds must not hide a new control.
+    for since in ([]string{"0","1","2"}) {
+        for k in 0..<len(h.bindings) do sh.bind_key(h,k,"")
+        for pair in ([][2]string{{"c","+movedown"},{"MOUSE1","+attack"},{"MOUSE2","+moveup"},{"SPACE","+moveup"}}) do sh.bind_key(h,sh.key_number(pair[0]),pair[1])
+        c.set(con,"in_knownKeys",since,.Engine)
+        testing.expect(t,new_bindings(p)==.None)
+        testing.expect(t,h.bindings['r']=="callride" && h.bindings['c']=="+movedown" && h.bindings[sh.key_number("PAD0_Y")]=="callride")
+        testing.expect(t,h.bindings[one]=="+sideleft" && h.bindings[two]=="+sideright")
+    }
 }

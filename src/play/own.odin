@@ -114,8 +114,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
     came_with :: proc(cmd:string)->int {
         switch cmd {
         case "savemoment","gotomoment","ride": return 1
-        case "callride": return 2
-        case "+sideleft","+sideright": return 3
+        case "callride","+sideleft","+sideright": return 3
         }
         return 0
     }
@@ -127,7 +126,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
         {"PAD0_LEFTTRIGGER","+sideleft"},{"PAD0_RIGHTTRIGGER","+sideright"},
         {"MOUSE1","+sideleft"},{"MOUSE2","+sideright"},
-        {"e","ride"},{"PAD0_X","ride"},{"c","callride"},{"PAD0_Y","callride"},
+        {"e","ride"},{"PAD0_X","ride"},{"r","callride"},{"PAD0_Y","callride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
         {"PAD0_RIGHTSTICK_UP","+lookup"},{"PAD0_RIGHTSTICK_DOWN","+lookdown"},
@@ -138,7 +137,8 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         old:=h.bindings[k]
         if old!="" {
             switch pair[0] {
-            case "PAD0_LEFTTRIGGER","MOUSE2": if !c.same(old,"+zoom") do continue
+            // The package's defaults have jump on the right button too.
+            case "PAD0_LEFTTRIGGER","MOUSE2": if !c.same(old,"+zoom") && !(pair[0]=="MOUSE2" && c.same(old,"+moveup")) do continue
             case "PAD0_RIGHTTRIGGER","MOUSE1": if !c.same(old,"+attack") do continue
             case: continue
             }
