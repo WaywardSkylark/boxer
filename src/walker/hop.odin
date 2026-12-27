@@ -25,8 +25,7 @@ Hop :: struct {
 	trails: [3]f64,  // where the foot that pushed was under its hip as it let go
 }
 
-// Ask for one, 1 is as high as it can. Does nothing for a machine that isn't walking. It should have gone low and slower for a few
-// steps before, as with the button held: out of full stride it falls.
+// Ask for one, 1 is as high as it can. Does nothing for a machine that isn't walking.
 leap_off :: proc "contextless" (m: ^Machine, d: ^Design, how: f64) {
 	if d.hop.push > 0 && m.gait.walks && !m.gait.last && m.hop.now == .Walks do m.hop.wants = clamp(how, 0, 1)
 }
