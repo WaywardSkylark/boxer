@@ -94,6 +94,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	}
 	if loading(m, w, d, wish, dt, metre, &f, &poses) do return
 	if !g.walks {
+		m.assist = {}
 		still := wish.move == 0 && wish.look.x == 0
 		// Nor while it still bounces from a landing.
 		carried := (m.record.load[0] + m.record.load[1]) / (f.mass * GRAVITY)
@@ -117,8 +118,14 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		if is < over - 0.02 do return stand(m, w, d, metre, over * side * eased(g.time / LEAN))
 		begin(g, &f, g.stance)
 	}
-	if m.run.runs || starts_to_run(m, w, d, &f, wish, metre) {
-		if running, runs := run(m, w, d, &f, wish, dt, metre); runs do return running
+	return assisted(m, w, d, &f, wish, dt, metre)
+}
+
+@(private)
+stride :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+	g := &m.gait
+	if m.run.runs || starts_to_run(m, w, d, f, wish, metre) {
+		if running, runs := run(m, w, d, f, wish, dt, metre); runs do return running
 	}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
@@ -192,7 +199,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		v += clamp(want[i] - v, -most, most)
 	}
 	released := want == 0 && wish.look.x == 0
-	return walk(m, w, d, &f, g.speed == 0 && g.turning == 0, released, dt, metre)
+	return walk(m, w, d, f, g.speed == 0 && g.turning == 0, released, dt, metre)
 }
 
 // Count only a force the ground has actually supplied. A lightly grazing

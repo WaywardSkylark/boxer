@@ -31,6 +31,7 @@ Ride :: struct {
     down:bool, // it fell and only lies there, until it is set up
     lying:int, // steps since then
     wish:walker.Wish,
+    bend:f64, // radians the triggers turned the heading during this picture
     turns:bool, // it was asked to look where the player looks, and doesn't yet
     pressed,called:bool, // the buttons, since the last picture
     refused:i32, // milliseconds to go on saying that there is no room
@@ -136,8 +137,16 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     if forward>0 do r.wish.move.x=min(forward/WALKS,1)
     r.wish.load=clamp(f64(cmd.upmove)/127,0,1)
     look(s,h,r)
+    r.bend=0
     if after(o,&s.player,{ms=ms,noclip=true})!=.None do s.valley.broken=true
     if !r.here { r.on=false; return true }
+    // Follow only the part steered with the feet. The rider can
+    // still look around, with the same lead over the machine.
+    if r.bend!=0 {
+        angle:=f32(math.to_degrees(r.bend))
+        s.yaw+=angle
+        h.angles.y+=angle
+    }
     sit(s,r,ms)
     return true
 }
@@ -321,7 +330,10 @@ ride_before :: proc(o:^Things) {
     DT :: 1.0/things.STEPS_A_SECOND
     m,w,d:=&r.machine,&o.world.bodies,&r.design
     poses:[walker.LEGS]walker.Pose
-    if !r.down { poses=walker.steer(m,w,d,r.wish,DT,METRE) }
+    if !r.down {
+        poses=walker.steer(m,w,d,r.wish,DT,METRE)
+        if r.on do r.bend+=m.assist.turn*DT
+    }
     else do for &p in poses do p={free={.Sideways,.Turn,.Forward,.Slide,.Ankle},order={lock=true}} // no motor does anything
     if walker.before(m,w,d,&poses,DT,METRE)!=.None do r.down=true
 }
