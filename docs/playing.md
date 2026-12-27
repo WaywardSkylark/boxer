@@ -1,30 +1,5 @@
 # Running a game
 
-## Blast Hall
-
-Choose **Maps → Blast Hall** in Boxer, or run `boxer +map blast_hall`
-with the base and test map packages. Press **F5** before firing. **F9**
-restores the saved positions, clears shots and releases anything held.
-D-pad left and right save and restore too.
-
-| On foot | Keyboard and mouse | Gamepad |
-|---|---|---|
-| Select rocket launcher or grab tool | 1 or 2 | Right shoulder cycles |
-| Fire or throw | Left click | Right trigger |
-| Grab or release gently | Middle click | Left trigger |
-| Pull closer or move farther while using grab | Wheel up or down | D-pad up or down |
-
-Aim down, jump and fire together to reach the ledges. Carry speed into
-the jump to cross the gap between the two platforms. Rockets repeat every
-0.8 seconds while held. They push without doing damage. The three crate
-types weigh 18, 40 and 160 kg. Try the shelf, drums and moving lift too.
-
-The grab tool reaches 20 m. A wall can break the hold. The console settings
-`cg_grabMass` (300 kg), `cg_grabForce` (12000 N), `cg_grabSpeed` (10 m/s)
-and `cg_grabThrow` (800 N·s) tune the pull and throw. Heavier objects drag.
-Use **R** or **Y** to call a machine. Try `cg_grabMass 1000` to right a
-fallen machine. Once mounted, the triggers control the machine again.
-
 ## Launch options
 
 Start the program without arguments to open the menu, or add any of these
@@ -56,6 +31,31 @@ command-line settings. `+safe` or `+cvar_restart` skips `q3config.cfg`.
 Set `+set fs_homepath` to a writable profile directory to load its configs
 and allow home writes such as `baseq3/games.log`. Without it, the server
 reads the installation and disables home writes.
+
+## Blast Hall
+
+Choose **Maps → Blast Hall** in Boxer, or run `boxer +map blast_hall`
+with the base and test map packages. Press **F5** before firing. **F9**
+restores the saved positions, clears shots and releases anything held.
+D-pad left and right save and restore too.
+
+| On foot | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Select rocket launcher or grab tool | 1 or 2 | Right shoulder cycles |
+| Fire or throw | Left click | Right trigger |
+| Grab or release gently | Middle click | Left trigger |
+| Pull closer or move farther while using grab | Wheel up or down | D-pad up or down |
+
+Aim down, jump and fire together to reach the ledges. Carry speed into
+the jump to cross the gap between the two platforms. Rockets repeat every
+0.8 seconds while held. They push without doing damage. The three crate
+types weigh 18, 40 and 160 kg. Try the shelf, drums and moving lift too.
+
+The grab tool reaches 20 m. A wall can break the hold. The console settings
+`cg_grabMass` (300 kg), `cg_grabForce` (12000 N), `cg_grabSpeed` (10 m/s)
+and `cg_grabThrow` (800 N·s) tune the pull and throw. Heavier objects drag.
+Use **R** or **Y** to call a machine. Try `cg_grabMass 1000` to right a
+fallen machine. Once mounted, the triggers control the machine again.
 
 ### Package downloads
 
