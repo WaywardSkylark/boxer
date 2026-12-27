@@ -33,7 +33,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	beat := beat
 	if m.gait.walks && base.gait.slant > 0 {
 		if leans, _, stood := surface_under(m, w, f.ankles[m.gait.stance], 0, metre, group = {m.first, m.first + BODIES}); stood {
-			sooner := (base.gait.beat - base.gait.slant) * min(abs(linalg.dot(leans, f.left)) / ACROSS, 1)
+			sooner := (base.gait.beat - base.gait.slant) * min(linalg.length(leans.xy) / ACROSS, 1)
 			beat.left, beat.whole = beat.left - sooner, beat.whole - sooner
 		}
 	}
@@ -153,6 +153,10 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	}
 	m.record.carries, m.record.press = carries, {press, edge}
 	off := linalg.dot(ahead, f.left)
+	// Down a slope the front edge of a flat foot hangs lower: touching the ground midway costs the next step its strength.
+	// Half of that in height is enough, all of it costs a loaded machine a quarter of its speed.
+	lift := d.gait.lift
+	if d.flat do lift += max(-linalg.dot(grade, ahead) * math.sign(g.speed.x), 0) * d.parts[.Foot].half.x / 2
 	calm := min(STEADY, d.gait.calm * nods(d) / f.mass) if d.gait.calm > 0 else STEADY
 	for &pose, leg in poses {
 		if leg == other && g.off {
@@ -160,7 +164,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 			smooth := math.lerp(part * part * (3 - 2 * part), part, 0.6 * hurry)
 			at := g.from + (g.to - g.from) * smooth
 			half := (2 * part - 1) * (2 * part - 1)
-			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + d.gait.lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
+			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
 			pose.speed = 12 + 4 * hurry
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
 			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
@@ -189,8 +193,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		}
 		pose.torque[.Ankle] = press * load
 		length := linalg.length(knee - ankle)
-		// As high over the ground in the middle: across a slope one leg is longer than the other.
-		tall := d.gait.tall - m.hop.below + across * linalg.dot(f.middle - ankle, left)
+		// As high over the ground in the middle: on a slope one leg is longer than the other.
+		tall := d.gait.tall - m.hop.below + (linalg.dot(leans, f.middle - ankle) if stood else 0)
 		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (tall - (knee.z - ankle.z)) - d.damping * f.speed.z))
 		press_down(m, w, d, leg, max(up, 0) * length / max(knee.z - ankle.z, 0.3), &pose)
 	}

@@ -46,7 +46,7 @@ Gait_Def :: struct {
 	apart:          f64,       // each foot's distance from the middle, 0: right under the hips,
 	slides:         f64,       // and metres the standing foot may slide in a step before it goes slower. 0: it doesn't mind
 	evens:          f64,       // on knees, of what a step lacks aside the next foothold makes up for so much. 0 where the feet see to that themselves
-	slant:          f64,       // on knees, seconds for a step across a slope, where a longer one rocks more and more. 0: as elsewhere
+	slant:          f64,       // on knees, seconds for a step on a slope, where a longer one rocks more and more. 0: as elsewhere
 	calm:           f64,       // on knees, nodding is damped by no more than so much a second of the chassis' inertia. 0: by its weight only
 }
 
