@@ -188,20 +188,46 @@ ways :: proc "contextless" (l: ^Leg_Def, s: ^Shape, point: V3) -> (j: [TURNS]V3)
 	return
 }
 
+// The joints' speeds that move `home` so. No joint has to rush for a way the leg can hardly go.
+@(private)
+spins_for :: proc(l: ^Leg_Def, s: ^Shape, speed: V3) -> (spins: [TURNS]f64) {
+	j := ways(l, s, s.home)
+	m := M3(2e-3 * l.reach * l.reach)
+	for k in 0 ..< l.carries do m += linalg.outer_product(j[k], j[k])
+	x := linalg.inverse(m) * speed
+	for k in 0 ..< l.carries do spins[k] = linalg.dot(j[k], x)
+	return
+}
+
 // Bends the leg so that `home` comes to this place, from the angles it has. Both in the body as drawn. `level` is what the ground's
 // up is there, for a flat foot. Gives how far it still is.
-bring :: proc(b: ^Body, l: ^Leg_Def, angles: ^[TURNS]f64, to, level: V3, rounds := 4) -> (s: Shape, off: f64) {
+bring :: proc(b: ^Body, l: ^Leg_Def, angles: ^[TURNS]f64, to, level: V3, rounds := 4, back := 0.0) -> (s: Shape, off: f64) {
 	s = shape_of(b, l, angles^)
-	for _ in 0 ..< rounds {
+	for round in 0 ..< rounds {
 		e := to - s.home
-		if linalg.length(e) < 1e-4 do break
+		if round > 0 && linalg.length(e) < 1e-4 do break
 		j := ways(l, &s, s.home)
+		// A straight leg has no way to get shorter that a small turn would show: bend it a little first, to where the joint has room.
+		if out := s.home - l.root; round == 0 && linalg.length(to - l.root) < linalg.length(out) - 5e-4 {
+			bends := false
+			for k in 0 ..< l.carries do if l.turns[k].link > 0 && linalg.dot(j[k], j[k]) > 1e-4 && abs(linalg.dot(j[k], out)) < 0.04 * linalg.length(j[k]) * linalg.length(out) {
+				middle := (l.turns[k].limits[0] + l.turns[k].limits[1]) / 2
+				angles[k] += 0.08 * math.sign(middle - angles[k])
+				bends = true
+			}
+			if bends {
+				s = shape_of(b, l, angles^)
+				e, j = to - s.home, ways(l, &s, s.home)
+			}
+		}
 		m := M3(1e-4)
 		for k in 0 ..< l.carries do m += linalg.outer_product(j[k], j[k])
-		x := linalg.inverse(m) * e
+		// In the air, of all ways to be there slowly to the one most like the drawing: `back` of what the joints can turn without moving the foot.
+		moves: V3
+		for k in 0 ..< l.carries do moves -= j[k] * (back * angles[k])
+		x := linalg.inverse(m) * (e - moves)
 		for k in 0 ..< l.carries {
-			// Of all ways to be there, the one most like the drawing.
-			angles[k] += clamp(linalg.dot(j[k], x), -0.3, 0.3)
+			angles[k] += clamp(linalg.dot(j[k], x) - back * angles[k], -0.3, 0.3)
 			angles[k] = clamp(angles[k], l.turns[k].limits[0], l.turns[k].limits[1])
 		}
 		s = shape_of(b, l, angles^)

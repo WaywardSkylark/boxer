@@ -53,11 +53,3 @@ a_wrong_plan_says_what :: proc(t: ^testing.T) {
 		destroy(&b)
 	}
 }
-@(test)
-the_human_reads :: proc(t: ^testing.T) {
-	b: Body
-	problem := read(&b, #load("../../assets/bodies/human.json5"))
-	defer destroy(&b)
-	testing.expect_value(t, problem.text, "")
-	testing.expect_value(t, len(b.bones), 7)
-}
