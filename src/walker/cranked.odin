@@ -71,7 +71,7 @@ in_cranks :: proc "contextless" (m: ^Machine, d: ^Design) -> (sum: f64) {
 }
 
 @(private)
-walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
 	tuned := base^
 	d := &tuned
 	if pace := d.shaft.paces[m.shaft.gear]; pace.forward > 0 do d.gait.beat, d.gait.forward = pace.beat, pace.forward
@@ -89,17 +89,18 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, w
 		beat = crank_beat(c, m.shaft.speed / d.shaft.gears[m.shaft.gear])
 	}
 	// The engine runs up first. Falling, it steps at once.
-	asks := wish.move != 0 || wish.look.x != 0 || m.buttons.time > 0 || !m.record.stands[0] || !m.record.stands[1]
+	wish := input
+	asks := wish.move != 0 || wish.look.x != 0 || wish.side != 0 || m.buttons.time > 0 || !m.record.stands[0] || !m.record.stands[1]
 	ready := m.shaft.speed > 0.9 * d.shaft.cruise
-	wish := wish
-	if !g.walks && !ready do wish.move, wish.look = {}, {}
+	if !g.walks && !ready do wish.move, wish.look, wish.side = {}, {}, {}
 	// A labouring engine makes shorter steps, before it dies.
 	if g.walks do wish.move *= clamp((m.shaft.speed / d.shaft.cruise - 0.6) / 0.25, 0, 1)
 	poses := pace(m, w, d, f, wish, beat, dt, metre)
 
-	// The engine keeps its turns while it walks, and runs up all the way for a leap.
+	// The engine keeps its turns while it walks, and runs up all the way for a leap, or for both triggers while it stands.
 	most := d.shaft.cruise if g.walks || asks else d.shaft.idle
-	hurry := clamp(wish.load, 0, 1)
+	hurry := clamp(input.load, 0, 1)
+	if !g.walks do hurry = max(hurry, clamp(min(input.side.x, input.side.y), 0, 1))
 	most += (d.shaft.fastest - most) * hurry
 	o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
 	o.clutch, o.band = 0, 0
