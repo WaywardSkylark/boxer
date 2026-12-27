@@ -20,6 +20,7 @@ one_leg_written_makes_eight :: proc(t: ^testing.T) {
 	problem := read(&b, transmute([]byte)string(EIGHT))
 	defer destroy(&b)
 	testing.expect_value(t, problem.text, "")
+	testing.expect_value(t, b.plan.pace, 1.4)
 	testing.expect_value(t, len(b.bones), 17)
 	mass: f64
 	sides: [3]f64

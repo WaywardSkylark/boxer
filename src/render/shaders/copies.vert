@@ -38,4 +38,7 @@ void main() {
     }
 #endif
     test = camera.options & 7u;
+#ifdef SUN
+    if (ambient.y<0.) { color=vec4(directed,1.); test=8u; }
+#endif
 }

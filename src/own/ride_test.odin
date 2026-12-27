@@ -30,6 +30,7 @@ ride_on :: proc(t:^testing.T,s:^Session,h:^sh.Shell,pictures:int,forward:i8=0,ri
             continue
         }
         input:=move.Input{ms=16,yaw=s.yaw,axes={f32(forward),f32(right),0}}
+        if following(s) do input.axes={}
         carry(s.space.things,&s.player,collision(&s.space))
         s.player=move.advance(s.player,input,collision(&s.space))
         testing.expect_value(t,after(s.space.things,&s.player,input),things.Error.None)

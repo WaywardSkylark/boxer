@@ -7,6 +7,7 @@ import "core:math"
 import "core:math/linalg"
 import "core:mem"
 import "core:slice"
+import "core:strings"
 import "../lib/cells"
 import "../lib/ecs"
 import "../lib/physics"
@@ -43,6 +44,7 @@ Ride :: struct {
     primed:bool, // the pump has filled the store at least once
     tucked:bool, // wait for both legs to extend before starting a walk
     lift:f64, // ram extension requested, metres
+    plan:int, // one-based room selection after the machines
     pressed,called:bool, // the buttons, since the last picture
     refused:i32, // milliseconds to go on saying that there is no room
 
@@ -97,21 +99,26 @@ call_button :: proc(s:^Session,name:string="")->bool {
     r:=ensure_ride(s)
     if r==nil || r.on do return false
     kind:=r.kind
+    p:=&s.space.things.plans
+    index:=0
     switch name {
-    case "":
+    case "": index=r.plan
     case "hare": kind=.Hare
     case "loader": kind=.Loader
     case "finch": kind=.Finch
     case "mule": kind=.Mule
     case "next":
-        switch r.kind {
-        case .Hare: kind=.Loader
-        case .Loader: kind=.Finch
-        case .Finch: kind=.Mule
-        case .Mule: kind=.Hare
+        if r.plan>0 || r.kind==.Mule {
+            if r.plan<len(p.names) do index=r.plan+1
+            else do kind=.Hare
+        } else {
+            kind=Ride_Kind(int(r.kind)+1)
         }
-    case: return false
+    case:
+        for item,i in p.names do if c.same(name,item) { index=i+1; break }
+        if index==0 do return false
     }
+    r.plan=index
     r.called,r.requested=true,kind
     return true
 }
@@ -158,6 +165,21 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     if o==nil || o.world==nil do return false
     r:=ensure_ride(s)
     if r==nil do return false
+    if r.plan>0 {
+        p:=&o.plans
+        if r.called {
+            why:=place_plan(s,h,r.plan-1)
+            delete(p.notice)
+            p.notice,p.until=strings.clone(why),s.time+2000
+            if why=="" do p.until=0
+        } else if r.pressed && p.live!=nil {
+            follow_plan(s,h,!following(s))
+        }
+        r.called,r.pressed=false,false
+        if following(s) do steer_plan(s,h,cmd,ms)
+        return false
+    }
+    if r.called do follow_plan(s,h,false)
     if s.valley!=nil && s.valley.room!=nil && !r.called && !r.here do return false
     r.refused=max(r.refused-i32(ms),0)
     // A direct call replaces even a distant save. Initial placement would clear the pending request.
