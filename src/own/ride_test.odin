@@ -419,7 +419,7 @@ keeps_the_seat_speed :: proc(t:^testing.T) {
 // It hops with somebody under it, close to a foot and further off: never into the ground, never faster than a blow may make them.
 @(test)
 struck_by_a_hop :: proc(t:^testing.T) {
-    any:=false
+    any,sum:=false,u64(0)
     for off in ([5]move.Vec{{0,0,0},{20,0,0},{-20,0,0},{0,40,0},{60,0,0}}) {
         r,h:=ride_begin(t)
         defer ride_end(r,h)
@@ -443,8 +443,10 @@ struck_by_a_hop :: proc(t:^testing.T) {
             testing.expect(t,s.player.pos.z>23)
         }
         any|=got>0
+        sum=hash.crc64_xz(mem.ptr_to_bytes(&s.player.pos),sum)+hash.crc64_xz(mem.ptr_to_bytes(&m.now))
         log.infof("hop of %.2f m, player %v off: blows %.2f m/s, fastest %.2f m/s, up %.2f m, moved %.2f m, machine down %v",rise/METRE,off,got/METRE,most/METRE,high/METRE,move.length(s.player.pos-from)/METRE,m.down)
         testing.expect(t,most<=MOST_FROM_BLOWS+1 && high<2*METRE)
     }
     testing.expect(t,any)
+    log.infof("checksum %x",sum)
 }
