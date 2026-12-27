@@ -1,4 +1,4 @@
-# Standalone play
+# Boxer without Quake III
 
 Place the two packages in `base` next to the program. `boxer-base.pk3`
 contains menu assets and `boxer-testmaps.pk3` contains the maps. The
@@ -29,21 +29,7 @@ accepts `noclip`, `showmove 1` for position, speed and frame time,
 Back on a controller changes between first and third person; the setting is
 `cg_thirdPerson`, and `bind v "toggle cg_thirdPerson"` puts it on a key.
 
-In a map in cells a machine that walks stands near the start. **X** on a controller or **E** (`ride`) gets on it when you are
-near, and off beside it. The left stick asks for its speed, the view for where it looks: it turns after you, slowly.
-When it has fallen you are put beside it, and the same button sets it up again. It goes back to where it was
-last upright. **Y** or **R** (`callride`) is for testing: it brings the machine, new and upright, in front of you from
-wherever it is. `cg_rideRange` is the camera's distance in metres, `cg_gauges` is 0 off, 1 simple or 2 full.
-
-On foot, press **D-pad up** or **T** (`nextride`) to call the next machine in order, Hare, Loader, Finch, Mule, then Hare again.
-You can also type `callride hare`, `callride loader`, `callride finch` or `callride mule`. Get off before switching.
-
-- **Loader** carries a 200 kg pallet. Walk with the left stick or movement keys. Hold **A** or **Space** at rest to crouch.
-  Release to rise. Hold **B**, **C** or **Ctrl** to raise the pallet, including while walking. Release to lower it.
-  The legs and lift share one pump, so the stride shortens while lifting.
-- **Finch** stands in place. Hold **A** or **Space** to crouch and release to leap.
-  Hold one trigger or mouse button to lift that foot, then turn the view to pivot on the other foot.
-- **Mule** walks with the left stick or movement keys. Turn the view to steer. It starts in second gear. Press **D-pad down** or **G** (`shiftgear`) while riding to switch between first and second, even while walking.
+In a map made of cells a [walking machine](machines.md) stands near the start. **X** on a controller or **E** gets on it.
 
 A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
 after the walk (src/own/things.odin). With none near, the walk is the same to the bit.

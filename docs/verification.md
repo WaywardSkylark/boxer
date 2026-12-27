@@ -5,10 +5,13 @@ Start at the root of a new checkout with the prerequisites in the
 source, reference binaries, shader compiler or generated files from a previous
 build are required for the steps in this section.
 
-| Platform | Build | Run the 21 unit-test packages |
+| Platform | Build | Run the 26 unit-test packages |
 | --- | --- | --- |
 | Linux x86-64 | `./build.sh` | `./build.sh test` |
 | Windows x64, PowerShell | `.\build.ps1` | `.\build.ps1 test` |
+
+The machines' tests in `src/walker` are the longest part. They ride each
+machine on level ground, slopes and wet ground and fail if it falls.
 
 Each test runs with allocation tracking and a dummy audio driver. On Linux
 an additional `odin check src -target:windows_amd64 -thread-count:2` checks
