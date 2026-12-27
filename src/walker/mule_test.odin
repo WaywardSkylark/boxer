@@ -95,3 +95,26 @@ mule_climbs_in_first_gear :: proc(t: ^testing.T) {
 		testing.expectf(t, !r.fell && slowest > 0.8 && speed > 0.6 && speed < 1.05, "%v degrees up: fell %v, %.2f m/s, the engine down to %.2f", up, r.fell, speed, slowest)
 	}
 }
+
+// Standing, both triggers run the engine up and one turns it on the spot, once the engine has its turns.
+@(test)
+mule_answers_triggers_standing :: proc(t: ^testing.T) {
+	for side in ([][2]f64{{1, 1}, {1, 0}, {0, 1}}) {
+		y: Yard
+		bent_yard(t, &y, MULE)
+		defer physics.destroy(&y.w)
+		go(t, &y, {}, 120)
+		was := feel(&y.m, &y.w, &y.d, METRE)
+		r: Walked
+		early := false
+		for i := 0; i < 24 && !r.fell; i += 1 {
+			stood := !y.m.gait.walks
+			r = go(t, &y, {side = side}, 10)
+			early |= stood && y.m.gait.walks && y.m.shaft.speed < 0.7 * y.d.shaft.cruise
+		}
+		turned := linalg.dot(feel(&y.m, &y.w, &y.d, METRE).forward, was.left)
+		testing.expectf(t, !r.fell && !early, "%v: fell %v, stepped before the engine was ready %v", side, r.fell, early)
+		if side == 1 do testing.expectf(t, !y.m.gait.walks && y.m.shaft.speed > 1.1 * y.d.shaft.cruise, "both: walks %v, %.0f rad/s", y.m.gait.walks, y.m.shaft.speed)
+		else do testing.expectf(t, turned * (side.y - side.x) > 0.3, "%v: turned %.2f", side, turned)
+	}
+}
