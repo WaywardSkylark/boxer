@@ -163,6 +163,7 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     r.pressed,r.called=false,false
     r.wish={}
     r.lift=0
+    ride_machine(r).helper.pace=pace_help(&h.console)
     if called && !r.on {
         set_up(s,r,s.player.pos+move.axes(s.yaw,0)[0]*(2.5*METRE),r.requested,s.yaw) // near enough to get on
     } else if pressed && r.here && !s.noclip {
@@ -412,6 +413,18 @@ there_or_not :: proc(s:^Session,r:^Ride) {
 }
 
 // ---- In the steps of the things
+
+ride_settings :: proc(con:^c.Console)->core.Kind {
+    v:=c.get(con,"cg_ridePace","2",c.ARCHIVE) or_return
+    c.check_range(con,v,0,2,true)
+    c.describe(v,"Goes slower where the machine can't hold its speed: 0 off, 1 only says so, 2 on")
+    return .None
+}
+@(private="file")
+pace_help :: proc(con:^c.Console)->walker.Help {
+    v:=c.find(con,"cg_ridePace")
+    return v==nil ? .On : walker.Help(v.integer)
+}
 
 @(private)
 ride_before :: proc(o:^Things) {

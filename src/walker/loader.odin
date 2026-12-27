@@ -32,6 +32,7 @@ loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 	d.frame.buttons = {boost = 0.30, bend = 0.5, dip = 0.10, push = 0.025, duration = 0.10, damping = 0.2, sinks = 0.25, both = true}
 	// Damped by its weight the light chassis trembles and drinks the oil. On the level shorter steps cost more oil.
 	d.frame.gait = {forward = 0.35, back = 0.25, aside = 0.25, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.04, tall = 1.02, beat = 0.38, slant = 0.32, calm = 35}
+	d.frame.pace = {slips = 0.03, slippery = 0.2, mends = 0.01}
 	d.swing = 10e6 if loaded else 8e6
 	d.energy, d.pressure = 10.8e6, 21e6
 	d.displacement = #partial {.Sideways = 180e-6, .Turn = 40e-6, .Forward = 105e-6, .Knee = 245e-6, .Ankle = 70e-6}

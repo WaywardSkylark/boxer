@@ -22,6 +22,7 @@ How :: struct {
     air:bool, // the tank never empties
     grip:f32, // instead of the ground's, when above 0
     trace:bool,
+    pace:walker.Help, // what the helper does about its speed
 }
 Slope :: enum { Level, Uphill, Downhill, Across } // the way it looked, level is under 2 degrees
 Result :: struct {
@@ -73,6 +74,7 @@ ride :: proc(v:^Valley,p:Place,how:How)->(r:Result) {
     turn:=ahead.x> -0.999 ? linalg.normalize([2]f64{1+ahead.x,ahead.y}) : [2]f64{0,1}
     at:=[3]f32{f32(way[0].x),f32(way[0].y),f32(z+walker.height_over_ground(&d,0.5))}*M
     check(walker.build(&k,w,&d,FIRST,{at,quaternion(x=f32(0),y=f32(0),z=f32(turn.y),w=f32(turn.x))},M,0.5)==.None,"machine")
+    k.helper.pace=how.pace
     f:=walker.feel(&k,w,&d,M)
 
     near:=0 // the point of the way it is at

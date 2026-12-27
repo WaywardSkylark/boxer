@@ -33,7 +33,7 @@ In a map in cells a machine that walks stands near the start. **X** on a control
 near, and off beside it. The left stick asks for its speed, the view for where it looks: it turns after you, slowly.
 When it has fallen you are put beside it, and the same button sets it up again. It goes back to where it was
 last upright. **Y** or **R** (`callride`) is for testing: it brings the machine, new and upright, in front of you from
-wherever it is. `cg_rideRange` is the camera's distance in metres, `cg_gauges` is 0 off, 1 simple or 2 full.
+wherever it is. `cg_rideRange` is the camera's distance in metres, `cg_gauges` is 0 off, 1 simple or 2 full. `cg_ridePace` lets the machine go slower where it can't hold its speed: 0 off, 1 only says so, 2 on.
 
 On foot, press **D-pad up** or **T** (`nextride`) to call the next machine in order, Hare, Loader, Finch, Mule, then Hare again.
 You can also type `callride hare`, `callride loader`, `callride finch` or `callride mule`. Get off before switching.

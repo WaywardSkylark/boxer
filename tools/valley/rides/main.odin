@@ -118,7 +118,7 @@ work :: proc(data:rawptr) {
 }
 
 main :: proc() {
-    usage :: "usage: rides path/to/maps/valley_large_cells short|full|WAY,WAY... [threads=2] [stick=1] [design=hare] [air] [grip=0.8] [trace]\n       rides path/to/maps/valley_large_cells find > places.txt"
+    usage :: "usage: rides path/to/maps/valley_large_cells short|full|WAY,WAY... [threads=2] [stick=1] [design=hare] [air] [grip=0.8] [pace=off|warn|on] [trace]\n       rides path/to/maps/valley_large_cells find > places.txt"
     check(len(os.args)>2,usage)
     what:=os.args[2]
     count:=2
@@ -133,6 +133,9 @@ main :: proc() {
             how.design,known=machines(a[7:])
             check(known,"no such machine",a[7:])
         case a=="air": how.air=true
+        case a=="pace=off": how.pace=.Off
+        case a=="pace=warn": how.pace=.Warn
+        case a=="pace=on": how.pace=.On
         case a=="trace": how.trace,count=true,1
         case: check(false,usage)
         }
