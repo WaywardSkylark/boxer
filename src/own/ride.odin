@@ -224,7 +224,7 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     most:=walker.turns_at_most(m,&r.design) // what a full stick asks for
     allowed:=most if m.run.runs else min(g.turning,PULL/max(abs(m.gait.speed.x),0.1))
     gaining:=g.gaining
-    if r.design.placed.high>0 {
+    if r.design.placed.high>0 && !m.gait.walks {
         most,allowed=r.design.placed.turning,r.design.placed.turning
         gaining=r.design.placed.gaining
     }

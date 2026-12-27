@@ -73,11 +73,18 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	end := press + (is - press) * grows
 	edge := -side * inner
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
-	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	apart := 2 * (d.apart - inner)
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
+	least := 2 * inner + GAP
+	if d.toes != {} {
+		// A foot that can tip sideways presses where it brings the feet as far apart as the hips.
+		least = 2 * d.toes[1].y + GAP
+		soon := growth(rate * max(rest, 0.1))
+		edge = clamp((step.y + before.y - side * (2 * d.apart - comes) - linalg.dot(catch - foot, left) * soon) / (1 - soon), -0.8 * d.toes[1].y, 0.8 * d.toes[1].y)
+	}
+	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	to := [2]f64{end - before.x - middle, aside - before.y - side * comes}
-	if to.y * -side < 2 * inner + GAP do to.y = -side * (2 * inner + GAP)
+	if to.y * -side < least do to.y = -side * least
 	g.to = foot + ahead * to.x + left * to.y
 	m.record.foothold[other] = g.to
 
@@ -99,6 +106,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		carries[g.stance] = 0.5 + 0.5 * min(g.time / BOTH, 1) if !g.leans else 0.1
 		carries[other] = 1 - carries[g.stance]
 	}
+	m.record.carries, m.record.press = carries, {press, edge}
 	off := linalg.dot(ahead, f.left)
 	for &pose, leg in poses {
 		if leg == other && g.off {

@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package walker
+
+import "core:hash"
+import "core:log"
+import "core:math/linalg"
+import "core:slice"
+import "core:testing"
+import "../lib/physics"
+
+@(private = "file")
+Bird_Way :: struct {
+	name: string,
+	wish: Wish,
+	push: [3]f32,          // kg m/s, after four seconds
+}
+
+@(private = "file")
+bird_goes :: proc(t: ^testing.T, ways: []Bird_Way) {
+	for way in ways {
+		y: Yard
+		bent_yard(t, &y, FINCH)
+		defer physics.destroy(&y.w)
+		first := stored(&y.m.power, &y.d.power)
+		go(t, &y, {}, 45)
+		start := go(t, &y, way.wish, 240)
+		body, _ := physics.find(&y.w, y.m.first)
+		_, centre, _ := physics.mass_of(&y.w, body)
+		if way.push != 0 do physics.push(&y.w, body, way.push * METRE, centre)
+		r := go(t, &y, way.wish, 300)
+		testing.expectf(t, !start.fell && !r.fell, "%s: it fell", way.name)
+		if start.fell || r.fell do continue
+		stop := halt(t, &y)
+		log.infof("%s: %.2f m/s, leans %.1f degrees, %.1f kW; stops in %.1f m", way.name, r.speed, max(start.tilt, r.tilt), r.watts / 1e3, linalg.length(stop.far.xy))
+		if way.wish.look.x == 0 && way.push == 0 {
+			g := y.d.gait
+			asked := linalg.length([2]f64{way.wish.move.x * (g.forward if way.wish.move.x > 0 else g.back), way.wish.move.y * g.aside})
+			testing.expectf(t, abs(r.speed - asked) < 0.1 + 0.1 * asked, "%s: %.2f m/s instead of %.2f", way.name, r.speed, asked)
+		}
+		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
+	}
+}
+
+@(test)
+bird_walks :: proc(t: ^testing.T) {
+	bird_goes(t, {{"full", {move = {1, 0}}, 0}, {"half", {move = {0.5, 0}}, 0}, {"backwards", {move = {-1, 0}}, 0}, {"left", {move = {0, 1}}, 0}, {"on the spot", {look = {1, 0}}, 0}, {"full, turning", {move = {1, 0}, look = {-1, 0}}, 0}})
+}
+// Not here, as it still falls about once in five: full speed, pushed back.
+@(test)
+bird_walks_on_when_pushed :: proc(t: ^testing.T) {
+	bird_goes(t, {{"full, pushed left", {move = {1, 0}}, {0, 40, 0}}, {"full, pushed right", {move = {1, 0}}, {0, -40, 0}}, {"backwards, pushed on", {move = {-1, 0}}, {-40, 0, 0}}, {"slanting, pushed ahead", {move = {0.7, -0.7}}, {40, 0, 0}}, {"turning, pushed left", {move = {1, 0}, look = {-1, 0}}, {0, 40, 0}}})
+}
+
+// From walking to rest, and from there everything else goes as before.
+@(test)
+bird_leaps_after_walking :: proc(t: ^testing.T) {
+	y: Yard
+	bent_yard(t, &y, FINCH)
+	defer physics.destroy(&y.w)
+	go(t, &y, {move = {1, 0.3}}, 200)
+	halt(t, &y)
+	go(t, &y, {load = 0.6}, 60)       // deeper, and `go` takes it for a fall
+	testing.expect(t, y.m.placed.deep > 0.5)
+	flew := false
+	for _ in 0 ..< 90 {
+		go(t, &y, {}, 1)
+		flew |= y.m.placed.does == .Flies
+	}
+	r := go(t, &y, {}, 120)
+	testing.expect(t, flew && !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
+}
+
+// Hot motors can't hold the deepest crouch. It comes up again and doesn't tip over.
+@(test)
+bird_crouches_less_when_hot :: proc(t: ^testing.T) {
+	y: Yard
+	bent_yard(t, &y, FINCH)
+	defer physics.destroy(&y.w)
+	go(t, &y, {}, 45)
+	for &leg in y.m.warm do for &motor in leg do motor = {winding = 90, housing = 80}
+	r := go(t, &y, {load = 1}, 900)
+	_, tilt := chassis(&y)
+	f := feel(&y.m, &y.w, &y.d, METRE)
+	log.infof("hips at %.2f m, leans %.1f degrees", f.middle.z - f.ankles[0].z, tilt)
+	testing.expect(t, !r.fell && tilt < 3)
+}
+
+// Saved in the middle of a step and loaded into another world: from there the same to the bit.
+@(test)
+bird_walks_on_the_same :: proc(t: ^testing.T) {
+	a, b: Yard
+	bent_yard(t, &a, FINCH)
+	defer physics.destroy(&a.w)
+	bent_yard(t, &b, FINCH)
+	defer physics.destroy(&b.w)
+	wish := Wish{move = {0.7, 0.3}, look = {0.3, 0}}
+	go(t, &a, wish, 200)
+	saved, err := physics.save(&a.w)
+	defer delete(saved)
+	testing.expect_value(t, err, physics.Error.None)
+	_, err = physics.load(&b.w, saved)
+	testing.expect_value(t, err, physics.Error.None)
+	b.m = a.m
+	one, two := go(t, &a, wish, 200), go(t, &b, wish, 200)
+	testing.expect(t, !one.fell && one == two)
+	x, _ := physics.save(&a.w)
+	defer delete(x)
+	z, _ := physics.save(&b.w)
+	defer delete(z)
+	testing.expect(t, slice.equal(x, z) && a.m == b.m)
+	log.infof("checksum %x", hash.crc64_xz(x))
+}
