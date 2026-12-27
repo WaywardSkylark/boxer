@@ -371,6 +371,41 @@ walks_on_grades :: proc(t: ^testing.T) {
 	}
 }
 
+// Each step uphill takes some travel from the spring. Only over a long
+// way does a leg that gets no air back become too short to walk on.
+@(test)
+climbs_a_long_grade :: proc(t: ^testing.T) {
+	FAR :: 60
+	for slope in ([3]f32{0.0524077792830412, 0.0699268119435104, 0.0874886635259240}) { // 3, 4 and 5 degrees
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		points: [4][3]f32
+		for &p, i in points {
+			x := f32(-5) if i < 2 else FAR + 5
+			p = {x, f32(i%2)*10 - 5, slope * x} * METRE
+		}
+		faces := [2][3]u32{{0,2,3}, {0,3,1}}
+		testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
+		floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		z := f32(height_over_ground(&y.d, 0.5)) + slope * 0.35
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {{0, 0, z * METRE}, 1}, METRE, 0.5), physics.Error.None)
+		f := feel(&y.m, &y.w, &y.d, METRE)
+		tilt := 0.0
+		for _ in 0 ..< 3600 {
+			r := go(t, &y, {move = {1, 0}, look = {clamp(-f.at.y - 3*f.forward.y, -1, 1), 0}}, 1)
+			f = feel(&y.m, &y.w, &y.d, METRE)
+			tilt = max(tilt, r.tilt)
+			if r.tilt > 20 || f.at.x >= FAR do break
+		}
+		bar := pressure_in_tank(&y.m.power, &y.d.power) / 1e5
+		log.infof("up %.4f: %.1f m, leans %.1f degrees at most, %.1f bar left", slope, f.at.x, tilt, bar)
+		testing.expectf(t, f.at.x >= FAR && abs(f.at.y) < 2, "a grade of %v ends at %v", slope, f.at)
+	}
+}
+
 // A lift continues moving while a foot is in the air. Re-read it on
 // reversal. Both pads must end up on one side of the lip.
 @(test)

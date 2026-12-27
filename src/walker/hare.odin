@@ -77,7 +77,7 @@ HARE :: Design {
 		// reliably holds a braking step at 1.25 m/s².
 		braking = 0.5, firm_braking = 1.25, brake_from = 1.5, brake_ease = 0.75, brake_end = 0.25, brake_grip = 0.75, brake_grade = 0.05241,
 		step_grade = 0.05241, step_speed = 1.1, uphill = 1.4, downhill = 1.35, step_min = 0.03, step_max = 0.19,
-		up_grade = 0.07, down_grade = 0.05, fill_grade = 0.10, fill_rod = 0.57, refill_rod = 0.52,
+		up_grade = 0.04, down_grade = 0.05, fill_grade = 0.04, fill_rod = 0.57, refill_rod = 0.52,
 		lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
 	run     = {forward = HARE_RUN_FORWARD, sideways = HARE_RUN_SIDEWAYS, pull = 0.5, fastest = 4, gaining = 1, braking = 1, from = 1.6, until = 1.2, walks = 1.5, over = 0.3, softly = 1.2,
 		air = {0.11, 0.18}, rod = 0.53, lift = 0.15, changes = 0.3, slows = 0.13, enough = 0.45, lean = {0, 0.03},
