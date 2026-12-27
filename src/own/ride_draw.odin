@@ -20,8 +20,14 @@ ride_eye :: proc(s:^Session,h:^sh.Shell,axis:[3]move.Vec)->move.Vec {
     if !sh.enabled(h,"cg_thirdPerson") do return r.seat+{0,0,HEAD}
     alone:=s.space
     alone.things=nil
-    from:=s.player.pos // the machine is there, so no wall
+    from:=s.player.pos
     t:=trace(&alone,from,r.seat+{0,0,UP},{-5,-5,-5},{5,5,5})
+    // A fallen chassis and the smoothed seat can both be under the street.
+    // Find the first clear box above the chassis and trace back to the
+    // surface before pulling the camera behind it. Stay below low roofs.
+    for lift:=f32(8);t.solid && lift<=2*METRE;lift+=8 {
+        t=trace(&alone,from+{0,0,lift},from,{-5,-5,-5},{5,5,5})
+    }
     if t.solid do return from
     b:=trace(&alone,t.end,t.end-axis[0]*(sh.value(h,"cg_rideRange")*METRE),{-5,-5,-5},{5,5,5})
     return b.solid ? t.end : b.end
