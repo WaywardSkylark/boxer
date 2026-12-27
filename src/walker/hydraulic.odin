@@ -9,7 +9,7 @@ import "../lib/physics"
 Hydraulic_Def :: struct {
 	frame: Design,
 	supply: Oil_Def,
-	energy, pressure: f64,
+	energy, pressure, swing: f64,
 	displacement: [Joint]f64,
 	rate: f64,
 	cargo: Block,
@@ -20,7 +20,7 @@ PORTS :: LEGS * len(Joint) + 1
 Hydraulic :: struct {
 	body: Machine,
 	oil: Oil,
-	target: f64,
+	target, low: f64,
 	lift: u64,
 	asks: [PORTS]Oil_Demand,
 	grants: [PORTS]Oil_Grant,
@@ -60,7 +60,7 @@ build_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, fir
 	return
 }
 
-@(private = "file")
+@(private)
 port :: proc(h: ^Hydraulic, i: int, metre: f32) -> (number: u64, scale: f64) {
 	if i == joints(&h.body) do return h.lift, f64(metre)
 	return h.body.first + u64(i), 1
@@ -93,7 +93,13 @@ before_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, le
 		ask(h, n, w, metre, clamp(height, 0, d.stroke), d.lift, d.ram)
 		n += 1
 	}
-	oil_plan(&h.oil, &d.supply, d.pressure, dt, h.asks[:n], h.grants[:n])
+	h.low = d.pressure
+	oil_plan(&h.oil, &d.supply, h.low, dt, h.asks[:n], h.grants[:n])
+	return drive_ports(h, w, d, n, dt, metre, nil)
+}
+
+@(private)
+drive_ports :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, n: int, dt: f64, metre: f32, poses: ^[LEGS]Pose) -> physics.Error {
 	h.asked, h.granted = 0, 0
 	for g,i in h.grants[:n] {
 		number, scale := port(h, i, metre)
@@ -105,6 +111,15 @@ before_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, le
 		// An empty supply shuts the valve. The parked piston still holds.
 		most := g.most if g.volume > 0 else d.supply.relief*a.displacement
 		drive.motor = {mode = .Speed, wish = f32(g.speed*scale), most = f32(most*f64(metre)*f64(metre)/scale)}
+		if poses != nil && i < joints(&h.body) && g.volume > 0 {
+			j := Joint(part_of(&h.body, i + 1))
+			pose := poses[i / card(h.body.has)]
+			if j in pose.free {
+				drive.motor.most = f32(min(most, abs(pose.torque[j]))) * metre * metre
+			} else {
+				drive.motor = {mode = .Position, wish = f32(pose.at[j]), fastest = f32(abs(g.speed)), most = drive.motor.most}
+			}
+		}
 		physics.set_drive(w, number, drive) or_return
 	}
 	return .None
@@ -130,11 +145,16 @@ after_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, dt:
 		// impulse work at substeps, even on a shut valve. Keep any
 		// excess in a separate account so it shows in the trial.
 		u.travel = clamp(at - h.start[i], min(0, g.speed*dt), max(0, g.speed*dt))
+		// A port can drive and then reverse within a step. Charge at
+		// least the volume needed for the measured work, up to its grant.
+		if g.volume > 0 && work > abs(u.travel)*g.most {
+			u.travel = min(g.speed*dt, work/g.most) if g.speed > 0 else max(g.speed*dt, -work/g.most)
+		}
 		u.work = min(work, abs(u.travel)*g.most)
 		h.drift += work - u.work
 		h.used += abs(u.travel)*a.displacement/dt
 	}
-	if !oil_settle(&h.oil, &d.supply, d.pressure, h.target, dt, h.asks[:n], h.grants[:n], uses[:n]) do return false
+	if !oil_settle(&h.oil, &d.supply, h.low, h.target, dt, h.asks[:n], h.grants[:n], uses[:n]) do return false
 	h.pressure, _ = oil_store(&d.supply, h.oil.oil)
 	return true
 }
