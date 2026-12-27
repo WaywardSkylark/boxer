@@ -131,6 +131,40 @@ falls_and_is_set_up :: proc(t:^testing.T) {
 
 // Between crates on all sides there is no place beside it: the player stays on.
 @(test)
+comes_when_called :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer end(r,h)
+    s:=&r.s
+    m:=s.space.things.ride
+    near :: proc(s:^Session,m:^Ride)->bool { return move.length(m.now[0].at-s.player.pos)<=NEAR_IT }
+    call :: proc(t:^testing.T,s:^Session,h:^sh.Shell) { call_button(s); play_on(t,s,h,90) }
+    testing.expect(t,!near(s,m))
+    // From where it stands, from where it lies, and from so far off that it is only a save.
+    for how in 0..<3 {
+        if how==1 {
+            m.down=true
+            play_on(t,s,h,120)
+        } else if how==2 {
+            s.player.pos.x+=FAR_OFF*1.3
+            play_on(t,s,h,2)
+            testing.expect(t,!m.here && m.kept!=nil)
+            s.player.pos.x-=FAR_OFF*1.3-200
+        }
+        s.yaw+=40
+        call(t,s,h)
+        testing.expectf(t,m.here && !m.down && !m.on && m.report.stands && m.kept==nil && near(s,m),
+            "%v: here %v, down %v, on %v, stands %v, %v from %v",how,m.here,m.down,m.on,m.report.stands,m.now[0].at,s.player.pos)
+        clear_of_it(t,s)
+    }
+    // One can get right on, and it doesn't take the seat away.
+    play_on(t,s,h,30,button=true)
+    testing.expect(t,m.on)
+    was:=m.now[0].at
+    call(t,s,h)
+    testing.expect(t,m.on && !m.down && move.length(m.now[0].at-was)<METRE)
+}
+
+@(test)
 no_room_to_get_off :: proc(t:^testing.T) {
     r,h:=begin(t)
     defer end(r,h)

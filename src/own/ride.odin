@@ -32,7 +32,7 @@ Ride :: struct {
     lying:int, // steps since then
     wish:walker.Wish,
     turns:bool, // it was asked to look where the player looks, and doesn't yet
-    pressed:bool, // the button, since the last picture
+    pressed,called:bool, // the buttons, since the last picture
     refused:i32, // milliseconds to go on saying that there is no room
 
     was,now:[walker.BODIES]physics.Place, // before the last step and after it: pictures show something in between
@@ -58,6 +58,11 @@ METRE :: things.METRE
 
 ride_button :: proc(s:^Session) {
     if s.page==.Walk && s.space.things!=nil && s.space.things.ride!=nil do s.space.things.ride.pressed=true
+}
+
+// Only for testing: the machine comes to the player, new and upright, from wherever it is.
+call_button :: proc(s:^Session) {
+    if s.page==.Walk && s.space.things!=nil && s.space.things.ride!=nil do s.space.things.ride.called=true
 }
 
 @(private)
@@ -97,10 +102,13 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     r:=o.ride
     r.refused=max(r.refused-i32(ms),0)
     there_or_not(s,r)
-    pressed:=r.pressed
-    r.pressed=false
+    pressed,called:=r.pressed,r.called
+    r.pressed,r.called=false,false
     r.wish={}
-    if pressed && r.here && !s.noclip {
+    if called && !r.on {
+        r.yaw=s.yaw
+        set_up(s,r,s.player.pos+move.axes(s.yaw,0)[0]*(2.5*METRE)) // near enough to get on
+    } else if pressed && r.here && !s.noclip {
         switch {
         case r.on: get_off(s,r)
         case length2(s.player.pos-middle_of(r))>NEAR_IT:
@@ -235,6 +243,7 @@ set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
     }
     if !found { r.refused=2000; return false }
     if old.here do physics.remove_part(&o.world.bodies,parts[:])
+    delete(old.kept) // when it was called from far off
     r^={design=old.design,home=old.home,yaw=old.yaw}
     up:=f32(walker.height_over_ground(&r.design,RODS))*METRE
     turn:=linalg.quaternion_angle_axis_f32(math.to_radians(r.yaw),{0,0,1})
