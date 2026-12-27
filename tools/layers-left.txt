@@ -8,7 +8,7 @@ src/own/gauges_draw.odin            game
 src/own/gauges_test.odin            game
 tools/valley/trial/README.md        game
 tools/valley/trial/run.odin         game
-tools/valley/rides/ride.odin        game
+tools/valley/rides/main.odin        game
 src/own/figure.odin                 stays, the game gives the model's folder and clips
 src/own/moment.odin                 stays, holds the game's state without knowing it
 src/own/things.odin                 stays, calls the game
