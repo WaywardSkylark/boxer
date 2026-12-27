@@ -26,8 +26,13 @@ start_look :: proc(l:^Things_Look,game:^ms.Game,lists:^things.Lists)->core.Kind 
         // New ones get rising handles, which is the order draw_copies wants.
         id:=ms.register_model(game,fmt.tprintf("models/things/%s.md3",e.name)) or_return
         if id>0 && ms.prepare_copies(game,id) do l.models[i]=id
+        if l.models[i]!=0 && e.kind!=.Fixed do game.scene.daylight.moving[id]=true
     }
     l.machine_part=ms.register_model(game,"models/machines/part.md3") or_return
+    part:=l.machine_part
+    if part==0 do part=l.models[0]
+    if part!=0 && ms.prepare_copies(game,part) do game.scene.daylight.part=part
+    ms.prepare_sun(&game.scene)
     return .None
 }
 

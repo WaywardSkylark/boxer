@@ -135,3 +135,39 @@ empty_copy_groups :: proc(t:^testing.T) {
 		testing.expect(t,!draw_copies(&g,nil,groups) && len(store.groups)==0)
 	}
 }
+
+@(test)
+caster_before_camera_cull :: proc(t:^testing.T) {
+	g:=Game{}
+	s:=&g.scene
+	defer {destroy(s);delete(g.entities)}
+	a:=&s.daylight
+	a.part=1
+	a.width=640
+	append(&s.copies.parts,Part{count=36})
+	s.copies.models[1]=Copy_Model{}
+	m:=s.copies.models[1]
+	m.details[0].count=1
+	s.copies.models[1]=m
+	prepare_sun(s)
+	reserve(&g.entities,4)
+	begin_frame(&g,0)
+	append(&s.spans,Span{world_view=true})
+	a.mode=2
+	// Cab hidden in first person still shadows the road.
+	append(&g.entities,api.Entity{model=1,renderfx=api.RF_THIRD_PERSON,origin={-50,0,0}})
+	append(&g.entities,api.Entity{model=1,origin={12,0,0}})
+	append(&g.entities,api.Entity{model=1,origin={2000,0,0}})
+	scaled_parts(&g)
+	testing.expect(t,len(s.copies.poses)==2 && len(a.casters)==2 && len(a.draws)==1)
+	testing.expect(t,s.copies.poses[0].origin.x==12 && a.casters[0].origin.x== -50)
+	begin_frame(&g,1)
+	testing.expect(t,a.mode==0 && len(a.draws)==0 && len(a.casters)==0)
+	// A roof blocks the direct beam, leaving the cab in fill light.
+	a.mode=2
+	a.covered=true
+	append(&s.spans,Span{world_view=true})
+	append(&g.entities,api.Entity{model=1})
+	scaled_parts(&g)
+	testing.expect(t,len(a.casters)==0 && len(s.copies.poses)==1 && s.copies.poses[0].light.ambient.x<0)
+}

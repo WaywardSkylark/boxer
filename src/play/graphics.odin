@@ -33,6 +33,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         {"r_ext_texture_filter_anisotropic","0",c.ARCHIVE|c.LATCH},
         {"r_ext_max_anisotropy","2",c.ARCHIVE|c.LATCH},
         {"r_textureMode","GL_LINEAR_MIPMAP_LINEAR",c.ARCHIVE},
+        {"r_sun","2",c.ARCHIVE},
         {"r_dynamiclight","1",c.ARCHIVE},{"r_fastsky","0",c.ARCHIVE},
         {"cg_shadows","1",c.ARCHIVE},{"r_flares","0",c.ARCHIVE},
         {"r_overBrightBits","1",c.ARCHIVE|c.LATCH},

@@ -237,7 +237,7 @@ draw_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera) {
 		for part in slot.draws {
 			if last!=part.mode {
 				last=part.mode
-				vk.CmdBindPipeline(cmd,.GRAPHICS,l.pipelines[last])
+				vk.CmdBindPipeline(cmd,.GRAPHICS,surface_pipeline(l,last,true))
 				options:=l.scene.modes[last].state>>28
 				vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&c.transform)
 				vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)

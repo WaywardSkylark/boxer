@@ -48,9 +48,10 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
     part:=s.valley.look.machine_part
     if part==0 do part=s.valley.look.models[0]
     if part==0 do return .None
-    box :: proc(r:^api.Calls,model:api.Handle,p:physics.Place,b:walker.Block,middle:bool)->core.Kind {
+    box :: proc(r:^api.Calls,model:api.Handle,p:physics.Place,b:walker.Block,middle:bool,hidden:=false)->core.Kind {
         SIZE :: 16
         e:=api.Entity{model=model,shader_rgba={255,255,255,255},non_normalized_axes=1,origin=p.at}
+        if hidden do e.renderfx|=api.RF_THIRD_PERSON
         for &a,i in e.axis {
             v:[3]f32
             v[i]=1
@@ -62,6 +63,8 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
         return r.add_entity(r.data,&e)
     }
     m:=o.ride
+    game:=s.valley.look.game
+    cast_inside:=inside && game!=nil && game.scene.daylight.mode==2 && game.scene.daylight.part==part
     machine:=ride_machine(m)
     for i in 0..<walker.bodies(machine) {
         p:=between(m,i,o.left)
@@ -74,6 +77,7 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
         if i>0 {
             limb:=walker.part_of(machine,i)
             b:=m.design.parts[limb]
+            if limb==.Foot do foot_mark(s,p,b.half)
             if limb==.Foot && m.design.toes!={} {
                 for toe in m.design.toes {
                     root:=api.Vec{-f32(b.middle.x),0,0}
@@ -94,8 +98,8 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
         if m.kind==.Loader {
             a:=walker.loader_blocks(&m.hydraulics)
             for b,k in a.frame[:a.fixed] {
-                if inside && k==1 do continue
-                box(r,part,p,b,true) or_return
+                if inside && k==1 && !cast_inside do continue
+                box(r,part,p,b,true,inside && k==1) or_return
             }
             if m.oil.lift!=0 {
                 lift:=between(m,walker.BODIES,o.left)
@@ -104,7 +108,7 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
             continue
         }
         box(r,part,p,m.design.chassis[0],true) or_return
-        if !inside do box(r,part,p,m.design.chassis[1],true) or_return // the rider
+        if !inside || cast_inside do box(r,part,p,m.design.chassis[1],true,inside) or_return // the rider
     }
     return .None
 }
@@ -134,4 +138,63 @@ draw_ride_text :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
     }
     SIZE :: 26
     return text(d,640-f32(len(label))*SIZE/4,600,SIZE,label)
+}
+
+// Match the sky disc's arc in haze.glsl. Tint is a property of the place.
+@(private)
+daylight :: proc(s:^Session,h:^sh.Shell) {
+    v:=s.valley
+    if v==nil || v.look.game==nil do return
+    scene:=&v.look.game.scene
+    a:=&scene.daylight
+    a.mode=clamp(int(sh.value(h,"r_sun")),0,2)
+    if a.mode==0 do return
+    a.centre=s.player.pos
+    a.count=0
+    a.width=20*METRE
+    t:=scene.air.dusk
+    arc:=t+t*(1-t)*0.85
+    a.direction=linalg.normalize(api.Vec{0.45,-0.54,0.71}*(1-arc)+api.Vec{0.81,-0.57,0.083}*arc)
+    a.warmth=api.Vec{0.74,0.67,0.51}*(1-t)+api.Vec{0.8,0.41,0.22}*t
+    a.sky=api.Vec{0.56,0.55,0.74}*(1-t)+api.Vec{0.39,0.33,0.55}*t
+    a.ground=api.Vec{0.32,0.39,0.28}*(1-t)+api.Vec{0.23,0.19,0.29}*t
+    a.shade={0.53,0.52,0.70}
+    a.covered=false
+    if m:=v.things.ride;m!=nil && m.here {
+        a.centre=between(m,0,v.things.left).at
+        // A roof above the cab blocks the local beam. Fixed buildings
+        // aren't in the moving depth pass.
+        t0:=ask(&s.space,a.centre,a.centre+a.direction*(12*METRE),{},{},1)
+        a.covered=t0.fraction<1 && t0.surface_flags&4==0
+    }
+}
+
+@(private)
+// A mark lives on a support plane, not in screen space. Water blocks
+// the trace too, otherwise a shallow stream would darken the riverbed.
+foot_mark :: proc(s:^Session, p:physics.Place, half:[3]f64) {
+    v:=s.valley
+    if v==nil || v.look.game==nil do return
+    a:=&v.look.game.scene.daylight
+    if a.mode==0 || a.count>=len(a.feet) || s.space.world==nil do return
+    here:=p.at
+    t:=ask(&s.space,here+{0,0,4},here-{0,0,(f32(half.z)+0.18)*METRE},{},{},1|32)
+    if t.fraction>=1 || t.startsolid || t.contents&32!=0 || t.plane.normal.z<0.45 do return
+    n:=t.plane.normal
+    forward:=linalg.quaternion128_mul_vector3(p.turn,api.Vec{1,0,0})
+    across:=linalg.cross(n,forward)
+    if linalg.length(across)<0.2 do return
+    y:=linalg.normalize(across)
+    x:=linalg.cross(y,n)
+    separation:=linalg.dot(n,here-t.endpos)-f32(half.z)*METRE
+    strength:=clamp(1-separation/(0.15*METRE),0,1)
+    if strength<=0 do return
+    long:=(f32(half.x)+0.15)*METRE
+    wide:=(f32(half.y)+0.12)*METRE
+    a.feet[a.count]={
+        {t.endpos.x,t.endpos.y,t.endpos.z,strength},
+        {n.x,n.y,n.z,1/wide},
+        {x.x,x.y,x.z,1/long},
+    }
+    a.count+=1
 }

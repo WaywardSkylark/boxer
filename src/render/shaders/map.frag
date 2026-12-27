@@ -10,9 +10,15 @@ layout(constant_id=0) const bool alpha_test = true;
 #else
 const bool alpha_test = true;
 #endif
+#ifdef SUN
+#include "sun.glsl"
+#endif
 void main() {
     vec4 c = texture(base,uv)*color;
     if (alpha_test && ((test==1u && c.a<=0.0) || (test==2u && c.a>=0.5) || (test==4u && c.a<0.5))) discard;
+#ifdef SUN
+    c.rgb=light_surface(c.rgb);
+#endif
     #ifdef HAZE
     if (dusk >= 0.0) c.rgb = light_air(c.rgb);
     #endif
