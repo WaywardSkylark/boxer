@@ -244,8 +244,8 @@ push_evenly :: proc(t:^testing.T) {
 
 @(test)
 ground_kinds :: proc(t:^testing.T) {
-    testing.expect(t,things.friction_of("textures/ground/gravel")==0.5)
-    testing.expect(t,things.friction_of("textures/ground/wet_earth")==0.25)
+    testing.expect(t,things.friction_of("textures/ground/gravel")==0.25)
+    testing.expect(t,things.friction_of("textures/ground/wet_earth")==0.17)
     testing.expect(t,things.friction_of("textures/ground/hard")==0.8)
     testing.expect(t,things.friction_of("other")==0.8)
 }

@@ -17,7 +17,7 @@ loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 			.Foot  = {mass = 20, middle = {0, 0, -1.28}, half = {0.31, 0.16, 0.04}},
 		},
 		flat = true, apart = 0.35, hip = 0.30, knee = 0.60, ankle = 1.20,
-		reach = {0.72, 1.18}, stands = 1.08, grip = 0.9,
+		reach = {0.72, 1.18}, stands = 1.08, grip = RUBBER,
 		joints = #partial {
 			.Sideways = {low = -0.35, high = 0.6},
 			.Turn = {low = -0.6, high = 0.6},

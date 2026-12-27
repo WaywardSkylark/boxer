@@ -1,5 +1,9 @@
 # What is supported
 
+This page is about Boxer as a Quake III engine. Its own maps and machines are
+described in [Boxer without Quake III](standalone.md) and
+[walking machines](machines.md).
+
 The supported games are Quake III Arena (`baseq3`) and Team Arena
 (`missionpack`) with their original game modules. The client, dedicated server
 and listen server share one executable. The following features are outside this target.

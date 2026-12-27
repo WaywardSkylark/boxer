@@ -29,7 +29,7 @@ checksum :: proc(r: ^Report, m: ^Machine) -> u64 {
 report_says_what_happens :: proc(t: ^testing.T) {
 	grip :: proc(data: rawptr, on: u64) -> f64 {return (cast(^f64)data)^ if on == 1 else 0}
 	slips: [3]f64
-	for ground, i in ([3]f64{0.8, 0.5, 0.25}) {
+	for ground, i in ([3]f64{0.8, 0.25, 0.17}) {
 		y, blind: Yard
 		yard(t, &y, 0.5, grip = f32(ground))
 		defer physics.destroy(&y.w)

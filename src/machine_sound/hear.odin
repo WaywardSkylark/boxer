@@ -55,5 +55,5 @@ hear :: proc(r: ^walker.Report, d: ^walker.Design) -> (h: Heard) {
 @(private)
 ground_of :: proc(on: u64, friction: f64) -> Ground {
 	if u32(on) != 0 || friction > 0.65 do return .Hard
-	return .Gravel if friction > 0.375 else .Wet
+	return .Gravel if friction > 0.21 else .Wet
 }

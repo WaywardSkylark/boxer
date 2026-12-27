@@ -30,10 +30,11 @@ By file, for the check: `tools/layers-left.txt`.
 
 | Now in Boxer | Goes to |
 |---|---|
-| `walker/hare.odin`, `own/ride*`, `own/gauges*`, the keys and settings of the ride in `play/own.odin` | Game |
+| `walker/hare.odin`, `loader.odin`, `finch.odin` and `mule.odin`, `own/ride*`, `own/gauges*`, the keys and settings of the ride in `play/own.odin` | Game |
 | `own/figure.odin` | The model, its folder and its clips to the game. How a figure of three parts moves and is drawn stays |
 | `walker/walk.odin` | Stays. Its limits for slopes and speed go into `Design`, and with that to the game |
 | `play/machine_sound.odin` | `ride_sound` to the game, the sound of legs and motors stays |
 | The list of crates, barrels, lifts and trees in `things/catalogue.odin`, and which ground slips in `own/things.odin` | The game brings its own lists. Boxer keeps these for its test valley |
 | `tools/valley`: the Hare's course and trial | Game. The test valley stays |
+| `docs/machines.md` | Game, with the machines |
 | `own/valley*`, `cells`, `moment`, `walk`, `things`, `menu` | Stay, under names that say what they are |

@@ -23,7 +23,7 @@ Use identical builds and yard revisions for comparisons. The CSV has no
 timestamps. A failed ride is data. A nonzero process exit means a tool error.
 
 Each row combines three starts (centre and ±10 cm with ±2° yaw), on hard,
-gravel or wet earth (friction 0.8, 0.5 and 0.25). The machine gets only
+gravel or wet earth (friction 0.8, 0.25 and 0.17). The machine gets only
 stick input at 60 Hz. It walks east at full stick, correcting heading and
 side error. The turn follows the yard's centre line at 75% stick. Terraces
 and turn use the actual two yard cell meshes with the selected friction.

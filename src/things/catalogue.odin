@@ -57,8 +57,8 @@ PLAIN :: 0.8
 
 @(rodata)
 GROUNDS := [?]Ground{
-	{"textures/ground/gravel", 0.5},
-	{"textures/ground/wet_earth", 0.25},
+	{"textures/ground/gravel", 0.25},
+	{"textures/ground/wet_earth", 0.17},
 }
 
 friction_of :: proc(name: string, lists: ^Lists = nil) -> f32 {

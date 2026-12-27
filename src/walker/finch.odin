@@ -45,5 +45,5 @@ FINCH :: Design {
 	pace    = {cool = {80, 84, 86}, mends = 0.1},
 	warm    = {winding = 385, housing = 3600, inside = 0.25, outside = 0.35},
 	damping = 0,
-	grip    = 0.9,
+	grip    = RUBBER,
 }

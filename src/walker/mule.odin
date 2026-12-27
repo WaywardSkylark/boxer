@@ -25,7 +25,7 @@ MULE :: Design {
 	stands  = 1.05,
 	stiff   = 40e3,
 	damping = 5e3,
-	grip    = 0.9,
+	grip    = RUBBER,
 	joints  = #partial {
 		.Sideways = {{3500, 6, 1750}, -0.35, 0.6},
 		.Turn     = {{800, 6, 400}, -0.6, 0.6},

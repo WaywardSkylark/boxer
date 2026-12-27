@@ -161,7 +161,7 @@ main :: proc() {
     grips:=GRIP
     for r,i in job.results {
         p:=places[list[i]]
-        ground:=grips[p.kind]==0.8 ? "hard" : grips[p.kind]==0.5 ? "gravel" : "wet"
+        ground:=grips[p.kind]==0.8 ? "hard" : grips[p.kind]==0.25 ? "gravel" : "wet"
         fmt.printf("%3d %7.0f %7.0f %6.0f  %-7v %-6v  %-6s %4.1f %5.1f %4.2f %7.1f %-7v",list[i],r.from.x*M,r.from.y*M,r.from.z*M,p.kind,p.manner,ground,r.level,r.steepest,r.edge,r.metres,r.end)
         fmt.print(r.beyond ? " steep" : "      ")
         if r.end!=.Through do fmt.printf(" | %5.1f %-9v %4.1f %-8v %4.1f %5.2f %5.2f %7.0f %7.0f %6.0f",r.second,r.doing,r.tilt,r.slope,r.bar,r.wished,r.speed,r.at.x*M,r.at.y*M,r.at.z*M)

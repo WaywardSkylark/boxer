@@ -73,7 +73,7 @@ HARE :: Design {
 		forward = 0.14, dry_scale = 0.4, brake = 2100,
 	},
 	gait    = {forward = 2, back = 0.45, aside = 0.4, turning = 0.6, pull = 0.5, gaining = 0.33,
-		// Gravel holds about 0.67 times the load, wet earth 0.47. Neither
+		// Gravel holds about 0.6 times the load, wet earth 0.5. Neither
 		// reliably holds a braking step at 1.25 m/s².
 		braking = 0.5, firm_braking = 1.25, brake_from = 1.5, brake_ease = 0.75, brake_end = 0.25, brake_grip = 0.75, brake_grade = 0.05241,
 		step_grade = 0.05241, step_speed = 1.1, uphill = 1.4, downhill = 1.35, step_min = 0.03, step_max = 0.19,
@@ -93,5 +93,5 @@ HARE :: Design {
 		careful = {turn = 0.4, rod = {0.48, 0.48}, tuck = {0.22, 0.22}, valve = {0.6, 0.75}},
 	},
 	damping = 600,
-	grip    = 0.9,
+	grip    = RUBBER,
 }

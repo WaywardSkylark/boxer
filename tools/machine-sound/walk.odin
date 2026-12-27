@@ -10,7 +10,7 @@ import "../../src/walker"
 METRE :: 32
 STEPS :: 60               // a second
 LONG :: 14                // metres of each ground
-GRIPS :: [ms.Ground]f32{.Hard = 0.8, .Gravel = 0.5, .Wet = 0.25}
+GRIPS :: [ms.Ground]f32{.Hard = 0.8, .Gravel = 0.25, .Wet = 0.17}
 
 stop :: proc(args: ..any) -> ! {
 	fmt.eprintln(..args)

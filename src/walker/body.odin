@@ -147,7 +147,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 		return {place.at + linalg.quaternion128_mul_vector3(place.turn, vector(at, metre)), place.turn}
 	}
 	frame: [2]physics.Shape
-	for b, i in d.chassis do frame[i] = box(b, d.grip, metre, b.middle)
+	for b, i in d.chassis do frame[i] = box(b, SHELL, metre, b.middle)
 	made[0] = physics.create(w, {number = first, kind = .Free, place = place, gravity = 1, shapes = chassis if len(chassis) > 0 else frame[:]}) or_return
 	count = 1
 	for leg in 0 ..< LEGS {
@@ -163,7 +163,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 				point, _ := axis_of(d, joint)
 				at = hang(&hanging, point, b.middle, angles[joint])
 			} else if part >= .Lower do at.z -= rod
-			shape, foot := [1]physics.Shape{box(b, d.grip, metre, 0)}, pads(b, d.grip, metre)
+			shape, foot := [1]physics.Shape{box(b, d.grip if part == .Foot else SHELL, metre, 0)}, pads(b, d.grip, metre)
 			if joint == d.coil.joint && d.coil.stiff > 0 do m.coils[leg] = make_coil(&d.coil, abs(angles[joint]))
 			if joint == .Knee do m.cams[leg] = {rest = angles[joint], bend = angles[joint]}
 			tips := tips_of(d, metre)
@@ -372,6 +372,13 @@ limits_of :: proc "contextless" (d: ^Design, leg: int, joint: Joint, metre: f32)
 
 @(private)
 vector :: proc "contextless" (v: [3]f64, metre: f32) -> [3]f32 {return {f32(v.x), f32(v.y), f32(v.z)} * metre}
+
+// The soles are rubber, all the rest is not. Two surfaces hold with the root of their product: a tyre on dry stone (0.8) 1.1,
+// on gravel 0.6 and on wet earth 0.5, where the ground itself gives way. shortcut: one number for holding and for sliding, a
+// tyre that slides holds about a quarter less; a second number in the physics when slides should feel different.
+RUBBER :: 1.5
+@(private)
+SHELL :: 0.9
 
 @(private)
 box :: proc "contextless" (b: Block, grip: f64, metre: f32, at: [3]f64) -> physics.Shape {

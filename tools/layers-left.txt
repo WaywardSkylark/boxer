@@ -12,13 +12,16 @@ src/own/gauges_test.odin            game
 tools/valley/trial/README.md        game
 tools/valley/trial/run.odin         game
 tools/valley/rides/main.odin        game
+tools/track/README.md               game, with them
+tools/track/main.odin               game, with the machines it lets run
+tools/track/track_test.odin         game, with them
 src/own/figure.odin                 stays, the game gives the model's folder and clips
 src/own/moment.odin                 stays, holds the game's state without knowing it
 src/own/things.odin                 stays, calls the game
 src/own/walk.odin                   stays, calls the game
 src/play/own.odin                   stays, keys and settings of the ride go to the game
 src/play/machine_sound.odin         stays without ride_sound, that goes to the game
-docs/standalone.md                  stays, what it says of the ride goes to the game
+docs/machines.md                  stays, what it says of the ride goes to the game
 src/own/moment_test.odin            stays, with the sample machine
 src/play/machine_sound_test.odin    stays, with the sample machine
 src/play/own_test.odin              stays, with keys of its own
