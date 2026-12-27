@@ -419,8 +419,9 @@ Hit :: struct {
 	depth:    f32,      // above 0 when it already began inside: this far along the normal gets it out
 }
 
-ray :: proc(w: ^World, from, move: [3]f32, skip: Handle = 0) -> (hit: Hit, found: bool) {
-	return ask_ray(w.impl, from, move, skip)
+// `group`: also leaves out the bodies with numbers from its first up to, but not with, its second. For a machine of many bodies.
+ray :: proc(w: ^World, from, move: [3]f32, skip: Handle = 0, group: [2]u64 = 0) -> (hit: Hit, found: bool) {
+	return ask_ray(w.impl, from, move, skip, group)
 }
 
 // The shape goes along the line without turning. It may be any solid but a mesh.

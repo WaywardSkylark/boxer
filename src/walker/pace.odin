@@ -105,8 +105,9 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	if to.y * -side < least do to.y = -side * least
 	g.to = foot + ahead * to.x + left * to.y
 	// As much higher as the ground is there.
-	_, under, stood := surface_under(m, w, foot, 0, metre)
-	grade, there, found := surface_under(m, w, g.to, rest, metre)
+	own := [2]u64{m.first, m.first + BODIES}
+	_, under, stood := surface_under(m, w, foot, 0, metre, group = own)
+	grade, there, found := surface_under(m, w, g.to, rest, metre, group = own)
 	if !stood || !found do grade = {}
 	else if abs(there - under) > LEVELS do g.to.z += there - under
 	m.record.foothold[other] = g.to
