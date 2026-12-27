@@ -20,10 +20,12 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	poses = pace(m, w, d, f, wish, clock_beat(d, g), dt, metre)
 	if g.off && g.stance == stance && g.time > d.gait.beat - NEARLY do m.record.press = pressed
 	if !g.walks {
+		m.buttons = {}
+		m.assist.turn = 0
 		p^ = {started = true, height = f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2, heading = f.forward.xy, time = p.time}
 		return
 	}
-	p.height += clamp(d.gait.tall - p.height, -d.placed.sinks * dt, d.placed.sinks * dt)
+	height, damping := carrying_height(m, d, dt)
 	share := m.record.carries
 	for down, i in m.record.stands do if !down && share[i] > 0 && m.record.stands[1 - i] do share[i], share[1 - i] = 0, 1
 	at: [LEGS][3]f64
@@ -40,7 +42,7 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	}
 	high := max(f.at.z - from.z, 0.4)
 	force := [3]f64{0, 0, f.mass * GRAVITY}
-	force.z = clamp(force.z + STIFF * (p.height - (f.middle.z - held.z)) - SLOW * f.speed.z, 0, 3 * force.z)
+	force.z = clamp(force.z + STIFF * (height - (f.middle.z - held.z)) - damping * f.speed.z, 0, 3 * force.z)
 	force.xy = (f.at - from).xy * (force.z / high)
 	pitching, rolling := LEVEL * f.pitch + STEADY * f.pitching, LEVEL * f.roll + STEADY * f.rolling
 	force += f.forward * (pitching / high) - f.left * (rolling / high)

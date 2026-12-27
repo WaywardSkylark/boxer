@@ -5,6 +5,8 @@ package walker
 // drives can deliver the resulting force, at the usual cost and limits.
 Knee_Buttons_Def :: struct {
 	boost, bend: f64, // fractional stride gain and turn input
+	crouched: f64, // walking speed fraction while loading
+	current: f64, // extra current available to the pressed leg
 	dip, sinks: f64, // metres and metres per second
 	push, duration: f64, // extra extension requested in metres, seconds
 	damping: f64, // share of ordinary damping during extension
@@ -12,19 +14,27 @@ Knee_Buttons_Def :: struct {
 }
 
 Knee_Buttons :: struct {
+	effort: [LEGS]f64,
 	dip, time, extra: f64,
 }
 
 @(private)
 knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Design) -> (^Design, Wish) {
 	b, def := &m.buttons, &d.buttons
-	if def.sinks == 0 && def.bend == 0 && def.boost == 0 do return d, wish
+	b.effort = {}
+	if def^ == {} do return d, wish
 	if wish.side == {} && wish.load == 0 && b.dip == 0 && b.time == 0 && m.assist.turn == 0 do return d, wish
 	tuned^ = d^
 	gait := &tuned.gait
 	command := wish
 	left, right := clamp(wish.side.x, 0, 1), clamp(wish.side.y, 0, 1)
+	if def.current > 0 {
+		cool := 1.0
+		for leg in m.warm do for joint in leg do cool = min(cool, clamp((HOT - joint.winding) / (HOT - WARM), 0, 1))
+		b.effort = [LEGS]f64{left, right} * (def.current * cool)
+	}
 	scale := 1 + min(left, right) * def.boost
+	if (wish.load > 0 || b.dip > 0 || b.time > 0) && def.crouched > 0 do scale *= def.crouched
 	gait.forward *= scale
 	gait.back *= scale
 	gait.aside *= scale
@@ -54,4 +64,16 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 		tuned.damping *= def.damping
 	}
 	return tuned, command
+}
+
+@(private)
+carrying_height :: proc(m: ^Machine, d: ^Design, dt: f64) -> (height, damping: f64) {
+	p, b := &m.placed, &m.buttons
+	rate := d.placed.sinks * dt
+	p.height += clamp(d.gait.tall - b.dip - p.height, -rate, rate)
+	if b.time > 0 {
+		p.height = d.gait.tall
+		return p.height + b.extra, SLOW * d.buttons.damping
+	}
+	return p.height, SLOW
 }
