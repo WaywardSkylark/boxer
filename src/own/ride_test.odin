@@ -709,6 +709,30 @@ rides_finch :: proc(t:^testing.T) {
 }
 
 @(test)
+recall_refills :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    for name in ([]string{"mule","hare","finch","loader"}) {
+        testing.expect(t,call_button(s,name))
+        ride(s,h,{},16)
+        r:=s.space.things.ride
+        m:=ride_machine(r)
+        m.shaft.fuel=0
+        m.power.battery=0
+        if r.kind==.Loader do r.oil.oil.shaft=0
+        // Recall on foot and check before the next step can use any energy.
+        testing.expect(t,call_button(s))
+        ride(s,h,{},16)
+        m=ride_machine(r)
+        testing.expect(t,r.here && r.refused==0)
+        testing.expect(t,m.power.battery==r.design.power.battery)
+        if r.kind==.Mule do testing.expect(t,m.shaft.fuel==r.design.shaft.fuel && m.shaft.fuel>0)
+        if r.kind==.Loader do testing.expect(t,r.oil.oil.shaft==r.hydraulics.energy)
+    }
+}
+
+@(test)
 rides_mule :: proc(t:^testing.T) {
     trial,h:=ride_begin(t)
     defer ride_end(trial,h)
