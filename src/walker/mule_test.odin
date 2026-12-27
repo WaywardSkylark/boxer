@@ -68,4 +68,5 @@ mule_walks_on_wet_ground :: proc(t: ^testing.T) {
 	drive(t, "wet", MULE, false, 0.25)
 	drive(t, "wet, 200 kg of cargo", loaded, false, 0.25)
 	drive(t, "wet, steering", MULE, true, 0.25)
+	// Not promised: at a grip of 0.15 it still falls, about 1 time in 10.
 }
