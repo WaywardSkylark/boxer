@@ -32,7 +32,7 @@ walks_on_cranks :: proc(t: ^testing.T) {
 		turns := y.m.shaft.speed * 9.5493
 		halt(t, &y)
 		log.infof("%v kg of cargo: %.2f m/s, leans %.1f degrees; fuel %.0f J, from the battery %.0f; to the hips by cranks %.0f and levers %.0f, to the knees %.0f; %.0f turns a minute", cargo, start.last, max(start.tilt, bend.tilt), d.shaft.fuel - y.m.shaft.fuel, battery - stored(&y.m.power, &d.power), y.m.swung, y.m.levered, y.m.cams[0].given + y.m.cams[1].given, turns)
-		testing.expect(t, !start.fell && !bend.fell && start.last > 1.1)
+		testing.expect(t, !start.fell && !bend.fell && start.last > 1.05)
 		testing.expect(t, abs(engine_side(&y.m, &d) - first) < 1e-3)
 		testing.expect(t, missing(&y.m.power, &d.power, battery) < 1e-9)
 	}

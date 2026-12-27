@@ -28,6 +28,7 @@ src/walker/mule_crank_test.odin     game
 src/walker/mule_test.odin           game
 src/walker/finch_walk_test.odin     game
 src/walker/warm_test.odin          game
+src/walker/mule_buttons_test.odin   game
 src/walker/power_test.odin          stays, with the sample machine
 src/walker/run_test.odin            stays, with the sample machine
 src/walker/walk_test.odin           stays, with the sample machine

@@ -12,6 +12,7 @@ CARRIES :: 300                         // newton on a leg that stands on somethi
 Feel :: struct {
 	at, speed:          [3]f64,        // of the centre of all mass
 	settles:            [3]f64,        // the speed it will have when nothing turns any more: a leg that swings forward brakes it at the end
+	spins:              [3]f64,        // of all parts around the centre, kg m²/s
 	mass:               f64,
 	forward, left:      [3]f64,        // the chassis' own
 	pitch, pitching:    f64,           // of the chassis, nose down is above 0; radians, and radians a second
@@ -57,13 +58,12 @@ feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel
 		ankle = in_metres(place.at + linalg.quaternion128_mul_vector3(place.turn, vector(from, metre)), metre)
 	}
 	// All that turns, around the centre: the parts going around it, and each around itself.
-	spins: [3]f64
 	for i in 0 ..< bodies(m) {
 		body, _ := physics.find(w, m.first + u64(i))
 		mass, centre, _ := physics.mass_of(w, body)
 		speed, spin, _ := physics.motion_of(w, body)
 		place, _ := physics.place_of(w, body)
-		spins += linalg.cross(in_metres(centre, metre) - f.at, in_metres(speed, metre) - f.speed) * f64(mass)
+		f.spins += linalg.cross(in_metres(centre, metre) - f.at, in_metres(speed, metre) - f.speed) * f64(mass)
 		heavy := d.chassis[0] if i == 0 else d.parts[part_of(m, i)]
 		h := heavy.half * heavy.half
 		around := [3]f64{h.y + h.z, h.x + h.z, h.x + h.y} * (f64(mass) / 3)      // of a box. The rider is counted into the frame
@@ -71,11 +71,11 @@ feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel
 			own: [3]f32
 			own[k] = 1
 			axis := in_metres(linalg.quaternion128_mul_vector3(place.turn, own), 1)
-			spins += axis * (around[k] * linalg.dot(in_metres(spin, 1), axis))
+			f.spins += axis * (around[k] * linalg.dot(in_metres(spin, 1), axis))
 		}
 	}
 	high := f.mass * max(f.at.z - min(f.ankles[0].z, f.ankles[1].z), 0.5)
-	f.settles = f.speed + [3]f64{spins.y, -spins.x, 0} / high
+	f.settles = f.speed + [3]f64{f.spins.y, -f.spins.x, 0} / high
 	return
 }
 

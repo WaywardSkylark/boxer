@@ -78,6 +78,7 @@ Gait :: struct {
 	braking: bool,             // released at speed on a straight course
 	careful: f64,              // with knees: no faster than this since a foot slid, metres a second. 0: it hasn't
 	slides:  f64,              // and so many metres the standing one has slid in this step
+	slid:    f64,              // and in the step before
 }
 
 // What the control did in the last step, for looking at it.

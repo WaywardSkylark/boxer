@@ -85,14 +85,18 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish
 		beat = crank_beat(c, m.shaft.speed / d.shaft.gears[m.shaft.gear])
 	}
 	// The engine runs up first. Falling, it steps at once.
-	asks := wish.move != 0 || wish.look.x != 0
+	asks := wish.move != 0 || wish.look.x != 0 || m.buttons.time > 0 || !m.record.stands[0] || !m.record.stands[1]
 	ready := m.shaft.speed > 0.9 * d.shaft.cruise
 	wish := wish
-	if !g.walks && !ready do wish = {}
+	if !g.walks && !ready do wish.move, wish.look = {}, {}
+	// A labouring engine makes shorter steps, before it dies.
+	if g.walks do wish.move *= clamp((m.shaft.speed / d.shaft.cruise - 0.6) / 0.25, 0, 1)
 	poses := pace(m, w, d, f, wish, beat, dt, metre)
 
-	// The engine keeps its turns while it walks.
+	// The engine keeps its turns while it walks, and runs up all the way for a leap.
 	most := d.shaft.cruise if g.walks || asks else d.shaft.idle
+	hurry := clamp(wish.load, 0, 1)
+	most += (d.shaft.fastest - most) * hurry
 	o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
 	o.clutch, o.band = 0, 0
 	if g.walks && !g.leans && !g.last {
