@@ -32,7 +32,7 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 		return
 	}
 	if m.hop.now != .Walks {
-		for &pose, i in poses do if pose.free == {} {
+		for &pose in poses do if pose.free == {} {
 			pose.at[.Tip] = -(f.roll + pose.at[.Sideways])
 			pose.unhook = true
 		}

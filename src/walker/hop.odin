@@ -13,6 +13,8 @@ Hop_Def :: struct {
 	rise:  f64,      // metres a second upwards: so fast the feet let go. The height it leaps comes from this, however low it was before
 	off:   f64,      // from hip to ankle: at this length they let go in any case. Before the knee is at its end, or that turns the machine
 	lands: f64,      // metres from the ankles up to the hips as they come down
+	stiff: f64,      // metres a second squared, landing, for each metre below its height
+	swings: f64,     // it lets go with so many times the spin its legs take up in the air. 0: a chassis so heavy that they hardly turn it
 	stays: f64,      // seconds it takes both legs to stop its fall: the feet come down so much further ahead. 0: a strong one, it hardly matters
 }
 Hop :: struct {
@@ -47,8 +49,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	SPARE :: 0.04          // metres lower than the push is long
 	RISES :: 0.15          // metres a second. Faster, the legs throw it up again and the next step finds nothing to carry
 	PRESSES :: 0.03        // metres into the ground it is sent, to get there
-	STIFF :: 100            // metres a second squared for each metre below its height
-	CALM :: 12             // and for each metre a second
+	CALM :: 12             // landing: metres a second squared for each metre a second
 	l, g := &m.hop, &m.gait
 	if l.now != .Walks do l.time += dt
 	if l.wants == 0 do l.below = max(l.below - RISES * dt, 0)
@@ -56,9 +57,9 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	for &hip, i in hips do hip = f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
 	low := (hips[0].z - f.ankles[0].z + hips[1].z - f.ankles[1].z) / 2      // in the middle: on a slope one foot is higher
 	if l.now == .Lands {
-		if l.time <= LANDING || f.speed.z < -FALLS && l.time < LATEST {
+		if l.time <= LANDING || d.hop.stays > 0 && f.speed.z < -FALLS && l.time < LATEST {
 			g.time, g.off = 0, false
-			up := GRAVITY + STIFF * (d.gait.tall - l.below - low) - CALM * f.speed.z
+			up := GRAVITY + d.hop.stiff * (d.gait.tall - l.below - low) - CALM * f.speed.z
 			poses = both_push(m, w, d, f, f.mass * clamp(up, 0.3 * GRAVITY, 3 * GRAVITY), metre)
 			// A foot that isn't down yet goes on down, or the other leg has to stop it all alone.
 			for &pose, i in poses do if !m.record.stands[i] && m.record.stands[1 - i] {
@@ -77,7 +78,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	if l.now == .Walks {
 		// It goes low first, as far as the push is long.
 		way := d.hop.rise * d.hop.rise * l.wants * l.wants / (2 * (d.hop.push - 1) * GRAVITY) + SPARE
-		if l.below == 0 do l.below = clamp(d.gait.tall - low, 0, way)
+		if l.below == 0 do l.below = max(d.gait.tall - low, 0)
 		if l.below < way do l.below = min(l.below + SINKS * dt, way)
 		if g.off || g.leans || g.last || !m.record.stands[0] || !m.record.stands[1] || low > d.gait.tall - way + SPARE do return
 		l.now, l.time, l.floor, l.speed = .Pushes, 0, (f.ankles[0].z + f.ankles[1].z) / 2, d.hop.rise * l.wants
@@ -97,7 +98,16 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 		for hip, i in hips do long = max(long, linalg.length(hip - f.ankles[i]))
 		if f.speed.z < l.speed && long < d.hop.off && (m.record.stands[0] || m.record.stands[1]) {
 			g.time = 0
-			return both_push(m, w, d, f, f.mass * GRAVITY * d.hop.push, metre), true
+			// The legs will swing under it in the air, and that turns the chassis the other way. So it lets go with just as much spin.
+			spin: [3]f64
+			if d.hop.swings > 0 {
+				hangs, air := comes_down(m, w, d, f, level, hips, catch, beyond, behind, l.speed, min(d.hop.lands, low), metre)
+				for hang, i in hangs do spin += {hang.y - f.ankles[i].y + hips[i].y, f.ankles[i].x - hips[i].x - hang.x, 0}
+				heavy := 0.0
+				for part in d.parts do if part.middle.z < 0 do heavy += part.mass * part.middle.z * part.middle.z / d.ankle
+				spin *= d.hop.swings * heavy / air
+			}
+			return both_push(m, w, d, f, f.mass * GRAVITY * d.hop.push, metre, spin), true
 		}
 		l.now, l.time, l.long = .Flies, 0, low
 		for hip, i in hips do l.from[i] = f.ankles[i] - hip
@@ -150,7 +160,7 @@ comes_down :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: 
 // Both legs push, together with this force upwards, and ahead and aside so that it goes through the middle of all mass. Past it by
 // what still turns and by what the chassis leans. The foot that is nearer to under the middle carries more.
 @(private = "file")
-both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64, metre: f32) -> (poses: [LEGS]Pose) {
+both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64, metre: f32, spin: [3]f64 = 0) -> (poses: [LEGS]Pose) {
 	RIGHTS :: 300          // kg m² each second for each radian the chassis leans
 	SOON :: 0.05           // seconds until nothing should turn
 	LEAST := 0.3 if m.hop.now == .Pushes else 0.1       // of the force, on a foot that stands: one leg alone can't push it off
@@ -164,7 +174,8 @@ both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64,
 	high := max(f.at.z - from.z, 0.5)
 	force := [3]f64{0, 0, up}
 	force.xy = (f.at - from).xy * (up / high)
-	force += (f.forward * (linalg.dot(f.spins, f.left) + RIGHTS * f.pitch) - f.left * (linalg.dot(f.spins, f.forward) + RIGHTS * f.roll)) / (SOON * high)
+	spins := f.spins - spin
+	force += (f.forward * (linalg.dot(spins, f.left) + RIGHTS * f.pitch) - f.left * (linalg.dot(spins, f.forward) + RIGHTS * f.roll)) / (SOON * high)
 	for &pose, i in poses {
 		pose.speed, pose.free, pose.pushing = 3, m.has, true
 		if .Hock in m.has do carry(m, w, d, i, at[i], force * (part if i == 1 else 1 - part), {}, metre, &pose, m.hop.now != .Pushes)

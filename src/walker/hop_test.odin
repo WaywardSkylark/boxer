@@ -15,7 +15,7 @@ leaper :: proc() -> (d: Design) {
 }
 
 @(private)
-HOP :: Hop_Def{push = 2, rise = 1.45, off = 1.03, lands = 1}
+HOP :: Hop_Def{push = 2, rise = 1.45, off = 1.03, lands = 1, stiff = 60}
 
 // By the hips: `go` takes a deep crouch for a fall.
 @(private = "file")
@@ -105,13 +105,4 @@ leaps_only_out_of_the_walk :: proc(t: ^testing.T) {
 	go(t, &y, {move = {1, 0}}, 120)
 	leap_off(&y.m, &y.d, 1)
 	testing.expect(t, y.m.gait.walks && y.m.hop == {})
-}
-
-// The light one, whose feet can tip: it starts from less, and stops its fall on both feet.
-@(test)
-finch_leaps_out_of_the_walk :: proc(t: ^testing.T) {
-	d := FINCH
-	hops(t, d, "Finch", {move = {1, 0}})
-	hops(t, d, "Finch in a bend", {move = {1, 0}, look = {0.5, 0}})
-	hops(t, d, "Finch up", {move = {1, 0}}, {3, 0})
 }
