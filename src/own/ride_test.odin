@@ -10,6 +10,7 @@ import c "../console"
 import "../core"
 import "../lib/physics"
 import "../protocol"
+import "../render/api"
 import sh "../shell"
 import "../things"
 import "move"
@@ -562,4 +563,42 @@ steer_with_a_foot :: proc(t:^testing.T) {
     testing.expectf(t,abs(nose-f64(bent))<1,"view %.3f, heading %.3f",bent,nose)
     ride_on(t,s,h,60,forward=76,turn=-0.25)
     testing.expect(t,abs(s.yaw-bent+15)<0.01)
+}
+
+// A fallen machine can put the centre of the chassis below a street brush.
+@(test)
+buried_ride_eye :: proc(t:^testing.T) {
+    r,h:=ride_begin(t)
+    defer ride_end(r,h)
+    c.get(&h.console,"cg_rideRange","6.5",0)
+    s:=&r.s
+    m:=s.space.things.ride
+    m.on=true
+    s.player.pos.z= -7
+    m.seat=s.player.pos
+    for pitch in ([3]f32{0,-30,30}) {
+        eye:=ride_eye(s,h,move.axes(0,pitch))
+        testing.expectf(t,eye.z>=5,"camera below the street at %v",eye)
+    }
+}
+
+@(test)
+ride_uses_machine_part_or_crate :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    Seen :: struct { expected:api.Handle, count:int, wrong:bool }
+    seen:Seen
+    calls:=api.Calls{data=&seen,add_entity=proc(data:rawptr,e:^api.Entity)->core.Kind {
+        log:=cast(^Seen)data
+        log.count+=1
+        if e.model!=log.expected do log.wrong=true
+        return .None
+    }}
+    for pair in ([4][2]api.Handle{{7,2},{7,0},{0,2},{0,0}}) {
+        s.valley.look.machine_part,s.valley.look.models[0]=pair[0],pair[1]
+        seen={expected=pair[0]!=0 ? pair[0] : pair[1]}
+        testing.expect_value(t,draw_ride(s,&calls,false),core.Kind.None)
+        testing.expect(t,!seen.wrong && (seen.count>0)==(seen.expected!=0))
+    }
 }

@@ -84,7 +84,7 @@ gauge_details :: proc(d:Canvas,state:^Gauge_State)->core.Kind {
         }
         text(d,818,y+31,min(21,840/f32(len(target))),target) or_return
         text(d,818,y+61,20,"Limits") or_return
-        joints:=[w.Joint]string{.Sideways="Side",.Turn="Turn",.Forward="Fwd",.Slide="Slide",.Knee="Knee",.Hock="Hock",.Ankle="Ankle"}
+        joints:=[w.Joint]string{.Sideways="Side",.Turn="Turn",.Forward="Fwd",.Slide="Slide",.Knee="Knee",.Hock="Hock",.Tip="Tip",.Ankle="Ankle"}
         x:f32=900
         for name,j in joints {
             if foot.stops[j] {
@@ -109,4 +109,39 @@ gauge_project :: proc(d:Canvas,v:^api.Refdef,aim:[3]f64)->(x,y:f32,visible:bool)
     y=(f32(v.y)+0.5*f32(v.height)*(1-up)-d.top)/d.scale
     visible=x>=16 && x<=1264 && y>=16 && y<=704
     return
+}
+
+// Keep the requested rate, the share assigned and the metered rate distinct.
+draw_flow :: proc(d: Canvas, h: ^sh.Shell, r: w.Flow_Reading) -> core.Kind {
+	mode := gauge_mode(&h.console)
+	if mode == .Off || d.r == nil || d.r.draw_stretch_pic == nil || d.scale <= 0 do return .None
+	picture(d, d.s.white, 248, 588, 784, 108, GAUGE_INK) or_return
+	labels := [?]string{"PRESSURE", "OIL FLOW", "LOAD", "LIFT"}
+	values := [?]string{
+		fmt.tprintf("%.1f MPa", r.pressure/1e6),
+		fmt.tprintf("%.2f L/s", r.used*1000),
+		fmt.tprintf("%.0f kg", r.mass) if r.mass > 0 else "EMPTY",
+		fmt.tprintf("%.0f cm", 100*r.height) if r.stroke > 0 else "PARKED",
+	}
+	for label,i in labels {
+		x := 268+192*f32(i)
+		text(d, x, 601, 24, label, GAUGE_LIGHT) or_return
+		text(d, x, 638, min(34, 320/f32(len(values[i]))), values[i]) or_return
+	}
+	if r.limited {
+		picture(d, d.s.white, 446, 546, 388, 40, GAUGE_ALERT) or_return
+		text(d, 460, 553, 26, "NOT ENOUGH OIL FLOW", GAUGE_INK) or_return
+	}
+	if mode == .Full {
+		picture(d, d.s.white, 802, 24, 454, 170, GAUGE_INK) or_return
+		names := [?]string{"Flow needed", "Flow supplied", "Oil reserve", "Energy left"}
+		numbers := [?]f64{r.asked*1000, r.granted*1000, r.reserve*100, r.energy*100}
+		for name,i in names {
+			y := 39+38*f32(i)
+			text(d, 820, y, 24, name, GAUGE_LIGHT) or_return
+			value := fmt.tprintf("%.2f L/s" if i < 2 else "%.0f%%", numbers[i])
+			text(d, 1082, y, 24, value) or_return
+		}
+	}
+	return .None
 }

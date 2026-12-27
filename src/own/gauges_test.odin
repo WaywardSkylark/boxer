@@ -170,5 +170,22 @@ gauge_layout :: proc(t:^testing.T) {
             testing.expect(t,strings.contains(letters,"Battery-2.40kW")== (i==2))
             testing.expect(t,strings.contains(letters,"LimitsSlide")== (i==2))
         }
+        for i in 0..<3 {
+            cap={width=f32(width),height=f32(width*9/16)}
+            c.set_number(&h.console,"cg_gauges",f32(i))
+            reading:=w.Flow_Reading{pressure=21e6,used=0.00032,asked=0.00108,granted=0.00048,
+                limited=true,mass=200,height=0.36,stroke=0.36,reserve=0.25,energy=0.90}
+            testing.expect(t,draw_flow(d,h,reading)==.None && !cap.outside)
+            letters:=string(cap.glyphs[:cap.count])
+            testing.expect(t,(cap.count==0)==(i==0))
+            testing.expect(t,strings.contains(letters,"OILFLOW0.32L/sLOAD200kgLIFT36cm")== (i!=0))
+            testing.expect(t,strings.contains(letters,"NOTENOUGHOILFLOW")== (i!=0))
+            testing.expect(t,strings.contains(letters,"Flowneeded1.08L/sFlowsupplied0.48L/s")== (i==2))
+            cap.count=0
+            testing.expect(t,draw_flow(d,h,{})==.None && !cap.outside)
+            letters=string(cap.glyphs[:cap.count])
+            testing.expect(t,strings.contains(letters,"EMPTYLIFTPARKED")== (i!=0))
+            testing.expect(t,!strings.contains(letters,"NOTENOUGH"))
+        }
     }
 }
