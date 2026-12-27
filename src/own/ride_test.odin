@@ -18,12 +18,12 @@ import "../walker"
 
 // The player walks or rides for so many pictures of 16 ms, as tick does it.
 @(private)
-ride_on :: proc(t:^testing.T,s:^Session,h:^sh.Shell,pictures:int,forward:i8=0,right:i8=0,turn:f32=0,button:=false) {
+ride_on :: proc(t:^testing.T,s:^Session,h:^sh.Shell,pictures:int,forward:i8=0,right:i8=0,turn:f32=0,button:=false,up:i8=0) {
     if button do ride_button(s)
     for _ in 0..<pictures {
         if m:=s.space.things.ride;m!=nil do m.count=0 // as tick does
         s.yaw+=turn
-        cmd:=protocol.Command{forwardmove=forward,rightmove=right}
+        cmd:=protocol.Command{forwardmove=forward,rightmove=right,upmove=up}
         if ride(s,h,cmd,16) {
             testing.expect(t,s.space.things.ride.count<=2)
             continue
@@ -601,4 +601,108 @@ ride_uses_machine_part_or_crate :: proc(t:^testing.T) {
         testing.expect_value(t,draw_ride(s,&calls,false),core.Kind.None)
         testing.expect(t,!seen.wrong && (seen.count>0)==(seen.expected!=0))
     }
+}
+
+@(test)
+call_each_ride :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    r:=s.space.things.ride
+    w:=&s.space.things.world.bodies
+    testing.expect(t,!call_button(s,"unknown") && !r.called)
+    for kind in ([3]Ride_Kind{.Loader,.Finch,.Hare}) {
+        testing.expect(t,call_button(s,"next"))
+        ride_on(t,s,h,90)
+        testing.expectf(t,r.here && r.kind==kind && !r.down && !r.on,"wanted %v got %v, down %v",kind,r.kind,r.down)
+        _,found:=physics.find(w,MACHINE+walker.BODIES)
+        testing.expect(t,found==(kind==.Loader))
+        if kind==.Loader {
+            home:=s.player
+            s.player.pos.x+=FAR_OFF*1.3
+            ride_on(t,s,h,2)
+            _,still:=physics.find(w,MACHINE+walker.BODIES)
+            testing.expect(t,!still && !r.here && r.kept!=nil)
+            s.player=home
+            ride_on(t,s,h,10)
+            _,back:=physics.find(w,MACHINE+walker.BODIES)
+            testing.expect(t,back && r.here && r.kept==nil)
+            testing.expect_value(t,save_moment(s),"")
+        }
+    }
+    why,kind:=go_back(s,&trial.errors)
+    testing.expect(t,why=="" && kind==.None)
+    r=s.space.things.ride
+    ride_on(t,s,h,5)
+    _,restored:=physics.find(w,MACHINE+walker.BODIES)
+    testing.expect(t,r.kind==.Loader && restored && r.report.flow.mass==200)
+}
+
+@(test)
+rides_loader :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    testing.expect(t,call_button(s,"loader"))
+    ride_on(t,s,h,70)
+    ride_on(t,s,h,2,button=true)
+    r:=s.space.things.ride
+    testing.expect(t,r.on && !call_button(s,"next"))
+    z:=r.report.at.z
+    ride_on(t,s,h,170,up=127)
+    testing.expectf(t,r.on && z-r.report.at.z>0.3,"crouched %.3f",z-r.report.at.z)
+    ride_on(t,s,h,150)
+    testing.expectf(t,r.on && abs(r.report.at.z-z)<0.04 && !r.tucked,"extended %.3f, tucked %v",r.report.at.z,r.tucked)
+    start:=r.report.at
+    ride_on(t,s,h,160,forward=127)
+    ride_on(t,s,h,35,forward=127,up=-127)
+    testing.expect(t,r.on && r.report.flow.mass==200 && r.report.flow.height>0.04)
+    testing.expect_value(t,save_moment(s),"")
+    ends:[2]u64
+    for &sum,i in ends {
+        if i==1 {
+            why,kind:=go_back(s,&trial.errors)
+            testing.expect(t,why=="" && kind==.None)
+            r=s.space.things.ride
+        }
+        ride_on(t,s,h,160,forward=127,up=-127)
+        testing.expectf(t,r.on && !r.down && r.report.at.x-start.x>1 && r.report.flow.height>0.35,
+            "on %v down %v, moved %v, raised %.3f",r.on,r.down,r.report.at-start,r.report.flow.height)
+        sum=hash.crc64_xz(mem.ptr_to_bytes(&r.oil))+hash.crc64_xz(mem.ptr_to_bytes(&r.now))
+        ride_on(t,s,h,220)
+        testing.expect(t,r.on && r.report.flow.height<0.01)
+        ride_on(t,s,h,1,button=true)
+        testing.expect(t,!r.on)
+    }
+    testing.expect_value(t,ends[0],ends[1])
+}
+
+@(test)
+rides_finch :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    testing.expect(t,call_button(s,"finch"))
+    ride_on(t,s,h,120)
+    ride_on(t,s,h,1,button=true)
+    r:=s.space.things.ride
+    z:=r.report.at.z
+    floor:=r.report.feet[0].at.z
+    ride_on(t,s,h,95,up=127)
+    testing.expectf(t,r.on && z-r.report.at.z>0.24,"crouched %.3f on %v",z-r.report.at.z,r.on)
+    high:=0.0
+    for _ in 0..<190 {
+        ride_on(t,s,h,1)
+        high=max(high,min(r.report.feet[0].at.z,r.report.feet[1].at.z)-floor)
+    }
+    testing.expectf(t,r.on && high>0.2 && r.report.stands,"leap %.3f on %v",high,r.on)
+    h.triggers[0]=1
+    ride_on(t,s,h,90)
+    testing.expect(t,r.machine.placed.up[0])
+    ride_on(t,s,h,70,turn=1)
+    ride_on(t,s,h,90)
+    h.triggers[0]=0
+    ride_on(t,s,h,160)
+    yaw:=math.to_degrees(math.atan2(r.report.ahead.y,r.report.ahead.x))
+    testing.expectf(t,r.on && r.report.stands && abs(yaw-70)<12,"on %v stands %v turned %.1f",r.on,r.report.stands,yaw)
 }

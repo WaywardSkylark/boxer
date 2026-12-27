@@ -38,6 +38,8 @@ Ride :: struct {
     bend:f64, // radians the triggers turned the heading during this picture
     turns:bool, // it was asked to look where the player looks, and doesn't yet
     requested:Ride_Kind,
+    primed:bool, // the pump has filled the store at least once
+    tucked:bool, // wait for both legs to extend before starting a walk
     lift:f64, // ram extension requested, metres
     pressed,called:bool, // the buttons, since the last picture
     refused:i32, // milliseconds to go on saying that there is no room
@@ -69,7 +71,6 @@ LEAD :: 60 // degrees the view may be ahead of the machine
 FAR_OFF :: 8192 // the ground is there for twice this
 SAFE :: 60 // steps from one stance to the next: a fall begins about a second before it shows
 BUMP :: 100*METRE // of momentum, in kg and units: a walking player gives the machine no more, and it stands that from every side
-SEAT :: move.Vec{0,0,1.12*METRE} // from its hips
 MOVING :: 0.3*METRE // units a second: slower than this a seat only sways
 METRE :: things.METRE
 
@@ -78,8 +79,26 @@ ride_button :: proc(s:^Session) {
 }
 
 // Only for testing: the machine comes to the player, new and upright, from wherever it is.
-call_button :: proc(s:^Session) {
-    if s.page==.Walk && s.space.things!=nil && s.space.things.ride!=nil do s.space.things.ride.called=true
+call_button :: proc(s:^Session,name:string="")->bool {
+    if s.page!=.Walk || s.space.things==nil do return false
+    r:=ensure_ride(s)
+    if r==nil || r.on do return false
+    kind:=r.kind
+    switch name {
+    case "":
+    case "hare": kind=.Hare
+    case "loader": kind=.Loader
+    case "finch": kind=.Finch
+    case "next":
+        switch r.kind {
+        case .Hare: kind=.Loader
+        case .Loader: kind=.Finch
+        case .Finch: kind=.Hare
+        }
+    case: return false
+    }
+    r.called,r.requested=true,kind
+    return true
 }
 
 @(private)
@@ -105,34 +124,42 @@ copy_ride :: proc(from:^Ride)->(to:^Ride,ok:bool) {
     return to,true
 }
 
+@(private="file")
+ensure_ride :: proc(s:^Session)->^Ride {
+    o:=s.space.things
+    if o.ride==nil {
+        o.valley=s.valley
+        ahead:=move.axes(s.yaw,0)
+        o.ride=new_clone(Ride{design=walker.HARE,home=s.player.pos+ahead[0]*(6*METRE)+ahead[1]*(1.5*METRE),yaw=s.yaw})
+        if o.ride==nil do return nil
+    }
+    return o.ride
+}
+
 // Before the walk. True when the player rides: then there is none.
 @(private)
 ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     o:=s.space.things
     if o==nil || o.world==nil do return false
-    if o.ride==nil {
-        o.valley=s.valley
-        ahead:=move.axes(s.yaw,0)
-        o.ride=new_clone(Ride{design=walker.HARE,home=s.player.pos+ahead[0]*(6*METRE)+ahead[1]*(1.5*METRE),yaw=s.yaw})
-        if o.ride==nil do return false
-    }
-    r:=o.ride
+    r:=ensure_ride(s)
+    if r==nil do return false
     r.refused=max(r.refused-i32(ms),0)
-    there_or_not(s,r)
+    // A direct call replaces even a distant save. Initial placement would clear the pending request.
+    if !r.called do there_or_not(s,r)
     pressed,called:=r.pressed,r.called
     r.pressed,r.called=false,false
     r.wish={}
+    r.lift=0
     if called && !r.on {
-        r.yaw=s.yaw
-        set_up(s,r,s.player.pos+move.axes(s.yaw,0)[0]*(2.5*METRE)) // near enough to get on
+        set_up(s,r,s.player.pos+move.axes(s.yaw,0)[0]*(2.5*METRE),r.requested,s.yaw) // near enough to get on
     } else if pressed && r.here && !s.noclip {
         switch {
         case r.on: get_off(s,r)
         case length2(s.player.pos-middle_of(r))>NEAR_IT:
         case r.down:
             back:=r.safe[1]
-            if back.known { r.yaw=back.yaw; set_up(s,r,back.at) }
-            else { set_up(s,r,middle_of(r)) }
+            if back.known { set_up(s,r,back.at,r.kind,back.yaw) }
+            else { set_up(s,r,middle_of(r),r.kind,r.yaw) }
         case: get_on(s,h,r)
         }
     }
@@ -146,9 +173,12 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     if h.buttons[.Sideright].active do r.wish.side[1]=1
     // The first part of the stick walks, the rest runs.
     WALKS :: 0.6
-    forward:=r.wish.move.x
-    r.wish.run=max(forward-WALKS,0)/(1-WALKS)
-    if forward>0 do r.wish.move.x=min(forward/WALKS,1)
+    if r.kind==.Hare {
+        forward:=r.wish.move.x
+        r.wish.run=max(forward-WALKS,0)/(1-WALKS)
+        if forward>0 do r.wish.move.x=min(forward/WALKS,1)
+    }
+    if r.kind==.Loader && cmd.upmove<0 do r.lift=r.hydraulics.stroke
     r.wish.load=clamp(f64(cmd.upmove)/127,0,1)
     look(s,h,r)
     r.bend=0
@@ -175,7 +205,8 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     PULL :: 0.25
     to:=r.report.ahead
     // Its nose swings with each step, the wished heading doesn't.
-    if r.machine.gait.walks do to.xy=r.machine.gait.heading
+    m:=ride_machine(r)
+    if m.gait.walks do to.xy=m.gait.heading
     nose:=f32(math.to_degrees(math.atan2(to.y,to.x)))
     off:=math.remainder(s.yaw-nose,360)
     if abs(off)>LEAD {
@@ -186,11 +217,17 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     }
     if abs(off)>START do r.turns=true
     if abs(off)<ENOUGH do r.turns=false
-    if !r.turns && !(r.machine.gait.walks && r.wish.move!=0) do return
+    if !r.turns && !(m.gait.walks && r.wish.move!=0) do return
     g:=r.design.gait
-    most:=walker.turns_at_most(&r.machine,&r.design) // what a full stick asks for
-    allowed:=most if r.machine.run.runs else min(g.turning,PULL/max(abs(r.machine.gait.speed.x),0.1))
-    fast:=math.sqrt(2*SLOWS*r.design.gait.gaining*f64(math.to_radians(abs(off))))
+    most:=walker.turns_at_most(m,&r.design) // what a full stick asks for
+    allowed:=most if m.run.runs else min(g.turning,PULL/max(abs(m.gait.speed.x),0.1))
+    gaining:=g.gaining
+    if r.design.placed.high>0 {
+        most,allowed=r.design.placed.turning,r.design.placed.turning
+        gaining=r.design.placed.gaining
+    }
+    if most<=0 do return
+    fast:=math.sqrt(2*SLOWS*gaining*f64(math.to_radians(abs(off))))
     r.wish.look.x=math.copy_sign(min(fast,allowed)/most,f64(off))
 }
 
@@ -241,7 +278,7 @@ get_off :: proc(s:^Session,r:^Ride) {
         if met && mine(o,hit.body) do continue
         s.player={pos=t.end}
         chassis,_:=physics.find(&o.world.bodies,MACHINE)
-        if seat,speed:=speed_on(o,chassis,SEAT);move.length(speed)>MOVING {
+        if seat,speed:=speed_on(o,chassis,{0,0,f32(r.design.chassis[1].middle.z)*METRE});move.length(speed)>MOVING {
             high:=trace(&s.space,t.end,{t.end.x,t.end.y,max(seat.z,t.end.z)},{-15,-15,-24},{15,15,32})
             if !high.solid do s.player.pos=high.end
             s.player.velocity=speed
@@ -256,16 +293,13 @@ get_off :: proc(s:^Session,r:^Ride) {
 
 // A new one, upright and with everything full, looking to r.yaw, at the free place nearest to `at`.
 @(private="file")
-set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
+set_up :: proc(s:^Session,r:^Ride,at:move.Vec,kind:Ride_Kind,yaw:f32)->bool {
     o:=s.space.things
-    old:=r^
+    home:=r.home
     alone:=s.space
     alone.things=nil
     // Where it lies it isn't in its own way.
-    has:[walker.BODIES]physics.Handle
-    parts:=has[:walker.bodies(&r.machine)]
-    if r.here do for &p,i in parts do p,_=physics.find(&o.world.bodies,MACHINE+u64(i))
-    room :: proc(s:^Session,alone:^Space,own:[]physics.Handle,at:move.Vec)->(ground:move.Vec,ok:bool) {
+    room :: proc(s:^Session,alone:^Space,at:move.Vec)->(ground:move.Vec,ok:bool) {
         t:=trace(alone,at+{0,0,METRE},at-{0,0,6*METRE},{-16,-16,0},{16,16,8})
         if t.solid || t.fraction==1 || t.normal.z<0.95 || length2(t.end-s.player.pos)<1.8*METRE do return
         // From above the feet: the ground needn't be flat.
@@ -281,16 +315,31 @@ set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
     found:=false
     search: for far in ([4]f32{0,1.5,3,5}) do for k in 0..<8 {
         axis:=move.axes(f32(k)*45,0)
-        where_to,found=room(s,&alone,parts,at+axis[0]*(far*METRE))
+        where_to,found=room(s,&alone,at+axis[0]*(far*METRE))
         if found do break search
     }
     if !found { r.refused=2000; return false }
-    if old.here do physics.remove_part(&o.world.bodies,parts)
-    delete(old.kept) // when it was called from far off
-    r^={design=old.design,home=old.home,yaw=old.yaw}
-    up:=f32(walker.height_over_ground(&r.design,RODS))*METRE
+    if r.here {
+        has:Ride_Handles
+        physics.remove_part(&o.world.bodies,ride_handles(r,&o.world.bodies,&has))
+    }
+    delete(r.kept)
+    r^={kind=kind,home=home,yaw=yaw}
+    rod:=f64(RODS)
+    switch kind {
+    case .Hare: r.design=walker.HARE
+    case .Loader:
+        r.hydraulics=walker.loader(true)
+        r.design=r.hydraulics.frame
+    case .Finch: r.design=walker.FINCH
+    }
+    if .Knee in r.design.has do rod=r.design.stands-r.design.ankle
+    up:=f32(walker.height_over_ground(&r.design,rod))*METRE
     turn:=linalg.quaternion_angle_axis_f32(math.to_radians(r.yaw),{0,0,1})
-    if walker.build(&r.machine,&o.world.bodies,&r.design,MACHINE,{where_to+{0,0,up},turn},METRE,RODS)!=.None do return false
+    place:=physics.Place{where_to+{0,0,up},turn}
+    if kind==.Loader {
+        if walker.build_loader(&r.oil,&o.world.bodies,&r.hydraulics,MACHINE,place,METRE)!=.None do return false
+    } else if walker.build(&r.machine,&o.world.bodies,&r.design,MACHINE,place,METRE,rod)!=.None do return false
     r.here=true
     places(o,r,&r.now)
     r.was=r.now
@@ -298,6 +347,20 @@ set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
     ahead:=linalg.quaternion128_mul_vector3(turn,[3]f32{1,0,0})
     r.report.ahead={f64(ahead.x),f64(ahead.y),0}
     return true
+}
+
+// The ram body follows the reserved leg numbers, even for a short leg chain.
+Ride_Handles :: [walker.BODIES+1]physics.Handle
+
+@(private="file")
+ride_handles :: proc(r:^Ride,w:^physics.World,has:^Ride_Handles)->[]physics.Handle {
+    n:=walker.bodies(ride_machine(r))
+    for &p,i in has[:n] do p,_=physics.find(w,MACHINE+u64(i))
+    if r.oil.lift!=0 {
+        has[n],_=physics.find(w,r.oil.lift)
+        n+=1
+    }
+    return has[:n]
 }
 
 // Its ground comes and goes with the player. Far off it is only a save, and goes on from that.
@@ -310,9 +373,8 @@ there_or_not :: proc(s:^Session,r:^Ride) {
         far:=length2(middle_of(r)-s.player.pos)
         lost:=r.now[0].at.z<o.world.def.floor
         if far<FAR_OFF*1.2 && !lost do return
-        has:[walker.BODIES]physics.Handle
-        parts:=has[:walker.bodies(&r.machine)]
-        for &p,i in parts do p,_=physics.find(bodies,MACHINE+u64(i))
+        has:Ride_Handles
+        parts:=ride_handles(r,bodies,&has)
         if !lost {
             data,err:=physics.save_part(bodies,parts)
             if err!=.None do return
@@ -326,7 +388,7 @@ there_or_not :: proc(s:^Session,r:^Ride) {
     if length2(at-s.player.pos)>FAR_OFF do return
     if _,ground:=physics.ray(bodies,at+{0,0,METRE},{0,0,-8*METRE});!ground do return
     if r.kept==nil {
-        set_up(s,r,r.home)
+        set_up(s,r,r.home,r.kind,r.yaw)
         r.refused=0
         return
     }
@@ -342,13 +404,35 @@ ride_before :: proc(o:^Things) {
     r:=o.ride
     if r==nil || !r.here do return
     DT :: 1.0/things.STEPS_A_SECOND
-    m,w,d:=&r.machine,&o.world.bodies,&r.design
+    m,w,d:=ride_machine(r),&o.world.bodies,&r.design
+    if r.kind==.Loader {
+        if r.down {
+            for i in 0..=walker.joints(m) {
+                number:=i==walker.joints(m) ? r.oil.lift : MACHINE+u64(i)
+                if drive,ok:=physics.drive_of(w,number);ok {
+                    drive.motor={}
+                    physics.set_drive(w,number,drive)
+                }
+            }
+            return
+        }
+        // The walking controller must finish the last plant before the
+        // two legs can shorten together. Extend again before stepping.
+        if !m.gait.walks && (r.tucked || r.wish.move==0 && r.wish.look.x==0 || !r.primed) {
+            length:=math.lerp(d.stands,d.reach.x,r.wish.load)
+            if r.wish.load>0 do r.tucked=true
+            else if r.tucked && r.report.at.z-min(r.report.feet[0].at.z,r.report.feet[1].at.z)>d.stands+0.08 do r.tucked=false
+            if walker.before_hydraulic(&r.oil,w,&r.hydraulics,length,r.lift,DT,METRE)!=.None do r.down=true
+        } else if walker.walk_oil(&r.oil,w,&r.hydraulics,r.wish,r.lift,DT,METRE)!=.None do r.down=true
+        else if r.on do r.bend+=m.assist.turn*DT
+        return
+    }
     poses:[walker.LEGS]walker.Pose
     if !r.down {
         poses=walker.steer(m,w,d,r.wish,DT,METRE)
         if r.on do r.bend+=m.assist.turn*DT
     }
-    else do for &p in poses do p={free={.Sideways,.Turn,.Forward,.Slide,.Ankle},order={lock=true}} // no motor does anything
+    else do for &p in poses do p={free=m.has,order={lock=true}} // no motor does anything
     if walker.before(m,w,d,&poses,DT,METRE)!=.None do r.down=true
 }
 
@@ -357,8 +441,14 @@ ride_after :: proc(o:^Things) {
     r:=o.ride
     if r==nil || !r.here do return
     DT :: 1.0/things.STEPS_A_SECOND
-    walker.after(&r.machine,&o.world.bodies,&r.design,DT,METRE)
-    walker.look(&r.report,&r.machine,&o.world.bodies,&r.design,grip_of,o,DT,METRE)
+    if r.kind==.Loader {
+        if !r.down && !walker.after_hydraulic(&r.oil,&o.world.bodies,&r.hydraulics,DT,METRE) do r.down=true
+    } else do walker.after(&r.machine,&o.world.bodies,&r.design,DT,METRE)
+    walker.look(&r.report,ride_machine(r),&o.world.bodies,&r.design,grip_of,o,DT,METRE)
+    if r.kind==.Loader {
+        r.report.flow=walker.flow_reading(&r.oil,&r.hydraulics)
+        if r.report.flow.reserve>=1 do r.primed=true
+    }
     if r.count<len(r.steps) {
         r.steps[r.count]=r.report
         r.count+=1
@@ -366,8 +456,8 @@ ride_after :: proc(o:^Things) {
     r.was=r.now
     places(o,r,&r.now)
     // Also when it sits on the ground with its legs folded away.
-    LOW :: 0.7 // metres from the hips to the lower foot
-    if r.report.fallen || r.report.at.z-min(r.report.feet[0].at.z,r.report.feet[1].at.z)<LOW do r.down=true
+    low:=min(0.7,r.design.placed.low) if r.design.placed.high>0 else 0.7 // metres from the hips to the lower foot
+    if r.report.fallen || r.report.at.z-min(r.report.feet[0].at.z,r.report.feet[1].at.z)<low do r.down=true
     r.lying=r.down ? r.lying+1 : 0
     r.safe_for+=1
     if !r.down && r.report.up.z>0.97 && r.safe_for>=SAFE {
@@ -412,9 +502,13 @@ in_machine :: proc(o:^Things,at:move.Vec)->bool {
 
 @(private="file")
 places :: proc(o:^Things,r:^Ride,out:^[walker.BODIES+1]physics.Place) {
-    for &p,i in out[:walker.bodies(&r.machine)] {
+    for &p,i in out[:walker.bodies(ride_machine(r))] {
         body,_:=physics.find(&o.world.bodies,MACHINE+u64(i))
         p,_=physics.place_of(&o.world.bodies,body)
+    }
+    if r.oil.lift!=0 {
+        lift,_:=physics.find(&o.world.bodies,r.oil.lift)
+        out[walker.BODIES],_=physics.place_of(&o.world.bodies,lift)
     }
 }
 
@@ -431,7 +525,7 @@ middle_of :: proc(r:^Ride)->move.Vec { return r.now[0].at }
 @(private)
 mine :: proc(o:^Things,body:physics.Handle)->bool {
     number,_:=physics.number_of(&o.world.bodies,body)
-    return number>=MACHINE && number<MACHINE+walker.BODIES
+    return number>=MACHINE && number<=MACHINE+walker.BODIES
 }
 @(private="file")
 length2 :: proc(v:move.Vec)->f32 { return math.sqrt(v.x*v.x+v.y*v.y) }
