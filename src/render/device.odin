@@ -37,6 +37,7 @@ Renderer :: struct {
 	cache: vk.PipelineCache,
 	layout: vk.PipelineLayout,
 	set_layout: vk.DescriptorSetLayout,
+	sun_layout: vk.DescriptorSetLayout,
 	pools: [dynamic]vk.DescriptorPool,
 	sets_left: u32,
 	sampler,edge: vk.Sampler,
@@ -246,6 +247,7 @@ shutdown :: proc(r: ^Renderer) {
 		delete(r.pools)
 		vk.DestroyPipelineLayout(d, r.layout, nil)
 		vk.DestroyDescriptorSetLayout(d, r.set_layout, nil)
+		vk.DestroyDescriptorSetLayout(d,r.sun_layout,nil)
 		vk.DestroySampler(d, r.sampler, nil)
 		vk.DestroySampler(d,r.edge,nil)
 		vk.DestroySampler(d,r.linear,nil)

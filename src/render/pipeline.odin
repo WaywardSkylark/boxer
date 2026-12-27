@@ -12,7 +12,8 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	set := vk.DescriptorSetLayoutCreateInfo{sType = .DESCRIPTOR_SET_LAYOUT_CREATE_INFO, bindingCount = 1, pBindings = &binding}
 	check(r, vk.CreateDescriptorSetLayout(r.device, &set, nil, &r.set_layout), "CreateDescriptorSetLayout") or_return
 	push := [2]vk.PushConstantRange{{stageFlags={.VERTEX},size=68},{stageFlags={.FRAGMENT},offset=68,size=60}}
-	sets := [2]vk.DescriptorSetLayout{r.set_layout, r.set_layout}
+	sun_layout(r) or_return
+	sets := [2]vk.DescriptorSetLayout{r.set_layout, r.sun_layout}
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 2,
 		pSetLayouts = &sets[0], pushConstantRangeCount = 2, pPushConstantRanges = &push[0]}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
@@ -120,6 +121,19 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	if l.format!=r.target.format do free_pipelines(r)
 	l.format=r.target.format
 	instance_shader:vk.ShaderModule
+	sun_v,sun_c,sun_f:vk.ShaderModule
+	defer {
+		vk.DestroyShaderModule(r.device,sun_v,nil)
+		vk.DestroyShaderModule(r.device,sun_c,nil)
+		vk.DestroyShaderModule(r.device,sun_f,nil)
+	}
+	if l.scene.daylight.enabled && !l.loading {
+		sun_v=shader(r,#load("shaders/sun_map.vert.spv")) or_return
+		sun_c=shader(r,#load("shaders/sun_copies.vert.spv")) or_return
+		code:=#load("shaders/sun_map.frag.spv")
+		if l.scene.air.enabled do code=#load("shaders/sun_haze.frag.spv")
+		sun_f=shader(r,code) or_return
+	}
 	defer if instance_shader!=0 do vk.DestroyShaderModule(r.device,instance_shader,nil)
 	for i in len(l.pipelines)..<len(l.scene.modes) {
 		p:vk.Pipeline
@@ -130,6 +144,14 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 		}
 		graphics(r,vs_module,frag,l.scene.modes[i],&p) or_return
 		append(&l.pipelines,p)
+		if sun_f!=0 {
+			m:=l.scene.modes[i]
+			lit:vk.Pipeline
+			if m.state&(255|sh.DEPTH_OFF|sh.DEPTH_WRITE)==sh.DEPTH_WRITE {
+				graphics(r,m.state&ms.INSTANCED!=0 ? sun_c : sun_v,sun_f,m,&lit) or_return
+			}
+			append(&l.lit,lit)
+		}
 	}
 	return .None
 }
@@ -148,7 +170,7 @@ blend_factor :: proc(n:u32,src:bool) -> vk.BlendFactor {
 	return .ONE
 }
 
-graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline,post:=false) -> engine.Kind {
+graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline,post:=false,casting:=false) -> engine.Kind {
 	stages := [2]vk.PipelineShaderStageCreateInfo{
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.VERTEX}, module = vert, pName = "main"},
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
@@ -234,6 +256,15 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		pVertexInputState = &vertex, pInputAssemblyState = &assembly, pViewportState = &viewport, pRasterizationState = &raster,
 		pMultisampleState = &multisample, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
 		layout = r.layout, renderPass = post ? r.target.gamma.pass : r.target.pass, basePipelineIndex = -1}
+	if casting {
+		info.stageCount=1;info.renderPass=r.level.sun.pass
+		blend.attachmentCount=0
+		multisample.rasterizationSamples={._1}
+		depth={sType=.PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,depthTestEnable=true,depthWriteEnable=true,depthCompareOp=.LESS}
+		raster.depthBiasEnable=true;raster.depthBiasSlopeFactor=1.25;raster.depthBiasConstantFactor=1
+		for i in 1..<5 do attrs[i]=attrs[i+3]
+		vertex.vertexAttributeDescriptionCount=5
+	}
 	return check(r, vk.CreateGraphicsPipelines(r.device, r.cache, 1, &info, nil, dst), "CreateGraphicsPipelines")
 }
 
