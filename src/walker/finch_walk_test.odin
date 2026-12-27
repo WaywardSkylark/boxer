@@ -59,8 +59,8 @@ bird_leaps_after_walking :: proc(t: ^testing.T) {
 	defer physics.destroy(&y.w)
 	go(t, &y, {move = {1, 0.3}}, 200)
 	halt(t, &y)
-	go(t, &y, {load = 1}, 60)
-	testing.expect(t, y.m.placed.deep > 0.8)
+	go(t, &y, {load = 0.6}, 60)       // deeper, and `go` takes it for a fall
+	testing.expect(t, y.m.placed.deep > 0.5)
 	flew := false
 	for _ in 0 ..< 90 {
 		go(t, &y, {}, 1)
