@@ -42,6 +42,5 @@ MULE :: Design {
 	buttons = {boost = 0.12, bend = 0.5, crouched = 0.6, dip = 0.12, sinks = 0.45, push = 0.008, leap = 3, duration = 0.12, rises = 1.1, damping = 0.5, both = true},
 	// The feet nearer to the middle than the hips: out there each step pushes sideways with a quarter of the weight, too much on wet ground.
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
-	// Faster than 1.3 m/s it falls in this gear: what is left up to there is for the triggers.
-	gait    = {forward = 1.1, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.25, slides = 0.07},
+	gait    = {forward = 1.2, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.20, slides = 0.05},
 }

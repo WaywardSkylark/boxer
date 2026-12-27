@@ -430,9 +430,10 @@ ride_before :: proc(o:^Things) {
             }
             return
         }
-        // The walking controller must finish the last plant before the
-        // two legs can shorten together. Extend again before stepping.
-        if !m.gait.walks && (r.tucked || r.wish.move==0 && r.wish.look.x==0 || !r.primed) {
+        // Keep balancing on the soles even without a rider. Only hold
+        // joint angles while priming or folding and extending both legs.
+        crouch:=r.wish.load>0 && r.wish.move==0 && r.wish.look.x==0
+        if !m.gait.walks && (!r.primed || r.tucked || crouch) {
             length:=math.lerp(d.stands,d.reach.x,r.wish.load)
             if r.wish.load>0 do r.tucked=true
             else if r.tucked && r.report.at.z-min(r.report.feet[0].at.z,r.report.feet[1].at.z)>d.stands+0.08 do r.tucked=false

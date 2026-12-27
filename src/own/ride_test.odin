@@ -4,6 +4,7 @@ package own
 import "core:hash"
 import "core:log"
 import "core:math"
+import "core:math/linalg"
 import "core:mem"
 import "core:testing"
 import c "../console"
@@ -745,4 +746,40 @@ shift_while_walking :: proc(t:^testing.T) {
         testing.expect(t,r.on && !r.down && r.machine.shaft.gear==r.machine.order.gear)
     }
     testing.expect(t,r.machine.shaft.gear==1)
+}
+
+@(test)
+loader_balances_on_a_grade :: proc(t:^testing.T) {
+    for grade in ([2]f32{-5,5}) {
+        world:things.World
+        w:=&world.bodies
+        testing.expect_value(t,physics.init(w,{gravity={0,0,-9.8*METRE},metre=METRE}),physics.Error.None)
+        defer physics.destroy(w)
+        turn:=linalg.quaternion_angle_axis_f32(-math.to_radians(grade),{0,1,0})
+        floor:=[1]physics.Shape{{solid=physics.Box{{4096,4096,METRE}},friction=0.8,
+            place={at=linalg.quaternion_mul_vector3(turn,[3]f32{0,0,-METRE}),turn=turn}}}
+        _,err:=physics.create(w,{number=1<<32,kind=.Fixed,place=physics.HERE,shapes=floor[:]})
+        testing.expect_value(t,err,physics.Error.None)
+        r:=Ride{here=true,kind=.Loader,hydraulics=walker.loader(true)}
+        r.design=r.hydraulics.frame
+        height:=walker.height_over_ground(&r.design,r.design.stands-r.design.ankle)
+        place:=physics.Place{at={0,0,f32(height)*METRE},turn=1}
+        testing.expect_value(t,walker.build_loader(&r.oil,w,&r.hydraulics,MACHINE,place,METRE),physics.Error.None)
+        o:=Things{world=&world,ride=&r}
+        // Wait unattended, then lift and lower the pallet without moving the stick.
+        for second in 0..<10 {
+            r.on=second>=5
+            r.lift=r.hydraulics.stroke if second>=5 && second<8 else 0
+            for _ in 0..<things.STEPS_A_SECOND {
+                r.count=0
+                ride_before(&o)
+                testing.expect_value(t,physics.step(w,1.0/things.STEPS_A_SECOND),physics.Error.None)
+                ride_after(&o)
+                if r.down do break
+            }
+            testing.expectf(t,!r.down,"grade %v, fell in second %v",grade,second+1)
+            if r.down do break
+            if second==7 || second==9 do testing.expectf(t,abs(r.report.flow.height-r.lift)<0.01,"grade %v, lift %.3f, wanted %.3f",grade,r.report.flow.height,r.lift)
+        }
+    }
 }
