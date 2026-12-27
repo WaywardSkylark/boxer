@@ -47,6 +47,8 @@ walk_controls :: proc(t:^testing.T) {
     testing.expect(t,sh.enabled(h,"r_swapInterval"))
     sh.bind_key(h,'w',"+back")
     own_bindings(h)
+    down:=sh.key_number("PAD0_DPAD_DOWN")
+    testing.expect(t,h.bindings['g']=="shiftgear" && h.bindings[down]=="shiftgear")
     testing.expect(t,h.bindings['w']=="+back")
     testing.expect(t,h.bindings[sh.key_number("PAD0_BACK")]=="toggle cg_thirdPerson")
     // An older profile gets the new keys once, where they are free, and nothing else back.
@@ -69,6 +71,10 @@ walk_controls :: proc(t:^testing.T) {
     testing.expect(t,new_bindings(p)==.None && h.bindings[up]=="nextride" && h.bindings['t']=="mine")
     sh.bind_key(h,up,"")
     testing.expect(t,new_bindings(p)==.None && h.bindings[up]=="")
+    sh.bind_key(h,down,"")
+    sh.bind_key(h,'g',"mine")
+    c.set(con,"in_knownKeys","4",.Engine)
+    testing.expect(t,new_bindings(p)==.None && h.bindings[down]=="shiftgear" && h.bindings['g']=="mine")
     s:=&p.own.session
     s.page,s.noclip=.Walk,true
     own_input(p)
@@ -84,6 +90,26 @@ walk_controls :: proc(t:^testing.T) {
     testing.expect(t,c.execute_line(con,"nextride")==.None && r.called && r.requested==.Finch)
     testing.expect(t,c.execute_line(con,"callride MuLe")==.None && r.called && r.requested==.Mule)
     testing.expect(t,c.execute_line(con,"callride")==.None && r.requested==.Loader)
+    r.on=true
+    testing.expect(t,c.execute_line(con,"shiftgear")==.None && r.oil.body.order.gear==0) // no ratios
+    r.kind,r.on=.Mule,false
+    r.design.shaft.usable=2
+    testing.expect(t,c.execute_line(con,"shiftgear")==.None && r.machine.order.gear==0) // on foot
+    r.on,r.machine.order.gear=true,1
+    buttons:[21]bool
+    buttons[down-sh.key_number("PAD0_A")]=true
+    for _ in 0..<3 {
+        pad_state(p,buttons,{})
+        testing.expect(t,c.execute(con)==.None && r.machine.order.gear==0)
+    }
+    pad_state(p,{},{})
+    testing.expect(t,c.execute(con)==.None && r.machine.order.gear==0)
+    pad_state(p,buttons,{})
+    testing.expect(t,c.execute(con)==.None && r.machine.order.gear==1)
+    pad_state(p,{},{})
+    r.design.shaft.usable=3
+    testing.expect(t,c.execute_line(con,"shiftgear")==.None && r.machine.order.gear==2)
+    testing.expect(t,c.execute_line(con,"shiftgear")==.None && r.machine.order.gear==0)
     s.space.things=nil
     s.page=.Main
     own_input(p)

@@ -46,6 +46,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	middle := d.parts[.Foot].middle.x
 	if !g.walks {
 		foot, falls := tips(d, f, catch)
+		if d.shaft.watts > 0 && !falls do foot = g.stance     // the cranks wait ready for this one
 		if d.gait.beat == 0 || still && !falls || !m.record.stands[0] || !m.record.stands[1] do return stand(m, w, d, metre)
 		g^ = {started = true, walks = true, leans = true, stance = foot, heading = f.forward.xy}
 	}
