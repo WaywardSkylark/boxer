@@ -83,10 +83,10 @@ pace_leaves_a_good_way_alone :: proc(t: ^testing.T) {
 // Motors this hot can't carry it at full speed. It stops, and only says so when the rider wants to hear it only.
 @(test)
 pace_stops_with_hot_motors :: proc(t: ^testing.T) {
-	off, warn, on := helped(t, FINCH, .Off, 900, 85), helped(t, FINCH, .Warn, 900, 85), helped(t, FINCH, .On, 900, 85)
+	off, warn, on := helped(t, FINCH, .Off, 900, 90), helped(t, FINCH, .Warn, 900, 90), helped(t, FINCH, .On, 900, 90)
 	log.infof("off %v, on %v", off, on)
 	testing.expect(t, off.fell && !on.fell && on.least == 0)
-	testing.expect(t, warn.sum == off.sum && warn.far == off.far && warn.least < 0.8)
+	testing.expect(t, warn.sum == off.sum && warn.far == off.far && warn.least == 0)
 }
 
 @(test)
