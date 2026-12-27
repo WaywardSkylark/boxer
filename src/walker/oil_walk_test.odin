@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package walker
+
+import "core:log"
+import "core:testing"
+import "../lib/physics"
+
+@(test)
+oil_stride :: proc(t: ^testing.T) {
+	during: [3]f64
+	for run in 0..<3 {
+		d := loader(run != 0)
+		h: Hydraulic
+		w: physics.World
+		testing.expect_value(t, physics.init(&w, {gravity = {0,0,-9.8*METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&w)
+		ground := [?]physics.Shape{{solid = physics.Box{{1024,1024,METRE}}, place = {at = {0,0,-METRE}, turn = 1}, friction = 0.9}}
+		_, err := physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		high := height_over_ground(&d.frame, d.frame.stands - d.frame.ankle)
+		testing.expect_value(t, build_hydraulic(&h, &w, &d, 100, {{0,0,f32(high)*METRE},1}, METRE), physics.Error.None)
+
+		// Fill standing for one second. Walk for sixteen, then release.
+		// The last run raises the pallet three seconds into the walk.
+		f: Feel
+		shared, limited := 0, 0
+		for i in 0..<1260 {
+			reserve := h.oil.shaft
+			if i < 60 {
+				err = before_hydraulic(&h, &w, &d, d.frame.stands, 0, DT, METRE)
+			} else {
+				wish: Wish
+				if i < 1020 do wish.move.x = 1
+				height := d.stroke if run == 2 && i >= 240 else 0.0
+				err = walk_oil(&h, &w, &d, wish, height, DT, METRE)
+			}
+			testing.expect_value(t, err, physics.Error.None)
+			testing.expect_value(t, physics.step(&w, DT), physics.Error.None)
+			testing.expect(t, after_hydraulic(&h, &w, &d, DT, METRE))
+			testing.expect(t, reserve - h.oil.shaft <= d.supply.shaft * DT + 1e-6)
+			testing.expect(t, h.used <= h.granted + 1e-12 && h.granted <= d.supply.delivery + 1e-12)
+			rails: [Oil_Rail]f64
+			for grant, j in h.grants do rails[h.asks[j].rail] += grant.volume
+			if rails[.Low] > 0 && rails[.High] > 0 do shared += 1
+			if h.granted + 1e-8 < h.asked do limited += 1
+			f = feel(&h.body, &w, &d.frame, METRE)
+			if f.middle.z < 0.65 || abs(f.pitch) > 0.6 || abs(f.roll) > 0.6 {
+				testing.expectf(t, false, "run %d fell at %d", run, i)
+				return
+			}
+			if i == 239 do during[run] = -f.middle.x
+			if i == 359 do during[run] += f.middle.x
+		}
+		_, stored := oil_store(&d.supply, h.oil.oil)
+		balance := d.energy - h.oil.shaft - stored - h.work + h.drift
+		for heat in h.oil.book.lost do balance -= heat
+		log.infof("run %d, %.3f m forward, %.3f m across, %.3f m during lift window, %.3f m ram, %.1f J shaft, %.2f J solver difference, %d shared ticks, %d limited",
+			run, f.middle.x, f.middle.y, during[run], h.height, d.energy-h.oil.shaft, h.drift, shared, limited)
+		testing.expect(t, abs(balance) < 1e-5 && h.drift < (d.energy-h.oil.shaft)*0.001)
+		testing.expect(t, !h.body.gait.walks && f.middle.x > 4 && abs(f.speed.x) < 0.1)
+		testing.expect(t, shared > 100 && limited > 0)
+		if run == 2 do testing.expect(t, abs(h.height-d.stroke) < 0.005)
+	}
+	testing.expect(t, during[2] < during[1])
+}
