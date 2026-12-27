@@ -48,3 +48,7 @@ a bend, and shoves from the side (0.5 m/s of its whole weight within 0.2 s, ever
 - The judge reads only what is in `Seen`: place, speed, energy left, fallen; how many legs a body has is not its business. Another way of walking is one more `Judged`, as
   `ready` in course.odin makes one for today's machines. More steps a second: `hz=240`.
 - The corners of the ground are sharp and nothing leads round them. The rider holds the stick ahead and steers along the line, it doesn't slow down.
+
+## A new body
+
+`build/track try FILE.json5 speed=1` lets a body from a file stand and walk on the flat, says what is too weak and draws it. See docs/bodies.md.

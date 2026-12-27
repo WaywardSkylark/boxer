@@ -52,3 +52,15 @@ The first is the trunk. Every other hangs on one written before it.
 `cost`: watts that holding the most takes. `source`: `battery`, `food` or `engine`, `energy` when full, `power` at most, `back` the part of braking it takes back.
 
 A joint driven by pressure one way and by a motor the other is two drives over the same joint. A misspelt field, a joint that isn't there or shares that don't add up are told with the part's name.
+
+## Try it
+```sh
+mkdir -p build && odin build tools/track -o:speed -out:build/track
+build/track try assets/bodies/human.json5            # does it stand? 2 s on the flat
+build/track try assets/bodies/human.json5 speed=1    # and walk at 1 m/s for 5 s? seconds=20 for longer
+```
+It says whether the body stands and walks or how it falls, the weight on each foot, how much of its strength each joint is asked for, and which gives out first. It draws the plan and the last
+second of the walk into `build/NAME-plan.svg` and `build/NAME-walk.svg` (`-stand` without speed). When it walks: `build/track course FILE target=1 hz=240`, ten kinds of awkward ground (tools/track/README.md).
+
+- **Standing:** what a joint is asked for, against the most it can hold. **Walking:** the mean while its foot stands, and the most over about 20 ms. Above 100 it is too weak.
+- When it falls, the most is often from the fall itself. What counts is what **gives out first**, and even that is where to look, not always the cause.
