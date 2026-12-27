@@ -5,6 +5,7 @@ import sh "../shell"
 
 Tool :: enum { Launcher, Grab }
 Hand :: struct {
+    grab:Grab_State,
     tool:Tool,
     held,fire,second:bool, // held repeats, fire and second are rising edges
     range_step:int, // positive moves the thing away
