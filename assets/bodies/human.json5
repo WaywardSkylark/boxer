@@ -1,0 +1,17 @@
+// Only a sketch to test the format with. The measured one takes its place.
+{
+	name: "human", mass: 75,
+	source: {kind: "food", energy: 900000, power: 2000},
+	parts: [
+		{name: "trunk", box: [0.20, 0.32, 0.55], share: 0.678},
+		{name: "thigh", of: "trunk", at: [0, 0.09, -0.27], to: [0, 0, -0.44], thick: 0.14, share: 0.10, mirror: true,
+			joint: {name: "hip", forward: [-20, 120], sideways: [-30, 45], turn: [-40, 40]}},
+		{name: "shin", of: "thigh", to: [0, 0, -0.44], thick: 0.10, share: 0.047, joint: {name: "knee", forward: [-140, 0]}},
+		{name: "foot", of: "shin", to: [0.18, 0, -0.07], box: [0.26, 0.09, 0.05], share: 0.014, joint: {name: "ankle", forward: [-50, 25]},
+			touches: [[-0.06, 0, -0.07], [0.14, 0.03, -0.07], [0.14, -0.03, -0.07]], grip: 1.0},
+	],
+	drives: [
+		{name: "calf", kind: "muscle", over: ["knee", "ankle"], lever: [-0.02, -0.05], force: 6000, speed: 0.8, tendon: {stretch: 0.06, back: 0.93}},
+		{name: "hip_out", kind: "muscle", over: ["hip.sideways"], lever: [0.05], force: 3000, speed: 0.8},
+	],
+}
