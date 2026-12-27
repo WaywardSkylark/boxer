@@ -17,6 +17,7 @@ Things :: struct {
     under:physics.Handle, // the thing the player stands on
     under_at:move.Vec, // and where it was then
     left:int, // of the time, in 1/60000 s
+    struck:Struck,
     ride:^Ride, // the machine, from the first walk on
     valley:^Valley, // for the ground under it
 }
@@ -51,7 +52,9 @@ trace_things :: proc(o:^Things,start,end,mins,maxs:move.Vec,found:move.Hit)->mov
 
 // Before the walk: the player goes along with what they stand on.
 carry :: proc(o:^Things,s:^move.State,space:move.Space) {
-    if o.world==nil || o.under==0 do return
+    if o.world==nil do return
+    follow_blow(o,s,space)
+    if o.under==0 do return
     place,ok:=physics.place_of(&o.world.bodies,o.under)
     way:=place.at-o.under_at
     o.under_at=place.at
@@ -72,22 +75,16 @@ let_go :: proc(o:^Things) {
 after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
     if o.world==nil do return .None
     bodies:=&o.world.bodies
-    // A body that goes wherever the walk goes would knock the machine over. The walk still stops at it.
-    beside:=at_machine(o,s.pos)
-    if (input.noclip || beside) && o.player!=0 {
+    o.struck.blow={}
+    gentle:=machine_near(o,s.pos)
+    if (input.noclip || o.struck.apart>0) && o.player!=0 {
         physics.remove(bodies,o.player)
         o.player=0
     }
     if input.noclip {
         o.under=0
     } else {
-        if o.player==0 && !beside {
-            // A little smaller than the player: touching is the walk's affair.
-            shapes:=[1]physics.Shape{{solid=physics.Box{{14,14,25}},place={at={0,0,3},turn=1},friction=0.2}}
-            oops:physics.Error
-            o.player,oops=physics.create(bodies,{number=PLAYER,kind=.Driven,place={at=s.pos,turn=1},shapes=shapes[:]})
-            if oops!=.None do return .Out_Of_Memory
-        }
+        if o.player==0 && o.struck.apart==0 do make_player(o,s) or_return
         push(o,s,input)
     }
 
@@ -97,20 +94,15 @@ after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
     o.left%=1000
     if steps>MOST_STEPS do steps,o.left=MOST_STEPS,0
     for i in 0..<steps {
-        if o.player!=0 {
-            place,_:=physics.place_of(bodies,o.player)
-            way:=s.pos-place.at
-            // Faster than 45 metres a second is no walk but a jump to another place, and must not sweep things along.
-            if move.length(way)>0.75*things.METRE*f32(steps-i) {
-                physics.set_place(bodies,o.player,{s.pos,1})
-                way=0
-            }
-            physics.set_motion(bodies,o.player,way/(f32(steps-i)*things.STEP),0)
-        }
+        player_before(o,s,i,steps,gentle)
+        speed,_,_:=physics.motion_of(bodies,o.player)
         ride_before(o)
         things.step(o.world) or_return
         ride_after(o)
+        player_after(o,s,speed)
+        o.struck.apart=max(o.struck.apart-1,0)
     }
+    player_done(o,s)
     return .None
 }
 

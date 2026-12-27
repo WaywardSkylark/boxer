@@ -21,6 +21,7 @@ Moment :: struct {
     left:int,
     under:u64, // the number of what the player stood on, 0 for the ground
     under_at:move.Vec,
+    struck:Struck,
     ride:^Ride, // the machine, a copy
 }
 
@@ -40,7 +41,7 @@ save_moment :: proc(s:^Session)->string {
         if things.save_moment(o.world,&m.world,s.player.pos,LOADED)!=.None { drop_ride(&ride); return "no memory for it" }
         drop_ride(&m.ride)
         m.ride=ride
-        m.left,m.under_at=o.left,o.under_at
+        m.left,m.under_at,m.struck=o.left,o.under_at,o.struck
         m.under,_=physics.number_of(&o.world.bodies,o.under)
     }
     m.saved=true
@@ -70,7 +71,7 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
             return "",move_cells(s,errors)
         }
         if err==.None {
-            under,o.left,o.under_at=m.under,m.left,m.under_at
+            under,o.left,o.under_at,o.struck=m.under,m.left,m.under_at,m.struck
             o.ride,ride=ride,o.ride
         }
         o.player,_=physics.find(&o.world.bodies,PLAYER)

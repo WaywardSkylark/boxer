@@ -8,6 +8,7 @@ State :: struct {
     pos,velocity:Vec,
     crouch,jump_held,grounded:bool,
     water,water_jump,landing:int,
+    knocked:int, // milliseconds without footing: no friction on the ground, and steering as in the air
 }
 Input :: struct {
     ms:int,
@@ -82,6 +83,7 @@ single :: proc(s:^State,cmd:Input,space:Space) {
         ground(&f,s)
         s.water_jump=max(0,s.water_jump-cmd.ms)
         s.landing=max(0,s.landing-cmd.ms)
+        s.knocked=max(0,s.knocked-cmd.ms)
         if s.water_jump==0 && s.landing==0 && s.water==2 {
             dir:=unit({forward.x,forward.y,0})
             ledge:=s.pos+dir*30+Vec{0,0,4}
@@ -119,7 +121,7 @@ single :: proc(s:^State,cmd:Input,space:Space) {
         drop:f32
         if cmd.noclip { drop=max(speed,100)*9*dt }
         else {
-            if s.water<=1 && s.grounded && !f.slick do drop=max(speed,100)*6*dt
+            if s.water<=1 && s.grounded && !f.slick && s.knocked==0 do drop=max(speed,100)*6*dt
             drop+=speed*f32(s.water)*dt
         }
         s.velocity*=max(speed-drop,0)/speed
@@ -145,8 +147,8 @@ single :: proc(s:^State,cmd:Input,space:Space) {
         if s.grounded {
             if s.crouch do cap=min(cap,80)
             if s.water>0 do cap=min(cap,320*f32(1-0.5*f64(f32(s.water)/3)))
-            accelerate(s,wish,cap,f.slick ? 1 : 10,dt)
-            if f.slick do s.velocity.z-=800*dt
+            accelerate(s,wish,cap,f.slick || s.knocked>0 ? 1 : 10,dt)
+            if f.slick || s.knocked>0 do s.velocity.z-=800*dt
             s.velocity=unit(clip(s.velocity,f.normal))*length(s.velocity)
             if s.velocity.x!=0 || s.velocity.y!=0 do step_slide(&f,s,false)
         } else {
