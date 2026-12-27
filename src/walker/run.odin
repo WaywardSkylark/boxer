@@ -197,9 +197,9 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		if r.pressed && spring < CARRIES {
 			// Off the ground.
 			r.from, r.swung = f.ankles[r.leg] - f.at, 0
-			// Trust a slide at once. When the rider lets go, halve the old excess
+			// Trust a slide at once. Only for a full stop, halve the old excess
 			// with each foot that holds, or one slip can weaken the whole stop.
-			fade := 0.5 if wish.run <= 0 else 0.03
+			fade := 0.5 if wish.run <= 0 && wish.move == 0 else 0.03
 			r.slides, r.slid = max(r.slid, math.lerp(r.slides, r.slid, fade)), 0
 			r.leg = 1 - r.leg
 			r.on, r.pressed, r.time = false, false, 0
