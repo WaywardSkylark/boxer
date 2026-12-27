@@ -94,7 +94,7 @@ running_leap :: proc(t: ^testing.T, grip: f32, slope: [2]f32, start, way: int, p
 @(test)
 release_in_stride :: proc(t: ^testing.T) {
 	for pace in ([3]f64{0, 1, 0.5}) {
-		for grip in ([3]f32{0.8, 0.5, 0.25}) {
+		for grip in ([3]f32{0.8, 0.25, 0.17}) {
 			for slope in ([4][2]f32{{}, {1, 0}, {0, 2}, {0, -3}}) {
 				for start in 0 ..< (12 if slope == {} && grip == 0.8 else 1) {
 					if !#config(BOUND_TRIALS, false) && (start > 0 || slope != {} || grip != 0.8) do continue

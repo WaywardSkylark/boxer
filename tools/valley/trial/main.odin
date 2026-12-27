@@ -7,7 +7,7 @@ import "core:strings"
 import "../../../src/lib/physics"
 
 Ground :: enum { Hard, Gravel, Wet }
-GRIP :: [Ground]f32{.Hard=0.8,.Gravel=0.5,.Wet=0.25}
+GRIP :: [Ground]f32{.Hard=0.8,.Gravel=0.25,.Wet=0.17}
 
 trial :: proc(out:^strings.Builder,g:physics.Ground,c:Course,n:int,ground:Ground)->bool {
     series:=SERIES

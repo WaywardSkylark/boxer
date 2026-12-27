@@ -58,7 +58,7 @@ Joint_Report :: struct {
 
 Foot_Report :: struct {
 	on:       u64,        // number of the body that carries most of it, 0: nothing pushes on it
-	friction: f64,        // that body's: hard 0.8, gravel 0.5, wet 0.25
+	friction: f64,        // that body's: hard 0.8, gravel 0.25, wet 0.17
 	load:     f64,        // newton, straight out of the ground
 	rub:      f64,        // newton along it
 	grip:     f64,        // the part of the friction there is that it uses. At 1 it slips

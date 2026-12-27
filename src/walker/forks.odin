@@ -67,7 +67,7 @@ build_loader :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, first:
 	a := loader_blocks(d, left)
 	frame: [len(a.frame)]physics.Shape
 	load: [len(a.load)]physics.Shape
-	for b,i in a.frame[:a.fixed] do frame[i] = box(b, d.frame.grip, metre, b.middle)
-	for b,i in a.load[:a.moving] do load[i] = box(b, d.frame.grip, metre, b.middle)
+	for b,i in a.frame[:a.fixed] do frame[i] = box(b, SHELL, metre, b.middle)
+	for b,i in a.load[:a.moving] do load[i] = box(b, SHELL, metre, b.middle)
 	return build_hydraulic(h, w, d, first, place, metre, frame[:a.fixed], load[:a.moving])
 }

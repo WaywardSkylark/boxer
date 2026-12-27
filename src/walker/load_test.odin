@@ -90,7 +90,7 @@ load_and_let_go :: proc(t: ^testing.T) {
 	// For the full series vary the initial drop from 0 to 11 cm before settling.
 	all :: #config(LOAD_TRIALS, false)
 	for dry in ([2]bool{false, true}) {
-		for grip in ([3]f32{0.8, 0.5, 0.25}) {
+		for grip in ([3]f32{0.8, 0.25, 0.17}) {
 			if all || grip == 0.8 {
 				previous, charged := 0.0, 0.0
 				for steps in ([6]int{6, 12, 24, 42, 60, 240}) {

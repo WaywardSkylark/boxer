@@ -66,7 +66,7 @@ course :: proc(t: ^testing.T, request: Wish, grip: f32, slope: [2]f32, start: in
 
 @(test)
 leg_controls_in_motion :: proc(t: ^testing.T) {
-	for grip in ([3]f32{0.8, 0.5, 0.25}) {
+	for grip in ([3]f32{0.8, 0.25, 0.17}) {
 		for slope in ([4][2]f32{{}, {1, 0}, {0, 2}, {0, -3}}) {
 			for start in 0 ..< (4 if slope == {} else 2) {
 				for way in 0 ..< 13 {

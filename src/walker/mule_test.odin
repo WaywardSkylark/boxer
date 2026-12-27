@@ -58,7 +58,7 @@ mule_walks_in_third_gear :: proc(t: ^testing.T) {
 	drive(t, "third gear", d, false, fast = 1.3)
 	drive(t, "third gear, 200 kg of cargo", loaded, false, fast = 1.3)
 	drive(t, "third gear, steering", d, true)
-	drive(t, "third gear, wet", d, false, 0.25)
+	drive(t, "third gear, wet", d, false, 0.17)
 }
 
 // Where the ground holds a quarter of the weight sideways. With the whole stick: it has to find out by itself how fast it may go.
@@ -66,9 +66,9 @@ mule_walks_in_third_gear :: proc(t: ^testing.T) {
 mule_walks_on_wet_ground :: proc(t: ^testing.T) {
 	loaded := MULE
 	loaded.chassis[0].mass += 200
-	drive(t, "wet", MULE, false, 0.25)
-	drive(t, "wet, 200 kg of cargo", loaded, false, 0.25)
-	drive(t, "wet, steering", MULE, true, 0.25)
+	drive(t, "wet", MULE, false, 0.17)
+	drive(t, "wet, 200 kg of cargo", loaded, false, 0.17)
+	drive(t, "wet, steering", MULE, true, 0.17)
 	// Not promised: at a grip of 0.15 it still falls, about 1 time in 10.
 }
 

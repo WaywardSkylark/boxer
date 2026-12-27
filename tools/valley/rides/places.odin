@@ -21,7 +21,7 @@ Kind :: enum { Street, Road, Meadow, Slope, Edge, Forest, Gravel, Wet }
 Manner :: enum { Stops, Bends, Walks }
 MOST_TILT :: [Kind]f64{.Street=6,.Road=12,.Meadow=6,.Slope=17,.Edge=15,.Forest=12,.Gravel=12,.Wet=8} // degrees
 SLOPES :: [?]f64{6,8,10,12,14,17} // five sorts of slopes by their steepest place, so that it shows where falling begins
-GRIP :: [Kind]f32{.Street=0.8,.Road=0.8,.Meadow=0.8,.Slope=0.8,.Edge=0.8,.Forest=0.8,.Gravel=0.5,.Wet=0.25}
+GRIP :: [Kind]f32{.Street=0.8,.Road=0.8,.Meadow=0.8,.Slope=0.8,.Edge=0.8,.Forest=0.8,.Gravel=0.25,.Wet=0.17}
 
 Place :: struct {
     kind:Kind,

@@ -127,10 +127,10 @@ walks_on_when_pushed :: proc(t: ^testing.T) {
 	})
 }
 
-// Hard ground, gravel and wet earth, one after the other: the foot's own grip is 0.9. Then it stops on each.
+// Hard ground, gravel and wet earth, one after the other: the soles are rubber. Then it stops on each.
 @(test)
 walks_where_it_slips :: proc(t: ^testing.T) {
-	GRIPS :: [3]f32{0.8, 0.5, 0.25}
+	GRIPS :: [3]f32{0.8, 0.25, 0.17}
 	LONG :: 16           // metres each
 	strip :: proc(t: ^testing.T, y: ^Yard, from: f32) {
 		y.d = HARE
@@ -174,7 +174,7 @@ walks_where_it_slips :: proc(t: ^testing.T) {
 @(test)
 walks_over_joins :: proc(t: ^testing.T) {
 	WIDE, LONG :: 13, 80
-	for grip, i in ([3]f32{0.8, 0.5, 0.25}) {
+	for grip, i in ([3]f32{0.8, 0.25, 0.17}) {
 		y := Yard{d = HARE}
 		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
 		defer physics.destroy(&y.w)
@@ -305,7 +305,7 @@ feet_go_where_they_are_sent :: proc(t: ^testing.T) {
 // the end must not hide a long stop. Try several phases of the stride.
 @(test)
 brakes_on_the_strip :: proc(t: ^testing.T) {
-	for grip in ([3]f32{0.8, 0.5, 0.25}) {
+	for grip in ([3]f32{0.8, 0.25, 0.17}) {
 		y: Yard
 		yard(t, &y, 0.5, grip = grip)
 		defer physics.destroy(&y.w)

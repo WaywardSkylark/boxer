@@ -41,8 +41,8 @@ runs_and_walks_again :: proc(t: ^testing.T) {
 }
 @(test)
 runs_where_it_slips :: proc(t: ^testing.T) {
-	for start in 0 ..< 3 do run_and_stop(t, "gravel", ALL_OF_IT, 0.5, start)
-	for start in 0 ..< 3 do run_and_stop(t, "wet", ALL_OF_IT, 0.25, start)
+	for start in 0 ..< 3 do run_and_stop(t, "gravel", ALL_OF_IT, 0.25, start)
+	for start in 0 ..< 3 do run_and_stop(t, "wet", ALL_OF_IT, 0.17, start)
 }
 @(test)
 runs_around_a_bend :: proc(t: ^testing.T) {

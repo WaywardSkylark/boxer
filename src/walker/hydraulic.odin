@@ -48,7 +48,7 @@ build_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, fir
 	defer if err != .None do physics.remove_part(w, made[:n])
 	at := vector(d.cargo.middle, metre)
 	half := vector(d.cargo.half, metre)
-	shape := [?]physics.Shape{{solid = physics.Box{half}, place = physics.HERE, friction = f32(frame.grip),
+	shape := [?]physics.Shape{{solid = physics.Box{half}, place = physics.HERE, friction = SHELL,
 		density = f32(d.cargo.mass)/(8*half.x*half.y*half.z)}}
 	cargo := place
 	cargo.at += linalg.quaternion128_mul_vector3(place.turn, at)

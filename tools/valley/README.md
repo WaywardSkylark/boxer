@@ -242,8 +242,8 @@ standing height of the body's origin before placing it. For photographs
 
 Each 48 m cell has a single physics mesh. Its first solid surface
 (model 1) names the grip for that entire cell, including its verges.
-`textures/ground/gravel` gives 0.5 and `textures/ground/wet_earth` gives
-0.25. All other names give 0.8. The visible surface in model 0 shares its
+`textures/ground/gravel` gives 0.25 and `textures/ground/wet_earth` gives
+0.17. All other names give 0.8. The soles of the machines are rubber (1.5): 1.1 on hard ground, 0.6 on gravel and 0.5 on wet earth. The visible surface in model 0 shares its
 vertices and indices. Physics uses the square root of the product of
 the two contacting coefficients. Player movement is unchanged.
 

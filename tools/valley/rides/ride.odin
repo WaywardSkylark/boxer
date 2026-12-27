@@ -58,7 +58,7 @@ ride :: proc(v:^Valley,p:Place,how:How)->(r:Result) {
     check(len(way)>0,"this valley isn't the one of places.txt",p)
     r.steepest,r.edge,r.from=steepest,edge,way[0]
     // Built for 10 degrees on hard ground, 8 up and 6 down on gravel, 6 on wet earth.
-    limit:=grips[p.kind]==0.8 ? 10.0 : grips[p.kind]==0.5 ? 8.0 : 6.0
+    limit:=grips[p.kind]==0.8 ? 10.0 : grips[p.kind]==0.25 ? 8.0 : 6.0
     r.beyond=steepest>limit
     if p.kind==.Gravel do for i in 4..<len(way) do r.beyond|=way[i-4].z-way[i].z>4*SPACING*0.1051 // the tangent of 6 degrees
     if g,ok:=under(ground,way[0].x,way[0].y,way[0].z+1);ok do r.level=tilt_of(g.normal)
