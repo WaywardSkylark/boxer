@@ -45,7 +45,10 @@ start_room :: proc(s:^Session,fs:^files.System,errors:^core.Errors,game:^ms.Game
     things.set_active(o,{},true)
     s.space.things=&v.things
     find_plans(&v.things.plans,fs)
-    if game!=nil do start_look(&v.look,game,o.def.lists) or_return
+    if game!=nil {
+        if len(v.things.plans.names)>0 do v.things.plans.paint=ms.register_shader(game,"models/plan/paint") or_return
+        start_look(&v.look,game,o.def.lists) or_return
+    }
     return .None
 }
 

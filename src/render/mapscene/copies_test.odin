@@ -156,10 +156,12 @@ caster_before_camera_cull :: proc(t:^testing.T) {
 	a.mode=2
 	// Cab hidden in first person still shadows the road.
 	append(&g.entities,api.Entity{model=1,renderfx=api.RF_THIRD_PERSON,origin={-50,0,0}})
-	append(&g.entities,api.Entity{model=1,origin={12,0,0}})
+	append(&g.entities,api.Entity{model=1,origin={12,0,0},custom_shader=2,shader_rgba={0,255,0,255}})
 	append(&g.entities,api.Entity{model=1,origin={2000,0,0}})
 	scaled_parts(&g)
 	testing.expect(t,len(s.copies.poses)==2 && len(a.casters)==2 && len(a.draws)==1)
+	testing.expect(t,s.copies.poses[0].light.ambient.y<0 && s.copies.poses[0].light.directed==Vec{0,1,0})
+	testing.expect(t,s.copies.poses[1].light.ambient.y==0)
 	testing.expect(t,s.copies.poses[0].origin.x==12 && a.casters[0].origin.x== -50)
 	begin_frame(&g,1)
 	testing.expect(t,a.mode==0 && len(a.draws)==0 && len(a.casters)==0)

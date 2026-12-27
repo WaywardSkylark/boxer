@@ -55,6 +55,12 @@ scaled_parts :: proc(g:^Game) {
 	for &e in g.entities {
 		if e.kind!=.Model || e.model!=a.part {continue}
 		pose:=Pose{origin=e.origin,axis=e.axis}
+		// The ordinary light channels are free in the sun pass.
+		// Negative ambient Y selects a solid colour in place of the skin.
+		if e.custom_shader!=0 && e.shader_rgba[3]!=0 {
+			pose.light.ambient.y= -1
+			for &v,i in pose.light.directed do v=f32(e.shader_rgba[i])/255
+		}
 		// The covered cab gets fill only. Keep the other movers in sunlight.
 		if a.covered {pose.light.ambient.x= -1} else {sun_pose(a,pose)}
 		if e.renderfx&api.RF_THIRD_PERSON==0 && len(store.poses)<MAX_COPIES+SUN_PARTS do append(&store.poses,pose)

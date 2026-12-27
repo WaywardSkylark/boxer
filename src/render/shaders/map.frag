@@ -15,6 +15,9 @@ const bool alpha_test = true;
 #endif
 void main() {
     vec4 c = texture(base,uv)*color;
+#ifdef SUN
+    if (test==8u) c=color;
+#endif
     if (alpha_test && ((test==1u && c.a<=0.0) || (test==2u && c.a>=0.5) || (test==4u && c.a<0.5))) discard;
 #ifdef SUN
     c.rgb=light_surface(c.rgb);

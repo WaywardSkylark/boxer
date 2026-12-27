@@ -20,6 +20,7 @@ import "move"
 // controller owns the feet, so the trunk is also what a tool can catch.
 Plans :: struct {
     fs:^files.System,
+    paint:api.Handle,
     names:[dynamic]string,
     live:^Planned,
     notice:string,
@@ -200,7 +201,7 @@ steer_plan :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int) {
     h.angles.y+=turn
     s.yaw+=turn
     off:=math.remainder(math.to_radians(f64(s.yaw))-a.m.heading,math.TAU)
-    a.wish.speed.x=clamp(f64(cmd.forwardmove)/127,-1,1)*0.8
+    a.wish.speed.x=clamp(f64(cmd.forwardmove)/127,-0.5,1)*a.source.body.plan.pace
     a.wish.turn=clamp(off*3,-0.65,0.65) if abs(off)>0.015 else 0
 }
 
@@ -233,7 +234,7 @@ plan_eye :: proc(s:^Session,axis:[3]move.Vec)->move.Vec {
     space.things=nil
     from:=plan_centre(o)
     from.z+=6
-    back:=max(3.0,4*f32(a.m.tall))
+    back:=max(2.2,3*f32(a.m.tall))
     for leg in a.m.legs do back=max(back,3*abs(f32(leg.home.y)))
     to:=from-axis[0]*(METRE*min(back,7))
     return trace(&space,from,to,{-4,-4,-4},{4,4,4}).end
@@ -250,9 +251,12 @@ draw_plan :: proc(s:^Session,r:^api.Calls)->core.Kind {
     b:=&a.source.body
     poses:=make([]bodies.Drawn,len(b.bones),context.temp_allocator)
     bodies.bones_now(&a.m,&o.world.bodies,b,poses,METRE)
+    paints:=[3][4]byte{{255,188,91,255},{117,220,252,255},{190,246,143,255}}
+    paint:=paints[a.index%len(paints)]
     for &bone,i in b.bones {
         p:=poses[i]
-        e:=api.Entity{model=model,shader_rgba={255,255,255,255},non_normalized_axes=1,origin=plan_point(p.middle)}
+        e:=api.Entity{model=model,custom_shader=o.plans.paint,shader_rgba=paint,non_normalized_axes=1,origin=plan_point(p.middle)}
+        if bone.root.y>0 do for &v in e.shader_rgba[:3] do v=byte(int(v)*3/4)
         e.old_origin,e.lighting_origin=e.origin,e.origin
         if bone.thick>0 {
             long:=plan_point(p.end-p.root)
