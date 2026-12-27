@@ -47,7 +47,8 @@ Run_Def :: struct {
 	most:    f64,        // and with how much torque at most
 	quickens: f64,       // radians a second a hip may gain within one step of the world
 	watts:   f64,        // for the hips of both legs together
-	aloft:   f64,        // the part of the next two it uses to the side while it is in the air
+	quiet:   f64,        // in the air it may lean over so fast: radians a second. Beyond that a leg holds it back,
+	aloft:   f64,        // with this many times `steady`
 	level, steady: f64,  // the chassis over the standing leg: newton metres for each radian, and for each radian a second
 }
 
@@ -357,11 +358,11 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		swinging += f64(hips.motor / (metre * metre))
 		pose.lift = !(i == r.leg && !r.on && (f.ankles[i].z < level_at(r, f.ankles[i]) + 0.01 || touches(m, w, i, metre)))
 		pose.order = {lock = !pose.lift, empty = 1}
-		// With no foot on the ground, stopping a leg turns the chassis instead. So the one that has just left the ground swings
-		// on to the side as the chassis needs it, and comes back when the other one stands.
-		if !r.on && i != r.leg {
+		// With no foot on the ground, stopping a leg turns the chassis instead. When that is too much, the one that has just left
+		// the ground swings on to the side as the chassis needs it, and comes back when the other one stands.
+		if tips := f.rolling - clamp(f.rolling, -d.run.quiet, d.run.quiet); !r.on && i != r.leg && tips != 0 {
 			pose.free += {.Sideways}
-			pose.torque[.Sideways] = (d.run.level * (f.roll + bend / GRAVITY) + d.run.steady * f.rolling) * d.run.aloft
+			pose.torque[.Sideways] = d.run.steady * d.run.aloft * tips
 		}
 	}
 	if r.on {
