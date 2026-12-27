@@ -115,6 +115,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         switch cmd {
         case "savemoment","gotomoment","ride": return 1
         case "callride": return 2
+        case "+sideleft","+sideright": return 3
         }
         return 0
     }
@@ -124,6 +125,8 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
         {"F5","savemoment"},{"F9","gotomoment"},{"PAD0_DPAD_LEFT","savemoment"},{"PAD0_DPAD_RIGHT","gotomoment"},
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
+        {"PAD0_LEFTTRIGGER","+sideleft"},{"PAD0_RIGHTTRIGGER","+sideright"},
+        {"MOUSE1","+sideleft"},{"MOUSE2","+sideright"},
         {"e","ride"},{"PAD0_X","ride"},{"c","callride"},{"PAD0_Y","callride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
@@ -132,12 +135,20 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
     }) {
         if came_with(pair[1])<since do continue
         k:=sh.key_number(pair[0])
-        if h.bindings[k]=="" do sh.bind_key(h,k,pair[1])
+        old:=h.bindings[k]
+        if old!="" {
+            switch pair[0] {
+            case "PAD0_LEFTTRIGGER","MOUSE2": if !c.same(old,"+zoom") do continue
+            case "PAD0_RIGHTTRIGGER","MOUSE1": if !c.same(old,"+attack") do continue
+            case: continue
+            }
+        }
+        sh.bind_key(h,k,pair[1])
     }
 }
 
 // A saved profile unbinds all keys first, so what is new since it was written would have none.
-KEYS :: "2"
+KEYS :: "3"
 new_bindings :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     c.get(con,"in_knownKeys","0",c.ARCHIVE) or_return

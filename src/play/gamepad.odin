@@ -159,7 +159,18 @@ pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
     directions:[10]bool
     translated:[16]i32
     base:=first+15
+    s.triggers={}
     for raw,i in axes {
+        // A trigger has a physical zero. Preserve the whole travel even
+        // when the sticks use a dead zone or act like buttons.
+        if i>=4 && raw>0 && local_game(p) && s.catcher==0 {
+            bind:=s.bindings[base+i+4]
+            if c.same(bind,"+sideleft") || c.same(bind,"+sideright") {
+                side:=int(c.same(bind,"+sideright"))
+                s.triggers[side]=max(s.triggers[side],f64(raw)/32767)
+                continue
+            }
+        }
         if raw==0 || threshold>=1 do continue
         f:=(f32(abs(i32(raw)))/32767-threshold)/(1-threshold)
         if f<=0 do continue

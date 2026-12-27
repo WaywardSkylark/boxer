@@ -317,3 +317,25 @@ leave_loaded_ride :: proc(t:^testing.T) {
         testing.expect(t,m.on)
     }
 }
+
+@(test)
+side_input :: proc(t:^testing.T) {
+    r,h:=begin(t)
+    defer end(r,h)
+    s:=&r.s
+    m:=s.space.things.ride
+    s.player.pos=m.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    h.triggers={0.25,0.5}
+    testing.expect(t,!ride(s,h,{},0) && m.wish.side=={})
+    ride_button(s)
+    testing.expect(t,ride(s,h,{},0) && m.wish.side==h.triggers)
+    h.buttons[.Sideright].active=true
+    testing.expect(t,ride(s,h,{},0) && m.wish.side==[2]f64{0.25,1})
+    saved,ok:=copy_ride(m)
+    testing.expect(t,ok)
+    defer drop_ride(&saved)
+    h.triggers={}
+    h.buttons[.Sideright].active=false
+    testing.expect(t,ride(s,h,{},0) && m.wish.side=={} && saved.wish.side==[2]f64{0.25,1})
+}

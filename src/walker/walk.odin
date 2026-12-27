@@ -10,6 +10,7 @@ Wish :: struct {
 	move:    [2]f64,      // forward and left, -1 to 1 each: speed over the ground
 	look:    [2]f64,      // turning left, and nose down, -1 to 1 each
 	load:    f64,         // hold to load the legs, let go to jump
+	side:    [LEGS]f64,   // extra effort on the left and right, 0 to 1
 }
 
 Gait_Def :: struct {

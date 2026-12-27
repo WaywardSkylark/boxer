@@ -124,6 +124,9 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
 
     s.noclip=false
     r.wish.move={clamp(f64(cmd.forwardmove)/127,-1,1),clamp(-f64(cmd.rightmove)/127,-1,1)}
+    r.wish.side=h.triggers
+    if h.buttons[.Sideleft].active do r.wish.side[0]=1
+    if h.buttons[.Sideright].active do r.wish.side[1]=1
     r.wish.load=clamp(f64(cmd.upmove)/127,0,1)
     look(s,h,r)
     if after(o,&s.player,{ms=ms,noclip=true})!=.None do s.valley.broken=true
