@@ -78,6 +78,17 @@ ride_button :: proc(s:^Session) {
     if s.page==.Walk && s.space.things!=nil && s.space.things.ride!=nil do s.space.things.ride.pressed=true
 }
 
+// Request a gear. The shaft handles the clutch and shift time on its next step.
+shift_button :: proc(s:^Session) {
+    if s.page!=.Walk || s.space.things==nil do return
+    r:=s.space.things.ride
+    if r==nil || !r.on do return
+    n:=min(r.design.shaft.usable,walker.GEARS)
+    if n<=0 do return
+    m:=ride_machine(r)
+    m.order.gear=(m.order.gear+1)%n
+}
+
 // Only for testing: the machine comes to the player, new and upright, from wherever it is.
 call_button :: proc(s:^Session,name:string="")->bool {
     if s.page!=.Walk || s.space.things==nil do return false

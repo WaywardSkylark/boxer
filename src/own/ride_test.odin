@@ -725,3 +725,24 @@ rides_mule :: proc(t:^testing.T) {
     ride_on(t,s,h,1,button=true)
     testing.expect(t,!r.on)
 }
+
+@(test)
+shift_while_walking :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    testing.expect(t,call_button(s,"mule"))
+    ride_on(t,s,h,100)
+    ride_on(t,s,h,1,button=true)
+    r:=s.space.things.ride
+    ride_on(t,s,h,180,forward=76)
+    testing.expect(t,r.on && r.machine.shaft.gear==1)
+    for _ in 0..<r.design.shaft.usable {
+        old:=r.machine.shaft.gear
+        shift_button(s)
+        testing.expect(t,r.machine.shaft.gear==old && r.machine.order.gear!=old)
+        ride_on(t,s,h,120,forward=76)
+        testing.expect(t,r.on && !r.down && r.machine.shaft.gear==r.machine.order.gear)
+    }
+    testing.expect(t,r.machine.shaft.gear==1)
+}

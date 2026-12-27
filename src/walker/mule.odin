@@ -35,7 +35,7 @@ MULE :: Design {
 	},
 	shaft   = {
 		fuel = 10.8e6, watts = 12e3, idle = 94.2, rated = 314.2, fastest = 377, inertia = 0.05, drag = 4,
-		gears = {62, 50, 32}, shift = 0.25, train = 0.9, clutch = 2000, band = 3000, heavier = 10, cruise = 314.2,
+		usable = 2, gears = {62, 50, 32}, shift = 0.25, train = 0.9, clutch = 2000, band = 3000, heavier = 10, cruise = 314.2,
 		levers = 0.85, dynamo = 2000, charges = 0.85,
 	},
 	cam     = {stiff = 4000, fastest = 25, calm = 0.4, gives = 0.85},

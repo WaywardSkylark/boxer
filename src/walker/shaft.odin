@@ -30,6 +30,7 @@ Shaft_Def :: struct {
 	fastest: f64,
 	inertia: f64,          // kg m², engine and flywheel
 	drag:    f64,          // newton metres that the engine takes to turn
+	usable:  int,          // number of ratios available to the rider, starting at the slowest
 	gears:   [GEARS]f64,   // turns of the engine for one of a crank, the slowest first
 	shift:   f64,          // seconds without a clutch while the gear changes
 	train:   f64,          // the part that gets through gears and chain, either way
