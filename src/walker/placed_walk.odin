@@ -12,13 +12,19 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	g, p := &m.gait, &m.placed
 	if !g.walks {
 		if wish.load > 0 || wish.side != 0 || d.gait.beat == 0 do return
+		// The first step begins at rest, not in the swing of a landing, unless it falls.
+		CALM :: 0.12       // metres a second
+		high := max(f.at.z - min(f.ankles[0].z, f.ankles[1].z), 0.5)
+		if _, falls := tips(d, f, f.at + f.settles * math.sqrt(high / GRAVITY)); !falls && linalg.length(f.speed) > CALM do return
 		if g.started do g.heading = f.forward.xy
 	}
 	LEVEL, STEADY :: 5000, 600 // stiffer than standing, the swinging leg pulls: newton metres for each radian, and for each radian a second
 	NEARLY :: 0.1              // seconds: `pace` plans at least that far, and nearer to the end it would brake
 	stance, pressed := g.stance, m.record.press
-	poses = pace(m, w, d, f, wish, dt, metre)
+	poses = pace(m, w, d, f, wish, clock_beat(d, g), dt, metre)
 	if g.off && g.stance == stance && g.time > d.gait.beat - NEARLY do m.record.press = pressed
+	// With both feet down for good the standing control goes on: it can hold the weight over either of them.
+	if g.last do g^ = {started = true, heading = g.heading}
 	if !g.walks {
 		p^ = {started = true, height = f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2, heading = f.forward.xy, time = p.time}
 		return

@@ -38,7 +38,7 @@ FINCH :: Design {
 	},
 	coil    = {joint = .Hock, stiff = 500, loose = 0.61},
 	placed  = {low = 0.60, high = 1.02, lift = 0.12, turning = 2.5, gaining = 7, sinks = 0.8, shifts = 0.6, pushes = 3},
-	gait    = {forward = 1.0, back = 0.6, aside = 0.2, turning = 0.8, pull = 0.5, gaining = 0.8, lift = 0.13, tall = 0.88, beat = 0.36},
+	gait    = {forward = 0.8, back = 0.6, aside = 0.2, turning = 0.8, pull = 0.5, gaining = 0.8, lift = 0.13, tall = 0.88, beat = 0.36},
 	warm    = {winding = 385, housing = 3600, inside = 0.25, outside = 0.35},
 	damping = 0,
 	grip    = 0.9,
