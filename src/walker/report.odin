@@ -34,6 +34,7 @@ Report :: struct {
 	legs:         [LEGS]Leg_Report,    // left, right
 	feet:         [LEGS]Foot_Report,
 	was:          Was,
+	flow:         Flow_Reading,        // filled by the hydraulic ride after look
 }
 
 Leg_Report :: struct {
@@ -93,18 +94,20 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 	r.fallen = r.up.z < 0.5
 
 	p := &m.power
-	r.battery = p.battery / d.power.battery
-	r.pressure = pressure_in_tank(p, &d.power)
-	r.tank = (r.pressure - OUTSIDE) / (d.power.full - OUTSIDE)
+	if d.power.battery > 0 do r.battery = p.battery / d.power.battery
+	if d.power.tank > 0 && d.power.full > OUTSIDE {
+		r.pressure = pressure_in_tank(p, &d.power)
+		r.tank = (r.pressure - OUTSIDE) / (d.power.full - OUTSIDE)
+	}
 	r.from_battery = (was.power.battery - p.battery) / dt
 	r.motors = (p.book.motors - was.power.book.motors) / dt
 	for &l, k in r.lost do l = (p.book.lost[k] - was.power.book.lost[k]) / dt
-	r.compressor = r.lost[.Compressor] / (1 - d.power.compressing)
+	if d.power.compressing < 1 do r.compressor = r.lost[.Compressor] / (1 - d.power.compressing)
 
 	for &leg, i in r.legs {
 		has := p.legs[i]
 		leg.rod, leg.locked, leg.caught = has.rod, has.locked, has.caught
-		leg.pressure = pressure_in_leg(&d.power, has)
+		if d.power.piston > 0 do leg.pressure = pressure_in_leg(&d.power, has)
 		leg.flow = (has.air - was.power.legs[i].air) / dt
 		leg.pressed = (has.rod - has.length) / d.power.travel if d.power.travel > 0 else 0
 		if m.charge.held > 0 {
@@ -121,7 +124,7 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 			}
 			// A closed catch uses the motor constraint but draws no motor power.
 			if joint != .Slide || !has.caught do j.motor = f64(state.motor) / unit
-			j.effort = abs(j.motor) / motor.torque
+			if motor.torque > 0 do j.effort = abs(j.motor) / motor.torque
 			j.stopped = state.low || state.high
 		}
 	}
