@@ -43,7 +43,7 @@ You can also type `callride hare`, `callride loader`, `callride finch` or `callr
   The legs and lift share one pump, so the stride shortens while lifting.
 - **Finch** stands in place. Hold **A** or **Space** to crouch and release to leap.
   Hold one trigger or mouse button to lift that foot, then turn the view to pivot on the other foot.
-- **Mule** walks with the left stick or movement keys. Turn the view to steer.
+- **Mule** walks with the left stick or movement keys. Turn the view to steer. It starts in second gear. Press **D-pad down** or **G** (`shiftgear`) while riding to switch between first and second, even while walking.
 
 A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
 after the walk (src/own/things.odin). With none near, the walk is the same to the bit.
