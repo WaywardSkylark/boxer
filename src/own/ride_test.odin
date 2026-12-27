@@ -324,3 +324,127 @@ leave_loaded_ride :: proc(t:^testing.T) {
         testing.expect(t,m.on)
     }
 }
+
+// Running against it on foot from eight sides: it stays on its legs, and doesn't push back.
+@(test)
+running_into_the_machine :: proc(t:^testing.T) {
+    r,h:=ride_begin(t)
+    defer ride_end(r,h)
+    s:=&r.s
+    m:=s.space.things.ride
+    for k in 0..<8 {
+        way:=move.axes(f32(k)*45,0)[0]
+        foot:=m.report.feet[k%2].at // under its middle there is room to run through
+        s.player={pos=move.Vec{f32(foot.x),f32(foot.y),0}*METRE+{0,0,24.125}-way*200}
+        s.yaw=f32(k)*45
+        lean:=f64(1)
+        for _ in 0..<150 { ride_on(t,s,h,1,forward=127); lean=min(lean,m.report.up.z) }
+        testing.expectf(t,!m.down,"it falls, from side %v",k)
+        log.infof("side %v: leans %.1f degrees, player at %.1f m",k,math.to_degrees(math.acos(min(lean,1))),move.length(s.player.pos-m.now[0].at)/METRE)
+        s.player={pos={600,600,24.125}}
+        ride_on(t,s,h,200)
+        testing.expect(t,m.report.stands)
+    }
+}
+
+// It walks into a standing player at 2 m/s.
+@(test)
+struck_by_the_machine :: proc(t:^testing.T) {
+  for alone in ([2]bool{true,false}) {
+    r,h:=ride_begin(t)
+    defer ride_end(r,h)
+    s:=&r.s
+    o:=s.space.things
+    m:=o.ride
+
+    // Someone else has the sticks: the ride's own wish, set before each picture as ride() leaves it.
+    s.player={pos={m.now[0].at.x+f32(m.report.ahead.x)*160,m.now[0].at.y+f32(m.report.ahead.y)*160+10,24.125}}
+    if alone do s.player.pos.y+=600
+    hips:=m.now[0].at
+    from:=s.player.pos
+    got:move.Vec
+    most:f32
+    for _ in 0..<500 {
+        m.count=0
+        m.wish={move={1,0}}
+        carry(o,&s.player,collision(&s.space))
+        s.player=move.advance(s.player,{ms=16},collision(&s.space))
+        testing.expect_value(t,after(o,&s.player,{ms=16}),things.Error.None)
+        got+=o.struck.blow
+        most=max(most,move.length(s.player.velocity))
+    }
+    log.infof("it went %.1f m",move.length(m.now[0].at-hips)/METRE)
+    log.infof("walked into: blows together %.2f m/s, fastest %.2f m/s, moved %.1f m, machine down %v",move.length(got)/METRE,most/METRE,move.length(s.player.pos-from)/METRE,m.down)
+    // It may fall over a player in the way of its legs: nobody makes it walk without a rider yet.
+    if alone { testing.expect(t,!m.down); continue }
+    testing.expect(t,most>0.5*METRE && most<=MOST_FROM_BLOWS+1 && move.length(s.player.pos-from)>METRE/2)
+    testing.expect(t,abs(s.player.pos.z-24)<60)
+  }
+}
+
+// Who gets off a walking machine goes on at its speed.
+@(test)
+keeps_the_seat_speed :: proc(t:^testing.T) {
+    r,h:=ride_begin(t)
+    defer ride_end(r,h)
+    s:=&r.s
+    m:=s.space.things.ride
+    s.player.pos=m.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    ride_on(t,s,h,400,forward=127,button=true)
+    testing.expect(t,m.on)
+    seat:=m.report.speed
+    ride_on(t,s,h,1,button=true)
+    log.infof("seat %.2f m/s, player %.2f m/s at height %.1f m",math.sqrt(seat.x*seat.x+seat.y*seat.y),move.length({s.player.velocity.x,s.player.velocity.y,0})/METRE,s.player.pos.z/METRE)
+    testing.expect(t,!m.on && move.length({s.player.velocity.x,s.player.velocity.y,0})>1.4*METRE)
+    ride_on(t,s,h,120)
+    testing.expect(t,s.player.velocity=={})
+    clear_of_it(t,s)
+    // Thrown off by a push that it can't stand.
+    ride_on(t,s,h,200)
+    if m.down do return
+    s.player.pos=m.now[0].at+{0,-70,0}
+    s.player.pos.z=24.125
+    ride_on(t,s,h,60,button=true)
+    testing.expect(t,m.on)
+    chassis,_:=physics.find(&s.space.things.world.bodies,MACHINE)
+    physics.push(&s.space.things.world.bodies,chassis,{0,2500*METRE,0},m.now[0].at+{0,0,30})
+    for _ in 0..<200 { ride_on(t,s,h,1); if !m.on do break }
+    log.infof("thrown: %.2f m/s at height %.1f m",move.length(s.player.velocity)/METRE,s.player.pos.z/METRE)
+    testing.expect(t,!m.on && m.down && move.length(s.player.velocity)>METRE)
+    ride_on(t,s,h,240)
+    clear_of_it(t,s)
+}
+
+// It hops with somebody under it, close to a foot and further off: never into the ground, never faster than a blow may make them.
+@(test)
+struck_by_a_hop :: proc(t:^testing.T) {
+    any:=false
+    for off in ([5]move.Vec{{0,0,0},{20,0,0},{-20,0,0},{0,40,0},{60,0,0}}) {
+        r,h:=ride_begin(t)
+        defer ride_end(r,h)
+        s:=&r.s
+        o:=s.space.things
+        m:=o.ride
+        s.player={pos={m.now[0].at.x+off.x,m.now[0].at.y+off.y,24.125}}
+        from:=s.player.pos
+        got,most,high:=f32(0),f32(0),f32(0)
+        hips,rise:=m.now[0].at.z,f32(0)
+        for i in 0..<240 {
+            m.count=0
+            m.wish={load=i<65 ? 1 : 0}
+            carry(o,&s.player,collision(&s.space))
+            s.player=move.advance(s.player,{ms=16},collision(&s.space))
+            testing.expect_value(t,after(o,&s.player,{ms=16}),things.Error.None)
+            got+=move.length(o.struck.blow)
+            most=max(most,move.length(s.player.velocity))
+            high=max(high,s.player.pos.z-from.z)
+            rise=max(rise,m.now[0].at.z-hips)
+            testing.expect(t,s.player.pos.z>23)
+        }
+        any|=got>0
+        log.infof("hop of %.2f m, player %v off: blows %.2f m/s, fastest %.2f m/s, up %.2f m, moved %.2f m, machine down %v",rise/METRE,off,got/METRE,most/METRE,high/METRE,move.length(s.player.pos-from)/METRE,m.down)
+        testing.expect(t,most<=MOST_FROM_BLOWS+1 && high<2*METRE)
+    }
+    testing.expect(t,any)
+}

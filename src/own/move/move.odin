@@ -149,7 +149,8 @@ single :: proc(s:^State,cmd:Input,space:Space) {
             if s.water>0 do cap=min(cap,320*f32(1-0.5*f64(f32(s.water)/3)))
             accelerate(s,wish,cap,f.slick || s.knocked>0 ? 1 : 10,dt)
             if f.slick || s.knocked>0 do s.velocity.z-=800*dt
-            s.velocity=unit(clip(s.velocity,f.normal))*length(s.velocity)
+            // Without footing the ground takes the fall, or landing would make them faster.
+            s.velocity=s.knocked>0 ? clip(s.velocity,f.normal) : unit(clip(s.velocity,f.normal))*length(s.velocity)
             if s.velocity.x!=0 || s.velocity.y!=0 do step_slide(&f,s,false)
         } else {
             accelerate(s,wish,cap,1,dt)
