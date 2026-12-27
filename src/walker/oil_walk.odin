@@ -39,7 +39,7 @@ walk_oil :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, wish: Wish
 			if !ok do return .Gone
 			h.start[n] = f64(s.position)
 			a := &h.asks[n]
-			a^ = {cylinder = {d.displacement[j]}, rail = .High}
+			a^ = {cylinder = {d.displacement[j]}, rail = .High, trigger = wish.side[leg]}
 			if j in pose.free {
 				// A torque request needs a speed ceiling above the
 				// present speed. Only oil actually taken is charged.
@@ -64,10 +64,10 @@ walk_oil :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, wish: Wish
 		n += 1
 	}
 
-	// Reserve at least 45% of pump time for recharge below 30% oil.
+	// Reserve at least 45% of pump time for recharge below 30% oil or while crouching.
 	// Settle at full shaft power so the time left by swing goes to stance.
 	p := d.supply
-	if h.oil.oil < h.target * 0.3 do p.shaft *= 0.55
+	if h.oil.oil < h.target * 0.3 || m.buttons.dip > 0 do p.shaft *= 0.55
 	h.low = d.swing
 	oil_plan(&h.oil, &p, h.low, dt, h.asks[:n], h.grants[:n])
 	return drive_ports(h, w, d, n, dt, metre, &poses)

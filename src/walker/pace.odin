@@ -11,7 +11,7 @@ import "../lib/physics"
 // After Englsberger, Ott, Albu-Schäffer: Three-Dimensional Bipedal Walking Control Based on Divergent Component of Motion, 2015,
 // and Khadiv and others: Step Timing Adjustment, arXiv 1610.02377. The time of a step stays the same here.
 @(private)
-pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
+pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 19, 7                 // the chassis over the standing leg: newton metres a kilogram for each radian, and for each radian a second
 	TWIST, TWIST_BACK :: 0.42, 2.5         // the same around the upright
 	BOTH :: 0.08                           // seconds on both feet
@@ -26,6 +26,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 		m.record.stands[i] = load > CARRIES
 	}
 
+	tuned: Design
+	d, wish := knee_buttons(m, base, input, dt, &tuned)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	still := want == 0 && turns == 0
