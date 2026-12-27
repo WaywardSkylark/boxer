@@ -14,8 +14,8 @@ import sys
 FROM = re.compile(r'^\s*(?:foreign\s+)?import\s+(?:\w+\s+)?"([^"]+)"', re.M)
 LOAD = re.compile(r'#load(?:_directory|_string)?\(\s*"([^"]+)"')
 # The game's names in any text, and what the parts that will move are called in code. An ordinary "ride" is free.
-NAMES = re.compile(r'(?i:\bhares?\b|\bhare_|\bfinch\b|wild ?lines|rabbit|\bgauge_|cg_gauges|draw_gauges)|\bRide\b|\.ride\b|\bride_(?:button|before|after|eye|sound)\b|\b(?:drop|copy|draw)_ride|\briding\(|"ride"|\bride\(s,|rideRange')
-QUICK = re.compile(r'(?i)hare|finch|wild|rabbit|gaug|ride|riding')
+NAMES = re.compile(r'(?i:\bhares?\b|\bhare_|\bfinch\b|\bmules?\b|wild ?lines|rabbit|\bgauge_|cg_gauges|draw_gauges)|\bRide\b|\.ride\b|\bride_(?:button|before|after|eye|sound)\b|\b(?:drop|copy|draw)_ride|\briding\(|"ride"|\bride\(s,|rideRange')
+QUICK = re.compile(r'(?i)hare|finch|mule|wild|rabbit|gaug|ride|riding')
 MAY = {"docs/layers.md", "tools/check-layers.sh", "tools/check-layers-test.sh", "tools/layers-left.txt"}
 TEXT = {".odin", ".sh", ".ps1", ".py", ".md", ".cfg", ".shader", ".odinray", ".c", ".txt"}
 

@@ -63,8 +63,8 @@ bird_walks_and_leaps_in_turn :: proc(t: ^testing.T) {
 			testing.expectf(t, !r.fell && y.m.gait.walks, "it fell on walk %d", leap + 1)
 			if r.fell do break
 			halt(t, &y)
-			go(t, &y, {load = 0.6}, 60)       // deeper, and `go` takes it for a fall
-			testing.expect(t, y.m.placed.deep > 0.5)
+			go(t, &y, {load = 1}, 60)
+			testing.expect(t, y.m.placed.deep > 0.8)
 			flew := false
 			for _ in 0 ..< 45 {
 				go(t, &y, {}, 1)

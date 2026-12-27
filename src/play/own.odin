@@ -80,7 +80,18 @@ own_settings :: proc(p:^Program)->core.Kind {
         return .None
     })
     c.register(con,"callride",proc(con:^c.Console,args:[]string)->core.Kind {
-        own.call_button(&owner(con.host).own.session)
+        s:=&owner(con.host).own.session
+        if len(args)==1 { own.call_button(s); return .None }
+        if len(args)==2 {
+            for name in ([]string{"hare","loader","finch"}) {
+                if c.same(args[1],name) { own.call_button(s,name); return .None }
+            }
+        }
+        c.say(con,"Usage: callride [hare|loader|finch]\n")
+        return .None
+    })
+    c.register(con,"nextride",proc(con:^c.Console,args:[]string)->core.Kind {
+        own.call_button(&owner(con.host).own.session,"next")
         return .None
     })
     c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
@@ -114,6 +125,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
     came_with :: proc(cmd:string)->int {
         switch cmd {
         case "savemoment","gotomoment","ride": return 1
+        case "nextride": return 4
         case "callride","+sideleft","+sideright": return 3
         }
         return 0
@@ -126,6 +138,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
         {"PAD0_LEFTTRIGGER","+sideleft"},{"PAD0_RIGHTTRIGGER","+sideright"},
         {"MOUSE1","+sideleft"},{"MOUSE2","+sideright"},
+        {"t","nextride"},{"PAD0_DPAD_UP","nextride"},
         {"e","ride"},{"PAD0_X","ride"},{"r","callride"},{"PAD0_Y","callride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
@@ -148,7 +161,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
 }
 
 // A saved profile unbinds all keys first, so what is new since it was written would have none.
-KEYS :: "3"
+KEYS :: "4"
 new_bindings :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     c.get(con,"in_knownKeys","0",c.ARCHIVE) or_return

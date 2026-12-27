@@ -62,10 +62,28 @@ walk_controls :: proc(t:^testing.T) {
     sh.bind_key(h,y,"")
     c.set(con,"in_knownKeys","1",.Engine)
     testing.expect(t,new_bindings(p)==.None && h.bindings[y]=="callride" && h.bindings[e]=="")
+    up:=sh.key_number("PAD0_DPAD_UP")
+    sh.bind_key(h,up,"")
+    sh.bind_key(h,'t',"mine")
+    c.set(con,"in_knownKeys","3",.Engine)
+    testing.expect(t,new_bindings(p)==.None && h.bindings[up]=="nextride" && h.bindings['t']=="mine")
+    sh.bind_key(h,up,"")
+    testing.expect(t,new_bindings(p)==.None && h.bindings[up]=="")
     s:=&p.own.session
     s.page,s.noclip=.Walk,true
     own_input(p)
     testing.expect(t,h.catcher==0)
+    r:=new(own.Ride)
+    defer free(r)
+    things:=own.Things{ride=r}
+    s.space.things=&things
+    testing.expect(t,c.execute_line(con,"callride LoAdEr")==.None && r.called && r.requested==.Loader)
+    r.called=false
+    testing.expect(t,c.execute_line(con,"callride unknown")==.None && !r.called)
+    r.kind=.Loader
+    testing.expect(t,c.execute_line(con,"nextride")==.None && r.called && r.requested==.Finch)
+    testing.expect(t,c.execute_line(con,"callride")==.None && r.requested==.Loader)
+    s.space.things=nil
     s.page=.Main
     own_input(p)
     sh.char_event(h,'r')
@@ -128,6 +146,7 @@ side_bindings :: proc(t:^testing.T) {
         for pair in ([][2]string{{"c","+movedown"},{"MOUSE1","+attack"},{"MOUSE2","+moveup"},{"SPACE","+moveup"}}) do sh.bind_key(h,sh.key_number(pair[0]),pair[1])
         c.set(con,"in_knownKeys",since,.Engine)
         testing.expect(t,new_bindings(p)==.None)
+        testing.expect(t,h.bindings['t']=="nextride" && h.bindings[sh.key_number("PAD0_DPAD_UP")]=="nextride")
         testing.expect(t,h.bindings['r']=="callride" && h.bindings['c']=="+movedown" && h.bindings[sh.key_number("PAD0_Y")]=="callride")
         testing.expect(t,h.bindings[one]=="+sideleft" && h.bindings[two]=="+sideright")
     }

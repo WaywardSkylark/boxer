@@ -48,7 +48,7 @@ machine_sound :: proc(m:^s.Mixer,o:^Machine_Sound,steps:[]walker.Report,d:^walke
     }
     if still {
         h:=o.heard
-        h.compressor=0
+        h.compressor,h.oil=0,0
         for &leg in h.legs do leg={ground=leg.ground,push=leg.push,pressed=leg.pressed,locked=leg.locked}
         ms.step(&o.sound,h)
     }

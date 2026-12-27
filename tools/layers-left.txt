@@ -2,6 +2,7 @@
 src/walker/hare.odin                game
 src/walker/loader.odin              game
 src/walker/finch.odin               game
+src/walker/mule.odin                game
 src/own/ride.odin                   game
 src/own/ride_draw.odin              game
 src/own/ride_test.odin              game
@@ -25,6 +26,7 @@ src/walker/body_test.odin           stays, with the sample machine
 src/walker/finch_test.odin          game
 src/walker/finch_walk_test.odin     game
 src/walker/warm_test.odin          game
+src/walker/mule_test.odin           game
 src/walker/power_test.odin          stays, with the sample machine
 src/walker/run_test.odin            stays, with the sample machine
 src/walker/walk_test.odin           stays, with the sample machine

@@ -85,7 +85,7 @@ before_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, le
 		// Ration in proportion to flow so all the joints slow together.
 		a.urgency = abs(a.speed)*volume
 	}
-	for leg in 0..<LEGS do for j in d.frame.has {
+	for _ in 0..<LEGS do for j in d.frame.has {
 		ask(h, n, w, metre, angles[j], d.rate if j == .Knee else d.rate/2, d.displacement[j])
 		n += 1
 	}
