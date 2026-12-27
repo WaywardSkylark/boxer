@@ -50,6 +50,7 @@ Design :: struct {
 	gait:                    Gait_Def,
 	run:                     Run_Def,
 	assist:                  Assist_Def,
+	hop:                     Hop_Def,            // out of the walk, of a machine with knees
 	bound:                   Bound_Def,
 	load:                    Load_Def,
 	damping:                 f64,                // of the slider or the bent leg: newton for each metre a second
@@ -64,6 +65,7 @@ Machine :: struct {
 	gait:  Gait,
 	run:   Run,
 	assist: Assist,
+	hop:   Hop,
 	bound: Bound,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,

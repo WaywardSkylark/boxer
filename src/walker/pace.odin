@@ -101,6 +101,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		soon := growth(rate * max(rest, 0.1))
 		edge = clamp((step.y + before.y - side * (2 * d.apart - comes) - linalg.dot(catch - foot, left) * soon) / (1 - soon), -0.8 * d.toes[1].y, 0.8 * d.toes[1].y)
 	}
+	if poses, leaps := leaping(m, w, d, f, {ahead, left}, catch, {before.x + middle, before.y + g.leaves + side * comes}, rest, BOTH, dt, metre); leaps do return poses
 	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
 	if to.y * -side < least do to.y = -side * least
@@ -166,7 +167,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		}
 		pose.torque[.Ankle] = press * load
 		length := linalg.length(knee - ankle)
-		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (d.gait.tall - (knee.z - ankle.z)) - d.damping * f.speed.z))
+		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (d.gait.tall - d.hop.low * m.hop.wants - (knee.z - ankle.z)) - d.damping * f.speed.z))
 		press_down(m, w, d, leg, max(up, 0) * length / max(knee.z - ankle.z, 0.3), &pose)
 	}
 	if g.down {

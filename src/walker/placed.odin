@@ -223,7 +223,7 @@ foot_axes :: proc(m: ^Machine, w: ^physics.World, leg: int) -> [2][3]f64 {
 }
 
 // What each joint of a leg turns with when the ground gives its foot this force at this point, and this torque, and the leg is at rest.
-@(private = "file")
+@(private)
 carrying :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, at, force, spin: [3]f64, metre: f32) -> (torques: [Joint]f64) {
 	hangs, moment: [3]f64          // the weight of the parts so far, and that times where it is
 	#reverse for joint in ([?]Joint{.Sideways, .Turn, .Forward, .Slide, .Knee, .Hock, .Tip, .Ankle}) {
