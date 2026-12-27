@@ -59,6 +59,7 @@ Design :: struct {
 	pace:                    Pace_Def,           // where the helper goes slower
 	bound:                   Bound_Def,
 	load:                    Load_Def,
+	feet:                    Feet_Def,           // the trial that pushes with the feet, feet.odin
 	damping:                 f64,                // of the slider or the bent leg: newton for each metre a second
 	grip:                    f64,
 }
