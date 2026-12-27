@@ -17,7 +17,11 @@ import "move"
 
 // The machine that walks, in a map in cells, and the player on it. It goes in the steps of the things, on the same ground, and
 // knows nothing of the player but the sticks. While someone rides, the walk stands still and the player's place is the rider's.
+Ride_Kind :: enum { Hare, Loader, Finch }
 Ride :: struct {
+    kind:Ride_Kind,
+    oil:walker.Hydraulic,
+    hydraulics:walker.Hydraulic_Def,
     design:walker.Design,
     machine:walker.Machine,
     here:bool, // its bodies are in the world
@@ -33,10 +37,12 @@ Ride :: struct {
     wish:walker.Wish,
     bend:f64, // radians the triggers turned the heading during this picture
     turns:bool, // it was asked to look where the player looks, and doesn't yet
+    requested:Ride_Kind,
+    lift:f64, // ram extension requested, metres
     pressed,called:bool, // the buttons, since the last picture
     refused:i32, // milliseconds to go on saying that there is no room
 
-    was,now:[walker.BODIES]physics.Place, // before the last step and after it: pictures show something in between
+    was,now:[walker.BODIES+1]physics.Place, // before the last step and after it: pictures show something in between
     seat:move.Vec, // what the camera follows, without the sway of the steps
     // What it did in the steps since the last picture, in order. Sounds need all of them, gauges the newest.
     steps:[MOST_STEPS]walker.Report,
@@ -44,6 +50,14 @@ Ride :: struct {
     report:walker.Report, // the newest
     gauges:Gauge_State,
     view:api.Refdef, // the camera of the newest picture, also when nobody rides: for sounds
+}
+
+// Keep the entire drive by value so that copying a moment never shares
+// a machine with the live world.
+@(private)
+ride_machine :: proc(r:^Ride)->^walker.Machine {
+    if r.kind==.Loader do return &r.oil.body
+    return &r.machine
 }
 
 Stance :: struct { at:move.Vec, yaw:f32, known:bool }
@@ -397,7 +411,7 @@ in_machine :: proc(o:^Things,at:move.Vec)->bool {
 }
 
 @(private="file")
-places :: proc(o:^Things,r:^Ride,out:^[walker.BODIES]physics.Place) {
+places :: proc(o:^Things,r:^Ride,out:^[walker.BODIES+1]physics.Place) {
     for &p,i in out[:walker.bodies(&r.machine)] {
         body,_:=physics.find(&o.world.bodies,MACHINE+u64(i))
         p,_=physics.place_of(&o.world.bodies,body)
