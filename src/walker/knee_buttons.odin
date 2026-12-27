@@ -28,6 +28,7 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 	b, def := &m.buttons, &d.buttons
 	b.effort = {}
 	if def^ == {} do return d, wish
+	if !m.gait.walks do m.hop = {}     // none is left over for the next walk
 	if wish.side == {} && wish.load == 0 && b.dip == 0 && b.time == 0 && m.assist.turn == 0 do return d, wish
 	tuned^ = d^
 	gait := &tuned.gait
@@ -57,9 +58,16 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 	// Releasing midway through a step keeps the crouch until both
 	// soles carry weight. A short pull requests only part of the stroke.
 	if wish.load > 0 {
+		// Pressed again before it leapt, or while it still rises after one: from as low as it is.
+		if m.hop.now == .Walks do b.dip, m.hop = b.dip + m.hop.below, {}
 		b.dip = min(def.dip * min(wish.load, 1), b.dip + def.sinks * dt)
+	} else if m.hop.now != .Walks {
+		// One leap after the other.
 	} else if b.dip > 0 && b.time > 0 {
 		b.dip = max(b.dip - def.rises * dt, 0)
+	} else if b.dip > 0 && d.hop.push > 0 && g.walks && !g.last {
+		leap_off(m, d, b.dip / def.dip)
+		b.dip = 0                  // the leap itself keeps it low until it has landed
 	} else if b.dip > 0 && (!def.both || m.record.stands[0] && m.record.stands[1]) {
 		b.time, b.extra = def.duration, def.push * b.dip / def.dip
 		if def.rises == 0 || !g.walks do b.dip = 0

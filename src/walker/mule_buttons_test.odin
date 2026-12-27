@@ -68,8 +68,8 @@ mule_answers_its_buttons :: proc(t: ^testing.T) {
 		rides(t, &r, {move = {1, 0}, load = 1}, 90)
 		crouched := r.low
 		rides(t, &r, AHEAD, 180)
-		testing.expectf(t, !r.fell && crouched < 0.86 && r.up > 0.45, "shove, %v kg, start %d: fell %v, %.2f m, %.2f m/s", cargo, start, r.fell, crouched, r.up)
-		shove := r.up
+		testing.expectf(t, !r.fell && crouched < 0.86 && r.up > 0.45 && r.air > 0.03, "leap out of the walk, %v kg, start %d: fell %v, %.2f m, %.2f m/s, %.2f s", cargo, start, r.fell, crouched, r.up, r.air)
+		off, flew := r.up, r.air
 
 		rides(t, &r, {move = {1, 0}, side = {1, 0}}, 180)
 		right := r.turned
@@ -79,7 +79,7 @@ mule_answers_its_buttons :: proc(t: ^testing.T) {
 		// Slowing down takes 3.3 seconds, then come the last steps.
 		rides(t, &r, {}, 480)
 		testing.expectf(t, !r.fell && !r.yard.m.gait.walks, "stops, %v kg, start %d: fell %v", cargo, start, r.fell)
-		log.infof("%v kg, start %d: leap %.2f m/s, %.2f s in the air; %.2f m/s, both triggers %.2f; shove %.2f m/s; turned %.2f and %.2f", cargo, start, up, air, plain / 3, both / 4, shove, right, left)
+		log.infof("%v kg, start %d: leap %.2f m/s, %.2f s in the air; %.2f m/s, both triggers %.2f; out of the walk %.2f m/s, %.2f s; turned %.2f and %.2f", cargo, start, up, air, plain / 3, both / 4, off, flew, right, left)
 	}
 	testing.expectf(t, hurried > 1.05 * walked, "both triggers: %.2f instead of %.2f m/s", hurried / 8, walked / 8)
 }
@@ -124,4 +124,28 @@ mule_sets_off_crouched :: proc(t: ^testing.T) {
 		rides(t, &r, {move = {1, 0}, load = 1}, 240)
 		testing.expectf(t, !r.fell && r.yard.m.gait.walks, "start %d: fell %v, walks %v", start, r.fell, r.yard.m.gait.walks)
 	}
+}
+
+// Let go, pressed again at once and let go: one leap. Let go as it stops: none is left over for the next walk.
+@(test)
+mule_leaves_no_leap_over :: proc(t: ^testing.T) {
+	r: Ride
+	bent_yard(t, &r.yard, MULE)
+	defer physics.destroy(&r.yard.w)
+	ahead := Wish{move = {1, 0}}
+	low := Wish{move = {1, 0}, load = 1}
+	rides(t, &r, {}, 60)
+	rides(t, &r, ahead, 200)
+	rides(t, &r, low, 60)
+	rides(t, &r, ahead, 1)
+	rides(t, &r, low, 30)
+	testing.expectf(t, !r.fell && r.yard.m.hop == {} && r.air == 0, "pressed again: fell %v, %v", r.fell, r.yard.m.hop)
+	rides(t, &r, ahead, 200)
+	testing.expectf(t, !r.fell && r.air > 0.03, "let go: fell %v, %.2f s in the air", r.fell, r.air)
+	rides(t, &r, {}, 200)
+	rides(t, &r, {load = 1}, 40)
+	rides(t, &r, {}, 480)
+	testing.expectf(t, !r.fell && !r.yard.m.gait.walks && r.yard.m.hop == {}, "stopping: fell %v, walks %v, %v", r.fell, r.yard.m.gait.walks, r.yard.m.hop)
+	rides(t, &r, ahead, 240)
+	testing.expectf(t, !r.fell && r.air == 0, "next walk: fell %v, %.2f s in the air", r.fell, r.air)
 }
