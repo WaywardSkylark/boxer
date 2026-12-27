@@ -30,11 +30,15 @@ MULE :: Design {
 	joints  = #partial {
 		.Sideways = {{3500, 6, 1750}, -0.35, 0.6},
 		.Turn     = {{800, 6, 400}, -0.6, 0.6},
-		.Forward  = {{2400, 6, 1200}, -1.5, 1.2},
-		.Knee     = {{4000, 10, 2000}, 0.02, 2},
+		.Forward  = {{3600, 9, 1200}, -1.5, 1.2},      // this much, and the knee this fast, only for the short steps of third gear
+		.Knee     = {{4000, 16, 2000}, 0.02, 2},
 		.Ankle    = {{1200, 12, 1600}, -1.2, 0.9},
 	},
 	// The feet nearer to the middle than the hips: out there each step pushes sideways with a quarter of the weight, too much on wet ground.
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
 	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.25, slides = 0.02},
 }
+
+// What changes with the gear: seconds for a step at 3000 turns a minute, metres a second, and how far a foot may slide in a step.
+// In third the feet scrape a little even on dry ground.
+MULE_GEARS :: [GEARS]struct {beat, forward, slides: f64} {{0.62, 0.8, 0.02}, {0.5, 1.3, 0.02}, {0.32, 1.6, 0.06}}
