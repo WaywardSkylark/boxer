@@ -50,6 +50,7 @@ Gait :: struct {
 	to:      [3]f64,           // where it should press on the ground again
 	down:    bool,             // and is back on it
 	prime:   bool,             // one more tick of air under a short uphill landing
+	step_up: bool,             // the other foot must still clear the riser
 	calm:    f64,              // 0 to 1: grows while it treads in place to stand
 	last:    bool,             // this step ends in standing
 	over:    f64,              // how far to the left of the middle the weight was then, metres. From there it goes there slowly
@@ -110,29 +111,23 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
-	// Slow before the grade changes. At two metres a second it takes
-	// just over two metres to slow to 1.4 at the ordinary braking rate.
-	if want.x > 1.35 {
-		// Descending needs a stride in reserve for the longer drop.
-		// Shorten it a little more than uphill. At 1.4 m/s the
-		// downhill landing can pitch the chassis nearly 30 degrees.
-		for distance in ([3]f64{0.5, 1.6, 4.0}) {
-			sample := f.ankles[g.stance] + f.forward * distance
-			sample.z -= 0.21
-			grade, _ := incline(m, w, sample, 0, metre)
-			if linalg.dot(grade, f.forward) < -max(0.05, abs(linalg.dot(grade, f.left))) {
-				want.x = 1.35
-				break
-			}
-		}
-		for distance in ([3]f64{0.5, 1.6, 2.8}) {
-			sample := f.ankles[g.stance] + f.forward * distance
+	// Share the look ahead between climbs, descents and risers. A
+	// descent needs an extra stride in reserve for the longer drop.
+	if want.x > 1.1 {
+		foot := f.ankles[g.stance]
+		base, level := ledge(m, w, foot, 0, metre)
+		for distance in ([5]f64{0.5, 1.6, 2.8, 3.6, 4.0}) {
+			sample := foot + f.forward * distance
 			sample.z += 0.25
-			grade, _ := incline(m, w, sample, 0, metre)
-			if linalg.dot(grade, f.forward) > 0.07 {
-				want.x = min(want.x, 1.4)
+			grade, z, found := surface_under(m, w, sample, 0, metre, 1.5)
+			if !found do continue
+			if level && grade == 0 && distance <= 3.6 && z - base > 0.03 && z - base < 0.19 {
+				want.x = 1.1
 				break
 			}
+			rise := linalg.dot(grade, f.forward)
+			if rise < -max(0.05, abs(linalg.dot(grade, f.left))) do want.x = min(want.x, 1.35)
+			if distance <= 2.8 && rise > 0.07 do want.x = min(want.x, 1.4)
 		}
 	}
 	// At 2 m/s the ordinary 0.5 m/s² takes four metres before the last step.
@@ -270,6 +265,7 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 	g.calm = min(g.calm + dt / CALMS, 1) if slow else 0
 	sway := side * math.lerp(sways(d, g.speed.x), QUIET, g.calm)
 	g.to = foothold(d, b, stands, LATE, g.to, on, over, {OVER * g.speed.x, g.speed.y + sway}, -side * BESIDE, grade)
+	riser := grade == 0 && step_around_edge(m, w, &g.to, foot, ahead, rest, metre)
 	to := g.to - ahead * middle
 	to.z -= middle * linalg.dot(grade, ahead)
 	// It can stand when the weight comes to rest in the middle between both feet, about as far apart as the hips are. Until
@@ -296,18 +292,25 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 			half := (2 * part - 1) * (2 * part - 1)
 			at.z = to.z + (g.from.z - to.z) * (1 - smooth) + d.gait.lift * (1 - half * half)
 			// Too early on the ground is a step too short, too late one that falls: then it reaches down.
+			// Raise the leading foot before reaching the step. The trailing
+			// toe starts next to the wall and must clear it even sooner.
+			trailing := g.step_up && grade == 0 && foot.z - g.from.z > 0.04
+			if riser do at.z += 0.05 * (1 - half * half) + (to.z - foot.z) * (1 - smooth) * min(part * 3, 1)
+			if trailing do at.z += (foot.z - g.from.z) * (1 - smooth) * min(part * 4, 1)
 			at.z -= g.late * 2
 			pose.speed = 12
 			pose.at = reaching(d, f, leg, at, off + g.turning * (rest + STEP / 2))
+			if riser || trailing do pose.at[.Ankle] -= 0.5 * clamp((0.8 - part) * 3, 0, 1)
 			if grade != 0 do pose.at[.Ankle] -= math.atan(linalg.dot(grade, ahead))
 			// Locked when the weight comes down on it: longer than at the first touch, and that is the height of the next step.
 			g.down = part > 0.8 && (f.speed.z <= 0 || g.late > 0.1) && touches(m, w, leg, metre)
+			if g.down do g.step_up = riser
 			pose.lift = !g.down
 			pose.order = {lock = g.down, empty = 1}
 			g.prime = false
 			// Climbing steals spring travel on each transfer. Put air
 			// behind the piston only once the new foot has support.
-			if g.down && linalg.dot(grade, ahead) > 0.10 && to.z - foot.z > 0.03 && m.power.legs[leg].rod < 0.57 {
+			if g.down && (riser || linalg.dot(grade, ahead) > 0.10) && to.z - foot.z > 0.03 && m.power.legs[leg].rod < 0.57 {
 				g.prime = true
 				pose.order = {fill = 1}
 			}
@@ -405,10 +408,22 @@ tangent :: proc "contextless" (x: f64) -> f64 {return x * (1 + x * x / 3 + 2 * x
 // Retry past our own leg and sole without stepping through other bodies.
 @(private = "file")
 incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (grade: [3]f64, height: f64) {
+	grade, height, _ = surface_under(m, w, at, rest, metre)
+	return
+}
+
+@(private)
+ledge :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (f64, bool) {
+	grade, height, found := surface_under(m, w, at, rest, metre)
+	return height, found && grade == 0
+}
+
+@(private = "file")
+surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32, depth: f32 = 1) -> (grade: [3]f64, height: f64, ok: bool) {
 	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
 	skip: physics.Handle
 	for _ in 0 ..< 3 {
-		hit, found := physics.ray(w, from, {0, 0, -metre}, skip)
+		hit, found := physics.ray(w, from, {0, 0, -metre * depth}, skip)
 		if !found do return
 		id, _ := physics.number_of(w, hit.body)
 		if id >= m.first && id < m.first + BODIES {
@@ -416,11 +431,34 @@ incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f3
 			from.z = hit.at.z
 			continue
 		}
-		if hit.normal.z < 0.8 || hit.normal.z >= 0.999999 do return
-		grade = {-f64(hit.normal.x / hit.normal.z), -f64(hit.normal.y / hit.normal.z), 0}
+		if hit.normal.z < 0.8 do return
+		ok = true
+		if hit.normal.z < 0.999999 do grade = {-f64(hit.normal.x / hit.normal.z), -f64(hit.normal.y / hit.normal.z), 0}
 		v, _ := physics.speed_at(w, hit.body, hit.at)
 		height = (f64(hit.at.z) + (f64(v.z) - grade.x * f64(v.x) - grade.y * f64(v.y)) * rest) / f64(metre)
 		return
 	}
 	return
+}
+
+// Try the predicted centre first. When one end hangs over a riser,
+// try nearer places on either side, preserving the lateral balance.
+@(private)
+step_around_edge :: proc(m: ^Machine, w: ^physics.World, target: ^[3]f64, foot, ahead: [3]f64, rest: f64, metre: f32) -> bool {
+	base, level := ledge(m, w, foot, 0, metre)
+	if !level do return false
+	for offset in ([9]f64{0, -0.09, 0.09, -0.18, 0.18, -0.27, 0.27, -0.36, 0.36}) {
+		at := target^ + ahead * offset
+		back, heel := ledge(m, w, at - ahead * 0.33, rest, metre)
+		front, toe := ledge(m, w, at + ahead * 0.33, rest, metre)
+		if !heel || !toe do return false
+		if front < base - 0.03 do return false
+		if abs(front - back) >= 0.005 do continue
+		if front - base >= 0.19 do return false
+		target.xy = at.xy
+		if front - base <= 0.03 do return false
+		target.z = foot.z + front - base
+		return true
+	}
+	return false
 }
