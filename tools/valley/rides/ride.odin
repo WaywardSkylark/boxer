@@ -17,6 +17,7 @@ STOP_FOR :: 5 // seconds without a stick, three times, every ten seconds
 End :: enum { Through, Fell, Stuck }
 Doing :: enum { Walking, Bend, Stopping, Standing, Step_Up, Step_Down, Against }
 How :: struct {
+    design:walker.Design,
     stick:f64,
     air:bool, // the tank never empties
     grip:f32, // instead of the ground's, when above 0
@@ -62,7 +63,7 @@ ride :: proc(v:^Valley,p:Place,how:How)->(r:Result) {
     if p.kind==.Gravel do for i in 4..<len(way) do r.beyond|=way[i-4].z-way[i].z>4*SPACING*0.1051 // the tangent of 6 degrees
     if g,ok:=under(ground,way[0].x,way[0].y,way[0].z+1);ok do r.level=tilt_of(g.normal)
 
-    d:=walker.HARE
+    d:=how.design
     k:walker.Machine
     // As the game sets it up, on the higher of the grounds its feet get.
     ahead:=linalg.normalize(way[4].xy-way[0].xy)

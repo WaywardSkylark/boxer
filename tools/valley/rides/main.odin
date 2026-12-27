@@ -14,6 +14,7 @@ import "../../../src/core"
 import "../../../src/lib/cells"
 import "../../../src/own"
 import "../../../src/things"
+import "../../../src/walker"
 import w "../../../src/world"
 
 EACH :: 25 // ways of each kind; the short choice takes every fifth
@@ -97,6 +98,14 @@ read_places :: proc(text:string)->(list:[dynamic]Place) {
     return
 }
 
+// The machines that can ride. All take the same ways, so that they can be compared.
+machines :: proc(name:string)->(d:walker.Design,ok:bool) {
+    switch name {
+    case "hare": return walker.HARE,true
+    }
+    return
+}
+
 Work :: struct { v:^Valley, how:How, list:[]int, places:[]Place, results:[]Result, next:int }
 work :: proc(data:rawptr) {
     k:=cast(^Work)data
@@ -109,16 +118,20 @@ work :: proc(data:rawptr) {
 }
 
 main :: proc() {
-    usage :: "usage: rides path/to/maps/valley_large_cells short|full|WAY,WAY... [threads=2] [stick=1] [air] [grip=0.8] [trace]\n       rides path/to/maps/valley_large_cells find > places.txt"
+    usage :: "usage: rides path/to/maps/valley_large_cells short|full|WAY,WAY... [threads=2] [stick=1] [design=hare] [air] [grip=0.8] [trace]\n       rides path/to/maps/valley_large_cells find > places.txt"
     check(len(os.args)>2,usage)
     what:=os.args[2]
     count:=2
-    how:=How{stick=1}
+    how:=How{design=walker.HARE,stick=1}
     for a in os.args[3:] {
         switch {
         case strings.has_prefix(a,"threads="): count=int(number(a[8:]))
         case strings.has_prefix(a,"stick="): how.stick=number(a[6:])
         case strings.has_prefix(a,"grip="): how.grip=f32(number(a[5:]))
+        case strings.has_prefix(a,"design="):
+            known:bool
+            how.design,known=machines(a[7:])
+            check(known,"no such machine",a[7:])
         case a=="air": how.air=true
         case a=="trace": how.trace,count=true,1
         case: check(false,usage)

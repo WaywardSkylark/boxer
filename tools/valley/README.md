@@ -280,6 +280,7 @@ build/rides base/maps/valley_large_cells full threads=4     # 200, about a minut
   `Against` and the two steps mean: within the second before. `Stuck` is 8 seconds of full stick without a metre of the way.
 - **Single ways:** `build/rides base/maps/valley_large_cells 101,112` makes these alone, the same as in the whole list. `trace` prints
   20 lines a second. To look for causes `air` keeps the tank full and `grip=2` replaces the ground's friction.
+- **Another machine** gets a line in `machines` (`main.odin`) and rides with `design=NAME`, on the same ways and with the same limits.
 - **Too steep** is a way beyond 10 degrees on hard ground, 8 up or 6 down on gravel or 6 on wet earth, what the machine is built
   for. These count apart.
 - Each ride has a world of its own. The number of threads changes nothing, and Linux and Windows give the same.
