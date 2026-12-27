@@ -11,6 +11,7 @@ Wish :: struct {
 	look:    [2]f64,      // turning left, and nose down, -1 to 1 each
 	load:    f64,         // hold to load the legs, let go to jump
 	side:    [LEGS]f64,   // extra effort on the left and right, 0 to 1
+	run:     f64,         // 0 to 1: from walking as fast as it can to running as fast as it can
 }
 
 Gait_Def :: struct {
@@ -114,6 +115,9 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		g.time += dt
 		if is < over - 0.02 do return stand(m, w, d, metre, over * side * eased(g.time / LEAN))
 		begin(g, &f, g.stance)
+	}
+	if m.run.runs || starts_to_run(m, w, d, &f, wish, metre) {
+		if running, runs := run(m, w, d, &f, wish, dt, metre); runs do return running
 	}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
@@ -390,6 +394,7 @@ helps :: proc "contextless" (d: ^Design, rod, speed: f64) -> [2]f64 {
 @(private = "file")
 sways :: proc "contextless" (d: ^Design, speed: f64) -> f64 {return d.gait.sway * (1 - d.gait.slim * min(abs(speed) / d.gait.forward, 1))}
 
+@(private)
 touches :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> bool {
 	found: [8]physics.Touching
 	foot, _ := physics.find(w, body_number(m, leg, .Foot))
@@ -429,7 +434,7 @@ eased :: proc "contextless" (part: f64) -> f64 {
 	return p * p * (3 - 2 * p)
 }
 // A level direction, turned to the left by up to about half a radian. The system's own sine differs between Linux and Windows.
-@(private = "file")
+@(private)
 turned :: proc "contextless" (v: [2]f64, left: f64) -> [2]f64 {return linalg.normalize(v + tangent(left) * [2]f64{-v.y, v.x})}
 // Of small angles, up to about 0.6.
 @(private = "file")
@@ -438,7 +443,7 @@ tangent :: proc "contextless" (x: f64) -> f64 {return x * (1 + x * x / 3 + 2 * x
 // Local plane at the pad centre. A moving support advects the plane
 // until the predicted landing. Re-sample each tick as the target moves.
 // Retry past our own leg and sole without stepping through other bodies.
-@(private = "file")
+@(private)
 incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (grade: [3]f64, height: f64) {
 	grade, height, _ = surface_under(m, w, at, rest, metre)
 	return

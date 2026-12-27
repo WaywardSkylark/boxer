@@ -129,6 +129,11 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     r.wish.side=h.triggers
     if h.buttons[.Sideleft].active do r.wish.side[0]=1
     if h.buttons[.Sideright].active do r.wish.side[1]=1
+    // The first part of the stick walks, the rest runs.
+    WALKS :: 0.6
+    forward:=r.wish.move.x
+    r.wish.run=max(forward-WALKS,0)/(1-WALKS)
+    if forward>0 do r.wish.move.x=min(forward/WALKS,1)
     r.wish.load=clamp(f64(cmd.upmove)/127,0,1)
     look(s,h,r)
     if after(o,&s.player,{ms=ms,noclip=true})!=.None do s.valley.broken=true
@@ -160,8 +165,8 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
     if abs(off)<ENOUGH do r.turns=false
     if !r.turns && !(r.machine.gait.walks && r.wish.move!=0) do return
     g:=r.design.gait
-    most:=min(g.turning,g.pull/max(abs(r.machine.gait.speed.x),0.1)) // what a full stick asks for
-    allowed:=min(g.turning,PULL/max(abs(r.machine.gait.speed.x),0.1))
+    most:=walker.turns_at_most(&r.machine,&r.design) // what a full stick asks for
+    allowed:=most if r.machine.run.runs else min(g.turning,PULL/max(abs(r.machine.gait.speed.x),0.1))
     fast:=math.sqrt(2*SLOWS*r.design.gait.gaining*f64(math.to_radians(abs(off))))
     r.wish.look.x=math.copy_sign(min(fast,allowed)/most,f64(off))
 }

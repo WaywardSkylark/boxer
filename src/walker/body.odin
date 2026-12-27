@@ -34,6 +34,7 @@ Design :: struct {
 	joints:                  [Joint]Turning,     // the slider's comes from `power`
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
+	run:                     Run_Def,
 	load:                    Load_Def,
 	damping:                 f64,                // of the slider: newton for each metre a second
 	grip:                    f64,
@@ -43,6 +44,7 @@ Machine :: struct {
 	first: u64,           // number of the chassis, the legs' parts follow. The joints have the same numbers from here
 	power: Power,
 	gait:  Gait,
+	run:   Run,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
 	charge: Charge,
@@ -51,7 +53,7 @@ Machine :: struct {
 // What the motors of one leg should do, and its air. The slider's motor is the leg lift: newton and metres, only with `lift`.
 Pose :: struct {
 	at:     [Joint]f64,       // radians: the motor goes there and holds it
-	torque: [Joint]f64,       // or, for those in `free`, it only turns with this much, whatever the place
+	torque: [Joint]f64,       // or, for those in `free`, it only turns with this much, whatever the place. For the others the most, 0 is all it has
 	free:   bit_set[Joint],
 	lift:   bool,
 	pushing: bool,
@@ -123,6 +125,15 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 	return .None
 }
 
+@(private = "file")
+motor_of :: proc "contextless" (m: ^Machine, d: ^Design, joint: Joint) -> Motor_Def {
+	#partial switch joint {
+	case .Forward:  if m.run.runs do return d.run.forward
+	case .Sideways: if m.run.runs do return d.run.sideways
+	}
+	return d.joints[joint].motor
+}
+
 // Before the world's step.
 before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, dt: f64, metre: f32) -> physics.Error {
 	motors: [JOINTS]Motor_Def
@@ -130,7 +141,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 	each: for leg in 0 ..< LEGS do for joint in Joint {
 		i := leg * len(Joint) + int(joint)
 		state := physics.state_of(w, joint_number(m, leg, joint)) or_continue
-		motors[i] = d.joints[joint].motor
+		motors[i] = motor_of(m, d, joint)
 		speeds[i] = f64(state.speed)
 		if joint == .Slide {
 			speeds[i] /= f64(metre)
@@ -144,7 +155,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		}
 		// A motor that holds a place may use all it has, and mostly needs about what it needed last.
 		likely[i] = poses[leg].torque[joint] if joint in poses[leg].free else f64(state.motor / (metre * metre))
-		asked[i] = poses[leg].torque[joint] if joint in poses[leg].free else math.copy_sign(motors[i].torque, poses[leg].at[joint] - f64(state.position))
+		asked[i] = poses[leg].torque[joint] if joint in poses[leg].free else math.copy_sign(poses[leg].torque[joint] if poses[leg].torque[joint] > 0 else motors[i].torque, poses[leg].at[joint] - f64(state.position))
 	}
 	motor_limits(&m.power, &d.power, motors[:], asked[:], likely[:], speeds[:], most[:], dt)
 
@@ -180,7 +191,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			pose := &poses[leg]
 			drive.motor = {mode = .Position, wish = f32(pose.at[joint]), fastest = f32(pose.speed)}
 			// A torque is a motor that wants to go faster than it can, and may not push harder than that.
-			if joint in pose.free do drive.motor = {mode = .Speed, wish = f32(math.copy_sign(d.joints[joint].motor.fastest, pose.torque[joint]))}
+			if joint in pose.free do drive.motor = {mode = .Speed, wish = f32(math.copy_sign(motor_of(m, d, joint).fastest, pose.torque[joint]))}
 			drive.motor.most = f32(most[leg * len(Joint) + int(joint)]) * metre * metre
 		}
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return
@@ -206,7 +217,7 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			}
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
-			motor_step(&m.power, &d.power, d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
+			motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
 		}
 	}
 	after_step(&m.power, &d.power, lengths, work)
