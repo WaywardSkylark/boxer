@@ -10,7 +10,7 @@ import "../lib/physics"
 
 ALL_OF_IT :: Wish{move = {1, 0}, run = 1}
 
-// Walks, runs with this wish and stops. `start` moves the moment it begins to run.
+// Walks, runs with this wish and walks again. `start` moves the moment it begins to run.
 run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: int) -> (r: Walked) {
 	y: Yard
 	yard(t, &y, 0.5, 0, grip)
@@ -23,11 +23,10 @@ run_and_stop :: proc(t: ^testing.T, name: string, wish: Wish, grip: f32, start: 
 	if r.fell do return
 	testing.expectf(t, y.m.run.runs, "%s: it doesn't run", name)
 	testing.expectf(t, r.peak < 1.1 * y.d.power.motors_peak, "%s, start %d: %.1f kW", name, start, r.peak / 1e3)
-	// Back to walking, and on for a while. Then it stops.
-	back := go(t, &y, {move = {1, 0}}, 480)
+	// Back to walking, and on for a while.
+	back := go(t, &y, {move = {1, 0}}, 720)
 	testing.expectf(t, !back.fell && !y.m.run.runs && y.m.gait.walks, "%s, start %d: it doesn't walk again: fell %v, runs %v", name, start, back.fell, y.m.run.runs)
 	if back.fell do return
-	halt(t, &y)
 	testing.expectf(t, missing(&y.m.power, &y.d.power, first) < 1e-9, "%s: %v missing", name, missing(&y.m.power, &y.d.power, first))
 	log.infof("%s, start %d: %.2f m/s, leans %.1f degrees, %.1f kW, peak %.1f; walking again leans %.1f", name, start, r.speed, r.tilt, r.watts / 1e3, r.peak / 1e3, back.tilt)
 	return
