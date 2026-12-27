@@ -6,6 +6,7 @@ import sh "../shell"
 Tool :: enum { Launcher, Grab }
 Hand :: struct {
     grab:Grab_State,
+    push_wait:int, // milliseconds until the next empty-hand push
     tool:Tool,
     mounted:bool,
     held,fire,second:bool, // held repeats, fire and second are rising edges

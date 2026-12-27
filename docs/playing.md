@@ -51,6 +51,7 @@ the jump to cross the gap between the two platforms. Rockets repeat every
 0.8 seconds while held. They push without doing damage. The three crate
 types weigh 18, 40 and 160 kg. Try the shelf, drums and moving lift too.
 
+With an empty grab tool, fire to push at the crosshair (`cg_grabPush`, 800 N·s up close, fading to zero at 20 m). Expect recoil in the air.
 The grab tool reaches 20 m. A wall can break the hold. The console settings
 `cg_grabMass` (300 kg), `cg_grabForce` (12000 N), `cg_grabSpeed` (10 m/s)
 and `cg_grabThrow` (800 N·s) tune the pull and throw. Heavier objects drag.

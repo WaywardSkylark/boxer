@@ -50,13 +50,14 @@ hand_display :: proc(d:Canvas,third:bool)->core.Kind {
         fraction=0
         if s.hand.grab.body!=0 {
             label="2   THROW"
-            fraction=s.hand.grab.distance/(20*METRE)
+            fraction=s.hand.grab.distance/GRAB_REACH
         }
     } else if s.launcher.wait>REFIRE-90 {
         picture(d,id,0,0,1280,720,{1,0.63,0.19,f32(s.launcher.wait-(REFIRE-90))*0.0016}) or_return
     }
     if barrel:=s.barrels[s.hand.tool]; !third && barrel!=0 {
         recoil:=s.hand.tool==.Launcher ? f32(max(0,s.launcher.wait-620))*0.2 : 0
+        if s.hand.tool==.Grab do recoil=f32(max(0,s.hand.push_wait-(PUSH_WAIT-100)))*0.14
         picture(d,barrel,768+recoil,456+recoil+d.top/d.scale,288,288,{1,1,1,1}) or_return
     }
     for sign in ([2]f32{-1,1}) {
