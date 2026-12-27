@@ -33,15 +33,16 @@ ride_eye :: proc(s:^Session,h:^sh.Shell,axis:[3]move.Vec)->move.Vec {
     return b.solid ? t.end : b.end
 }
 
-// Plain boxes, as large as the bodies: the model of a crate, stretched.
+// Both the machine part and the older crate span 32 units on each axis.
 @(private)
 draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
     o:=s.space.things
     if o==nil || o.ride==nil || !o.ride.here || s.valley==nil do return .None
-    crate:=s.valley.look.models[0]
-    if crate==0 do return .None
+    part:=s.valley.look.machine_part
+    if part==0 do part=s.valley.look.models[0]
+    if part==0 do return .None
     box :: proc(r:^api.Calls,model:api.Handle,p:physics.Place,b:walker.Block,middle:bool)->core.Kind {
-        SIZE :: 16 // half a crate's
+        SIZE :: 16
         e:=api.Entity{model=model,shader_rgba={255,255,255,255},non_normalized_axes=1,origin=p.at}
         for &a,i in e.axis {
             v:[3]f32
@@ -60,11 +61,11 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
             // The rod that slides out of the upper leg.
             above:=between(m,i-1,o.left).at
             way:=above-p.at
-            box(r,crate,{(above+p.at)/2,p.turn},{half={0.025,0.025,f64(move.length(way)/2/METRE)}},false) or_return
+            box(r,part,{(above+p.at)/2,p.turn},{half={0.025,0.025,f64(move.length(way)/2/METRE)}},false) or_return
         }
-        if i>0 { box(r,crate,p,m.design.parts[walker.part_of(&m.machine,i)],false) or_return; continue }
-        box(r,crate,p,m.design.chassis[0],true) or_return
-        if !inside do box(r,crate,p,m.design.chassis[1],true) or_return // the rider
+        if i>0 { box(r,part,p,m.design.parts[walker.part_of(&m.machine,i)],false) or_return; continue }
+        box(r,part,p,m.design.chassis[0],true) or_return
+        if !inside do box(r,part,p,m.design.chassis[1],true) or_return // the rider
     }
     return .None
 }
