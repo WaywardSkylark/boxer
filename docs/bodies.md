@@ -39,6 +39,34 @@ The first is the trunk. Every other hangs on one written before it.
 
 **Which way is more:** `forward`, what hangs goes ahead (knee bent is below 0, toes up above 0). `sideways`, what hangs goes out, and further up. `turn`, its front goes out. The right side is mirrored, so the numbers are the same.
 
+## A leg that is bent at rest
+
+Draw the bones first. In [the dog](../assets/bodies/dog.json5) the left shoulder is at
+`[0.30, 0.085, -0.025]`. The upper arm goes back and down by `[-0.112, 0, -0.153]`,
+then the forearm goes ahead and down by `[0.068, 0, -0.220]`. Both vectors use the
+trunk axes. Add the last 0.117 m down from the wrist and the pad is 0.515 m below
+the trunk centre. The hind pads must reach the same ground.
+
+Every joint reads zero in that drawing. Count the degrees it can still go each way.
+Positive `forward` swings a hanging part ahead. Check whether that opens or closes
+the angle before you subtract.
+
+| Joint | Measured range | At rest | What forward does | Write |
+|---|---|---|---|---|
+| Elbow | 36–166° | 127° | closes | `[127 − 166, 127 − 36]` gives `[-39, 91]` |
+| Knee | 41–162° | 110° | opens | `[41 − 110, 162 − 110]` gives `[-69, 52]` |
+| Hock | 38–165° | 128° | closes | `[128 − 165, 128 − 38]` gives `[-37, 90]` |
+
+One muscle can pull across two joints. The dog's calf has `over: ["knee", "hock"]`
+and `lever: [-0.016, -0.031]`. A 100 N pull gives −1.6 Nm at the knee and −3.1 Nm
+at the hock. It bends the knee while it straightens the hock.
+
+Leave every joint room to stretch and to bend. The dog could stand but fell as it
+sped up. Lowering its trunk by 35 mm and bending its legs gave it room to reach
+and catch its weight. With only 15° of hock extension instead of 37° it fell again
+at 1.4 m/s. The first overload showed at the **front wrist**. Check the opposite
+leg's reach too.
+
 ## Drives
 `over` names the joints: `"knee"` is its forward axis, else `"hip.sideways"`, `"hip.turn"`. A drive counts for every copy.
 
