@@ -72,3 +72,16 @@ sees_the_ground_under_its_own_foot :: proc(t: ^testing.T) {
 	testing.expect(t, ok && abs(grade.x - 0.0875) < 0.001)
 	testing.expectf(t, abs(height - f.ankles[0].x * grade.x) < 0.002, "ground at %.3f", height)
 }
+
+// A foot that has just come down bears next to nothing, and the hip's whole torque threw it aside. One ride in thirty fell of it: these.
+@(test)
+mule_feet_stay_where_they_come_down :: proc(t: ^testing.T) {
+	Ride :: struct {slope: [2]f32, late: int}
+	for ride in ([]Ride{{{0, -5}, 128}, {{0, -5}, 324}, {{5, 0}, 135}, {{5, 0}, 170}}) {
+		y: Yard
+		bent_yard(t, &y, MULE, slope = ride.slope)
+		defer physics.destroy(&y.w)
+		go(t, &y, {}, ride.late)
+		testing.expectf(t, !go(t, &y, {move = {1, 0}}, 480).fell, "slope %v, %v steps after the start: it fell", ride.slope, ride.late)
+	}
+}
