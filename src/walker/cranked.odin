@@ -70,7 +70,10 @@ in_cranks :: proc "contextless" (m: ^Machine, d: ^Design) -> (sum: f64) {
 }
 
 @(private)
-walks_cranked :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+	tuned := base^
+	d := &tuned
+	if pace := d.shaft.paces[m.shaft.gear]; pace.forward > 0 do d.gait.beat, d.gait.forward = pace.beat, pace.forward
 	LEVER :: 0.4               // radians a second, how fast the stroke changes
 	NEAR :: 0.06               // radians
 	g, o := &m.gait, &m.order

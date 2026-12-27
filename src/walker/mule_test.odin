@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package walker
 
+import "core:math/linalg"
 import "core:testing"
 import "../lib/physics"
 
@@ -69,4 +70,26 @@ mule_walks_on_wet_ground :: proc(t: ^testing.T) {
 	drive(t, "wet, 200 kg of cargo", loaded, false, 0.25)
 	drive(t, "wet, steering", MULE, true, 0.25)
 	// Not promised: at a grip of 0.15 it still falls, about 1 time in 10.
+}
+
+// The low gear is slower and takes the cargo up where the second one runs the engine down.
+@(test)
+mule_climbs_in_first_gear :: proc(t: ^testing.T) {
+	d := MULE
+	d.chassis[0].mass += 200
+	for up in ([]f32{0, 8}) {
+		y: Yard
+		bent_yard(t, &y, d, slope = {up, 0})
+		defer physics.destroy(&y.w)
+		y.m.order.gear = 0
+		go(t, &y, {}, 60)
+		r := go(t, &y, {move = {1, 0}}, 300)
+		slowest := 1.0
+		for i := 0; i < 30 && !r.fell; i += 1 {
+			r = go(t, &y, {move = {1, 0}}, 10)
+			slowest = min(slowest, y.m.shaft.speed / d.shaft.cruise)
+		}
+		speed := linalg.length(feel(&y.m, &y.w, &y.d, METRE).speed.xy)
+		testing.expectf(t, !r.fell && slowest > 0.8 && speed > 0.6 && speed < 1.05, "%v degrees up: fell %v, %.2f m/s, the engine down to %.2f", up, r.fell, speed, slowest)
+	}
 }
