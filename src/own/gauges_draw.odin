@@ -15,7 +15,7 @@ GAUGE_ALERT :: api.Color{1,0.64,0.25,1}
 GAUGE_TRACK :: api.Color{0.19,0.39,0.39,1}
 
 // Only the bars lag behind the report. Numbers, targets and stops are live.
-draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State)->core.Kind {
+draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electric:=false)->core.Kind {
     gauge_update(state,gauge_mode(&h.console),now)
     if state.step==0 || d.r==nil || d.r.draw_stretch_pic==nil || d.scale<=0 do return .None
     n,avg:=&state.current,&state.smoothed
@@ -32,11 +32,16 @@ draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State)->core
     }
     picture(d,d.s.white,288,588,704,108,GAUGE_INK) or_return
     names:=[4]string{"AIR","BATTERY","LEFT","RIGHT"}
+    if electric do names[0]="SPEED"
     for label,i in names {
         x:=308+176*f32(i)
         ratio:f64
         reading:string
-        if i<2 {
+        if i==0 && electric {
+            speed:=math.sqrt(now.speed.x*now.speed.x+now.speed.y*now.speed.y)
+            ratio=speed/4
+            reading=fmt.tprintf("%.1f m/s",speed)
+        } else if i<2 {
             ratio=avg.tank if i==0 else avg.battery
             value:=n.tank if i==0 else n.battery
             reading=fmt.tprintf("%.0f%%",100*value)
@@ -57,17 +62,18 @@ draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State)->core
         picture(d,d.s.white,x,672,136,9,GAUGE_TRACK) or_return
         if ratio>0 do picture(d,d.s.white,x,672,136*f32(min(ratio,1)),9,GAUGE_LIGHT) or_return
     }
-    if state.mode==.Full do gauge_details(d,state) or_return
+    if state.mode==.Full do gauge_details(d,state,electric) or_return
     return .None
 }
 
-gauge_details :: proc(d:Canvas,state:^Gauge_State)->core.Kind {
+gauge_details :: proc(d:Canvas,state:^Gauge_State,electric:bool)->core.Kind {
     n:=&state.current
     picture(d,d.s.white,800,24,456,396,GAUGE_INK) or_return
     text(d,818,38,23,"POWER    + draw / - return",GAUGE_LIGHT) or_return
     names:=[4]string{"Battery","Motors","Compressor","Tank abs."}
     values:=[4]f64{n.from_battery/1000,n.motors/1000,n.compressor/1000,n.pressure/1e5}
     for label,i in names {
+        if electric && i>=2 do break
         y:=71+27*f32(i)
         value:=fmt.tprintf("%.2f %s",values[i],"bar" if i==3 else "kW")
         text(d,818,y,22,label) or_return
