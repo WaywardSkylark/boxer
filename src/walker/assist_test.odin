@@ -31,7 +31,10 @@ course :: proc(t: ^testing.T, request: Wish, grip: f32, slope: [2]f32, start: in
 		if c.fell do break
 		i := m.run.leg
 		control := request
-		if change && k >= 60 && k < 180 do control.move.x = 0.5
+		if change && k >= 60 && k < 180 {
+			control.move.x = 0.5
+			control.run = 0
+		}
 		poses := steer(m, w, d, control if k < 240 else approach, DT, METRE)
 		air := m.power.tank
 		testing.expect_value(t, before(m, w, d, &poses, DT, METRE), physics.Error.None)
@@ -132,5 +135,26 @@ change_speed_under_power :: proc(t: ^testing.T) {
 		wish := Wish{move = {1, 0}, side = {1, 1}}
 		c := course(t, wish, 0.8, {}, start, true)
 		testing.expectf(t, !c.fell && c.ran, "start %d: fell %v, ran %v", start, c.fell, c.ran)
+	}
+}
+
+// At one degree the approach can still be a run. Keep watching for
+// three seconds after release, through the first unpowered landing.
+@(test)
+release_on_grade :: proc(t: ^testing.T) {
+	for n in ([2]int{44, 49}) {
+		for run in 0 ..< 2 {
+			for change in ([2]bool{false, true}) {
+				up := Wish{move = {1, 0}, run = f64(run), side = {1, 1}}
+				down := up
+				down.side.x = 0
+				for order, i in ([2]Wish{up, down}) {
+					c := course(t, order, 0.8, {1 - 2 * f32(i), 0}, n, change)
+					testing.expect(t, !c.fell && c.litres > 0)
+					if i == 0 do testing.expect(t, c.speed > 2)
+					if i == 1 do testing.expect(t, c.yaw > 0)
+				}
+			}
+		}
 	}
 }

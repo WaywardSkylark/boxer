@@ -9,6 +9,7 @@ Assist_Def :: struct {
 	pressure: [2]f64, // Pa absolute, from no assistance to full pressure
 	push: f64, // N at full trigger
 	travel: f64, // m of powered rod travel for a full stride
+	limit_grade, share, brace: f64, // first rise per metre to limit the push, total share and support from the other leg
 	bend_grade, on_grade: f64, // rise per metre and remaining share of a turn
 	pull: f64, // m/s² sideways at full difference
 	quick, climb, descend: f64, // walking speeds in m/s on gentle, rising and falling ground
@@ -48,7 +49,15 @@ assisted :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wis
 	// Leave room to recover by reducing the difference between legs.
 	grade := m.run.grade
 	if !m.run.runs do grade, _ = incline(m, w, f.ankles[g.stance], 0, metre)
-	steep := linalg.length(grade) >= def.bend_grade
+	grade_size := linalg.length(grade)
+	steep := grade_size >= def.bend_grade
+	// Leave a margin for the first unpowered landing. On steeper
+	// ground a little help from the inside leg keeps the turn upright.
+	if steep {
+		side = (def.share - def.brace) * side + def.brace * max(side.x, side.y)
+	} else if grade_size > def.limit_grade {
+		side *= def.share
+	}
 	if side.x != side.y && steep {
 		common := min(side.x, side.y)
 		side = common + (side - common) * def.on_grade
