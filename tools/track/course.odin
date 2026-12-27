@@ -8,6 +8,7 @@ import "core:strconv"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import "../../src/bodies"
 import "../../src/lib/physics"
 import "../../src/walker"
 
@@ -209,7 +210,7 @@ ready :: proc(k:^Walker_Ride,w:^physics.World,name:string,start:int,dt:f64)->Jud
     }
 }
 
-COURSE_USAGE :: "usage: track course MACHINE [target=3] [starts=4] [stick=1] [only=SECTION, 0 to 9] [hz=60] [sub=4] [threads=2]"
+COURSE_USAGE :: "usage: track course MACHINE|FILE.json5 [target=3] [starts=4] [stick=1] [only=SECTION, 0 to 9] [hz=60] [sub=4] [threads=2]"
 
 run_course :: proc(args:[]string) {
     check(len(args)>0,COURSE_USAGE)
@@ -248,10 +249,17 @@ run_course :: proc(args:[]string) {
             check(physics.init(&w,{gravity={0,0,-9.8*M},metre=M,sub_steps=j.sub})==.None,"world")
             defer physics.destroy(&w)
             line,from,to:=lay(&w,kind,j.target,start)
-            k:=new(Walker_Ride)
-            defer free(k)
-            machine:=ready(k,&w,j.name,start,j.dt)
-            j.rides[i]=judge(&machine,&w,kind,line,from,to,j.stick,j.dt)
+            if strings.has_suffix(j.name,".json5") {
+                k:=new(Plan_Ride)
+                defer { bodies.destroy(&k.b); free(k) }
+                body:=ready_plan(k,&w,j.name,kind,from,to,j.target,start,j.dt)
+                j.rides[i]=judge(&body,&w,kind,line,from,to,j.stick,j.dt)
+            } else {
+                k:=new(Walker_Ride)
+                defer free(k)
+                machine:=ready(k,&w,j.name,start,j.dt)
+                j.rides[i]=judge(&machine,&w,kind,line,from,to,j.stick,j.dt)
+            }
             free_all(context.temp_allocator)
         }
     })

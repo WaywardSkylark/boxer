@@ -32,6 +32,7 @@ build/track finch bend=70 trace             # one start, a line for every twenti
 
 ```sh
 build/track course hare target=3         # ten kinds of awkward ground, 4 starts each
+build/track course assets/bodies/spider.json5 target=5 hz=240  # a body from a file, asked for 5 m/s
 build/track course hare only=4 starts=20 # the steps alone; 0 to 9 as in the table it prints
 ```
 

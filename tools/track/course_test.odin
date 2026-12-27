@@ -77,3 +77,17 @@ fast_ground_is_long_enough :: proc(t:^testing.T) {
         }
     }
 }
+
+// The rider's circle: straight ahead no turn, and in a bend the turn that keeps to it.
+@(test)
+the_rider_follows_the_way :: proc(t:^testing.T) {
+    straight:=follows({},{at={3,0,1},speed={5,0,0},ahead={1,0,0}},3,5)
+    testing.expect_value(t,straight.turn,0.0)
+    beside:=follows({},{at={3,1,1},speed={5,0,0},ahead={1,0,0}},3,5)
+    testing.expect(t,beside.turn<-0.5)
+    bend:=follows({radius=30,run_up=0},{speed={6,0,0},ahead={1,0,0}},0,6)
+    testing.expectf(t,abs(bend.turn-6.0/30)<0.002,"%v",bend.turn)
+    back:=follows({},{at={3,0.1,1},speed={},ahead={-1,0,0}},3,5)
+    testing.expect(t,abs(back.turn)==1)
+    testing.expect(t,follows({},{at={3,1,1},ahead={1,0,0}},3,0)=={})
+}

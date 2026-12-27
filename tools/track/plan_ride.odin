@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package main
+
+import "core:math"
+import "core:math/linalg"
+import "core:os"
+import "../../src/bodies"
+import "../../src/lib/physics"
+
+// A body from a file, on the course. The stick asks for the target speed.
+Plan_Ride :: struct {
+    b:bodies.Body,
+    m:bodies.Mover,
+    target:f64,
+    wet:[2]f64, // metres along the line, from and to
+}
+
+ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,to,target:f64,start:int,dt:f64)->Judged {
+    text,err:=os.read_entire_file(file,context.temp_allocator)
+    check(err==nil,"can't read",file,err)
+    problem:=bodies.read(&k.b,text)
+    check(problem.text=="",file,problem.text)
+    problem=bodies.start(&k.m,w,&k.b,FIRST,{},M)
+    check(problem.text=="",file,problem.text)
+    k.target=target
+    if kind==.Wet do k.wet={from,to}
+    k.m.grip=DRY
+    for _ in 0..<int(1/dt)+7*start do check(moves(k,w,{},dt),"it can't stand")
+    return {
+        data=k,
+        front=bodies.seen(&k.m,w,M).front,
+        step=proc(data:rawptr,w:^physics.World,line:Course,stick,dt:f64)->bool {
+            k:=cast(^Plan_Ride)data
+            s:=bodies.seen(&k.m,w,M)
+            _,along:=where_on(line,s.at.xy)
+            k.m.grip=SLIPPERY if along>=k.wet[0] && along<k.wet[1] else DRY
+            return moves(k,w,follows(line,s,along,stick*k.target),dt)
+        },
+        see=proc(data:rawptr,w:^physics.World)->Seen {
+            k:=cast(^Plan_Ride)data
+            s:=bodies.seen(&k.m,w,M)
+            return {s.at,s.speed,s.stored,s.fallen}
+        },
+        shove=proc(data:rawptr,w:^physics.World,faster:[3]f64) {
+            k:=cast(^Plan_Ride)data
+            trunk,_:=physics.find(w,FIRST)
+            mass,at,_:=physics.mass_of(w,trunk)
+            physics.push(w,trunk,{f32(faster.x),f32(faster.y),f32(faster.z)}*M*mass,at)
+        },
+    }
+}
+
+moves :: proc(k:^Plan_Ride,w:^physics.World,wish:bodies.Wish,dt:f64)->bool {
+    bodies.step(&k.m,w,&k.b,wish,dt,M)
+    if physics.step(w,f32(dt))!=.None do return false
+    bodies.after(&k.m,w,M)
+    return true
+}
+
+// Towards a point of the way half a second on, along the circle that leads there.
+follows :: proc(line:Course,s:bodies.Seen,along,speed:f64)->(wish:bodies.Wish) {
+    if speed<=0 do return
+    going:=linalg.length(s.speed.xy)
+    to:=point_on(line,along+max(2.5,going*0.5))-s.at.xy
+    nose:=linalg.normalize(s.ahead.xy)
+    wish.speed.x=speed
+    wish.turn=2*max(going,1)*(nose.x*to.y-nose.y*to.x)/max(linalg.dot(to,to),1)
+    if linalg.dot(nose,to)<0 do wish.turn=math.copy_sign(1.0,wish.turn) // it faces the wrong way
+    return
+}
