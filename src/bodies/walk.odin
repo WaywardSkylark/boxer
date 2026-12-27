@@ -11,7 +11,7 @@ import "../lib/physics"
 // feet stand, on to the next foot; the plan is the one step that repeats itself at the wished speed. After Khadiv and others,
 // arXiv 1704.01271.
 
-@(private = "file")
+@(private)
 Stride :: struct {
 	lasts, both: f64,           // from foot to foot, and of that with two on the ground
 	heel, toes:  f64,           // where the spot starts and ends, from the middle of the sole
@@ -20,7 +20,7 @@ Stride :: struct {
 	ends:        [2]f64,        // and when the next one does
 }
 
-@(private = "file")
+@(private)
 stride_of :: proc(m: ^Mover, c: ^Course, set: int, lasts: f64) -> (p: Stride) {
 	p.lasts, p.both = lasts, clamp(-c.flies, 0.02, 0.4 * lasts)
 	low, high, beside, n: f64
@@ -61,7 +61,7 @@ roll :: proc "contextless" (p: ^Stride, c: ^Course, since: f64) -> (sum: [2]f64)
 }
 
 // The falling point when the next foot comes down, from the middle of this one, if the spot goes as planned.
-@(private = "file")
+@(private)
 falls_to :: proc(m: ^Mover, w: ^physics.World, t: ^Trunk, c: ^Course, p: ^Stride, set: int, metre: f32) -> [2]f64 {
 	from := t.centre - sole_of(m, w, c, set, metre)
 	now := [2]f64{linalg.dot(from, c.ahead) + c.going * c.tips, linalg.dot(from, c.left) + c.sideways * c.tips}

@@ -259,7 +259,7 @@ pull :: proc "contextless" (l: ^Leg_Def, asked, angles, speeds: [TURNS]f64, held
 		if p.both do low[n] = -p.most * clamp(1 - max(-shortens[n], 0) / p.speed, 0, 1)
 	}
 	rest := wanted
-	for round in 0 ..< 24 {
+	for _ in 0 ..< 24 {
 		change: f64
 		for p, n in l.pulls[:l.drives] {
 			if p.most <= 0 do continue

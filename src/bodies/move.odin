@@ -123,7 +123,7 @@ start :: proc(m: ^Mover, w: ^physics.World, b: ^Body, first: u64, ground: V3, me
 		append(&shapes, physics.Shape{solid = physics.Box{units(half, metre)}, place = {units(l.root, metre), 1}, density = f32(l.mass / (8 * half.x * half.y * half.z)) / (metre * metre * metre), friction = 0.6})
 	}
 
-	low, reach := f64(0), f64(1e9)
+	low: f64
 	for &l in m.legs {
 		for p in l.sole[:l.soles] do low = min(low, l.home.z + p.z)
 		m.hips += (l.root.z) / f64(len(m.legs))
@@ -576,7 +576,7 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 	}
 	// Where one joint can't, the others are asked for what fits what it does: a knee turned for a thigh that doesn't follow only runs into
 	// its stop. And a stop holds its joint without the drives.
-	for round in 0 ..< 5 {
+	for _ in 0 ..< 5 {
 		rows, given := heavy, got
 		for k in 0 ..< l.count do if does[k] != .What_It_Can {
 			rows[k], given[k] = {}, fixed[k]
@@ -633,7 +633,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 	count := 0
 	shapes: [32]Shape
 	moves: [32]V3
-	middle, front, back: V3
+	middle: V3
 	legs: f64
 	rear, fore := f64(1e9), f64(-1e9)
 	for &foot, i in m.feet {
@@ -753,7 +753,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 
 	// Shared among the points so that all legs together strain least.
 	wanted := [6]f64{push.x, push.y, push.z, torque.x, torque.y, torque.z}
-	for round in 0 ..< 3 {
+	for round in 0 ..< 4 {
 		sum: [6][6]f64
 		for i in 0 ..< 3 {
 			sum[i][i] = soft_push[i] * soft_push[i]
@@ -777,6 +777,22 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 				p.off, p.push = true, 0
 				again = true
 			}
+		}
+		if round == 0 && m.broad {
+			// Now it shows which way each joint has to turn: a leg weak that way gets less to do, the others more.
+			for &p in points[:count] do if !p.off {
+				l := &m.legs[p.leg]
+				j := ways(l, &shapes[p.leg], to_body * (p.at - t.at))
+				hard := M3(0.02 / (weight * weight))
+				for k in 0 ..< l.count {
+					v := t.turn * j[k]
+					strong := l.strong[k][1 if linalg.dot(v, p.push) < 0 else 0]
+					v /= max(strong, 0.02 * max(l.strong[k][0], l.strong[k][1]))
+					hard += linalg.outer_product(v, v)
+				}
+				p.soft = linalg.inverse(hard)
+			}
+			again = true
 		}
 		if !again do break
 	}
@@ -806,7 +822,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			forces, shortens, _ = pull(l, torques, foot.angles, foot.spins, foot.held, dt)
 		}
 		watts: f64
-		for p, n in l.pulls[:l.drives] do watts += forces[n] * shortens[n]
+		for _, n in l.pulls[:l.drives] do watts += forces[n] * shortens[n]
 		if watts > max(budget, 0) {
 			part := clamp(max(budget, 0) / watts, 0, 1)
 			share *= part
@@ -830,7 +846,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			foot.push += p.push * share
 		}
 		gave: f64
-		for p, n in l.pulls[:l.drives] do gave += forces[n] * shortens[n] * dt
+		for _, n in l.pulls[:l.drives] do gave += forces[n] * shortens[n] * dt
 		m.book.rounding += done - gave
 		pay(m, b, l, &foot, forces, shortens, dt)
 	}
