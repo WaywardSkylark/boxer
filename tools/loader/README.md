@@ -22,7 +22,7 @@ The trace samples at quarter-second intervals. The controller runs at
 60 Hz. The four flow columns give the cylinders' request, the available
 share, the metered use and the pump delivery in litres per second.
 Stored oil can briefly supply more than the pump delivers.
-`FLOW LIMITED` means the cylinders asked for more than they were granted
+`NOT ENOUGH OIL FLOW` means the cylinders asked for more than they were granted
 that tick. The summary counts those ticks from the start of the rise.
 
 The shaft reading is cumulative energy spent. Motor work is signed
@@ -42,3 +42,16 @@ they move on the same slider as the pallet. The optional last argument
 shifts the load left in metres relative to the fork pair. It is a fixed
 placement for a trial. The pallet cannot slide off. The four stand runs
 use a centred load.
+
+## Readings
+
+After each step, `flow_reading` supplies both the trace and the instrument
+panel. The simple panel shows pressure, oil used per second, load and
+lift height. The full panel adds the flow needed and supplied, oil
+reserve as a percentage of the target volume and remaining shaft energy
+as a percentage of the starting amount. A shut valve can hold a raised
+load with no flow. Gas pressure alone does not mean oil is available.
+
+The stand has no window. A ride can pass the snapshot to `draw_flow`
+with its canvas and shell. The existing riding gauge setting selects
+off, simple or full.

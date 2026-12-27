@@ -45,3 +45,20 @@ loader_cab_and_forks :: proc(t: ^testing.T) {
 		testing.expect(t, probe(&w,{0,0.22,1.64}) == 0 && probe(&w,{0,0.22,2.00}) == cargo)
 	}
 }
+
+@(test)
+hydraulic_readings :: proc(t: ^testing.T) {
+	d := loader(true)
+	h := Hydraulic{lift = 120, pressure = 21e6, target = 0.0004, height = 0.16,
+		asked = 0.00108, granted = 0.00048, used = 0.00032}
+	h.oil.oil = h.target/4
+	h.oil.shaft = d.energy/2
+	r := flow_reading(&h, &d)
+	testing.expect(t, r.mass == 200 && r.height == h.height && r.pressure == h.pressure)
+	testing.expect(t, r.used == h.used && r.granted == h.granted && r.asked == h.asked && r.limited)
+	testing.expect(t, r.reserve == 0.25 && r.energy == 0.5)
+	h.asked = h.granted
+	testing.expect(t, !flow_reading(&h, &d).limited)
+	h, d = {}, {}
+	testing.expect_value(t, flow_reading(&h, &d), Flow_Reading{})
+}
