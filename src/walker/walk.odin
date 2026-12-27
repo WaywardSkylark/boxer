@@ -5,7 +5,7 @@ import "core:math"
 import "core:math/linalg"
 import "../lib/physics"
 
-// What the pilot gives: two sticks and a load button.
+// What the pilot gives: two sticks, a load button and two triggers.
 Wish :: struct {
 	move:    [2]f64,      // forward and left, -1 to 1 each: speed over the ground
 	look:    [2]f64,      // turning left, and nose down, -1 to 1 each
