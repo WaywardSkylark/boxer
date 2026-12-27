@@ -39,6 +39,34 @@ The first is the trunk. Every other hangs on one written before it.
 
 **Which way is more:** `forward`, what hangs goes ahead (knee bent is below 0, toes up above 0). `sideways`, what hangs goes out, and further up. `turn`, its front goes out. The right side is mirrored, so the numbers are the same.
 
+## A leg that is bent at rest
+
+Draw the bones first. In [the dog](../assets/bodies/dog.json5) the left shoulder is at
+`[0.30, 0.085, -0.025]`. The upper arm goes back and down by `[-0.112, 0, -0.153]`,
+then the forearm goes ahead and down by `[0.068, 0, -0.220]`. Both vectors use the
+trunk axes. Add the last 0.117 m down from the wrist and the pad is 0.515 m below
+the trunk centre. The hind pads must reach the same ground.
+
+Every joint reads zero in that drawing. Count the degrees it can still go each way.
+Positive `forward` swings a hanging part ahead. Check whether that opens or closes
+the angle before you subtract.
+
+| Joint | Measured range | At rest | What forward does | Write |
+|---|---|---|---|---|
+| Elbow | 36–166° | 127° | closes | `[127 − 166, 127 − 36]` gives `[-39, 91]` |
+| Knee | 41–162° | 110° | opens | `[41 − 110, 162 − 110]` gives `[-69, 52]` |
+| Hock | 38–165° | 128° | closes | `[128 − 165, 128 − 38]` gives `[-37, 90]` |
+
+One muscle can pull across two joints. The dog's calf has `over: ["knee", "hock"]`
+and `lever: [-0.016, -0.031]`. A 100 N pull gives −1.6 Nm at the knee and −3.1 Nm
+at the hock. It bends the knee while it straightens the hock.
+
+Leave every joint room to stretch and to bend. The dog could stand but fell as it
+sped up. Lowering its trunk by 35 mm and bending its legs gave it room to reach
+and catch its weight. With only 15° of hock extension instead of 37° it fell again
+at 1.4 m/s. The first overload showed at the **front wrist**. Check the opposite
+leg's reach too.
+
 ## Drives
 `over` names the joints: `"knee"` is its forward axis, else `"hip.sideways"`, `"hip.turn"`. A drive counts for every copy.
 
@@ -52,3 +80,15 @@ The first is the trunk. Every other hangs on one written before it.
 `cost`: watts that holding the most takes. `source`: `battery`, `food` or `engine`, `energy` when full, `power` at most, `back` the part of braking it takes back.
 
 A joint driven by pressure one way and by a motor the other is two drives over the same joint. A misspelt field, a joint that isn't there or shares that don't add up are told with the part's name.
+
+## Try it
+```sh
+mkdir -p build && odin build tools/track -o:speed -out:build/track
+build/track try assets/bodies/human.json5            # does it stand? 2 s on the flat
+build/track try assets/bodies/human.json5 speed=1    # and walk at 1 m/s for 5 s? seconds=20 for longer
+```
+It says whether the body stands and walks or how it falls, the weight on each foot, how much of its strength each joint is asked for, and which gives out first. It draws the plan and the last
+second of the walk into `build/NAME-plan.svg` and `build/NAME-walk.svg` (`-stand` without speed). When it walks: `build/track course FILE target=1 hz=240`, ten kinds of awkward ground (tools/track/README.md).
+
+- **Standing:** what a joint is asked for, against the most it can hold. **Walking:** the mean while its foot stands, and the most over about 20 ms. Above 100 it is too weak.
+- When it falls, the most is often from the fall itself. What counts is what **gives out first**, and even that is where to look, not always the cause.

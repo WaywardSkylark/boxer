@@ -46,13 +46,20 @@ ground_is_as_named :: proc(t:^testing.T) {
                 g.x,g.y=to.x,to.y
                 return true
             },
-            see=proc(data:rawptr,w:^physics.World)->Seen { g:=cast(^Glide)data; return {at={g.x,g.y,0},speed={g.speed,0,0},fallen=g.x>g.falls} },
+            see=proc(data:rawptr,w:^physics.World)->Seen { g:=cast(^Glide)data; return {at={g.x,g.y,0},speed={g.speed,0,0},fallen=g.x>g.falls,why="it tipped over"} },
             shove=proc(data:rawptr,w:^physics.World,faster:[3]f64) {},
         }
         r:=judge(&j,&w,kind,line,from,to,1,1.0/60)
         if kind==.Wet do testing.expectf(t,r.end==.Fell && abs(r.at-5)<0.2,"%v",r)
         else do testing.expectf(t,r.end==.Through && abs(r.metres-(to-from))<0.1 && abs(r.metres/r.seconds-5)<0.1,"%v: %v",kind,r)
-        if kind==.Level do testing.expectf(t,abs(r.stop-5)<0.1,"it stops within %v m",r.stop)
+        if kind==.Level {
+            testing.expectf(t,abs(r.stop-5)<0.1,"it stops within %v m",r.stop)
+            g={falls=2}
+            early:=judge(&j,&w,kind,line,from,to,1,1.0/60)
+            testing.expect(t,early.end==.Before && early.why=="it tipped over")
+            testing.expect(t,abs(early.at-2)<0.1 && abs(early.before_time-0.4)<0.02)
+            testing.expect(t,early.seconds==0 && early.metres==0)
+        }
     }
 }
 
@@ -75,5 +82,31 @@ fast_ground_is_long_enough :: proc(t:^testing.T) {
                 testing.expectf(t,found && abs(hit.at.z/M)<1e-3 && hit.normal.z>0.9999,"%v at %v: %v",kind,along,hit)
             }
         }
+    }
+}
+
+// The rider's circle: straight ahead no turn, and in a bend the turn that keeps to it.
+@(test)
+the_rider_follows_the_way :: proc(t:^testing.T) {
+    straight:=follows({},{at={3,0,1},speed={5,0,0},ahead={1,0,0}},3,5)
+    testing.expect_value(t,straight.turn,0.0)
+    beside:=follows({},{at={3,1,1},speed={5,0,0},ahead={1,0,0}},3,5)
+    testing.expect(t,beside.turn<-0.5)
+    bend:=follows({radius=30,run_up=0},{speed={6,0,0},ahead={1,0,0}},0,6)
+    testing.expectf(t,abs(bend.turn-6.0/30)<0.002,"%v",bend.turn)
+    back:=follows({},{at={3,0.1,1},speed={},ahead={-1,0,0}},3,5)
+    testing.expect(t,abs(back.turn)==1)
+    testing.expect(t,follows({},{at={3,1,1},ahead={1,0,0}},3,0)=={})
+}
+
+@(test)
+course_arguments :: proc(t:^testing.T) {
+    for arg in ([]string{"stick=0","target=nan","hz=19","only=-1","only=10","threads=1.5","sub=65","starts=","trace"}) {
+        _,_,problem:=course_value(arg)
+        testing.expectf(t,problem!="","accepted %s",arg)
+    }
+    for arg in ([]string{"stick=0.01","target=80","hz=960","only=0","only=9","threads=2","sub=1","starts=100"}) {
+        _,_,problem:=course_value(arg)
+        testing.expectf(t,problem=="","%s: %s",arg,problem)
     }
 }
