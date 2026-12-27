@@ -260,7 +260,16 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 	stands := prop(d, f, foot, ahead, press, taut[g.stance])
 	before := prop(d, f, f.ankles[other], ahead, press, taut[other])
 	g.rises |= g.off && f.speed.z > 0 && m.record.load[g.stance] > LOW * f.mass * GRAVITY
-	rest := bounce(d, &b, stands, before, 0 if g.off else LATE - g.time, g.rises)
+	// A braking stride can flatten the bounce until the predicted crest
+	// disappears. Finish the stride on time instead of lifting the foot
+	// again to chase a later crest. On a slope the two landings are at
+	// different heights and the swing needs its full travel time.
+	limit := 1.5
+	if g.braking && g.speed.x < d.gait.brake_ease {
+		ground, _ := incline(m, w, foot, 0, metre)
+		if ground == 0 do limit = max(0, STEP - g.time)
+	}
+	rest := bounce(d, &b, stands, before, 0 if g.off else LATE - g.time, g.rises, limit)
 	g.rest = rest
 	if rest == 0 && g.off do g.late += dt
 	b.helps = helps(d, d.gait.rod, g.speed.x)
