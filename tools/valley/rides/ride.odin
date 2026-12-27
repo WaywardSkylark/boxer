@@ -21,6 +21,7 @@ Result :: struct {
     metres:f64,
     from:[3]f64,
     level,steepest:f64, // degrees, under its feet at the start and anywhere on the way
+    edge:f64, // metres, the highest on the way
     // When it falls: the last moment it was still upright.
     at:[3]f64,
     second:f64,
@@ -41,9 +42,9 @@ ride :: proc(v:^Valley,p:Place)->(r:Result) {
     open(v,{&world,&bare},low,high,mem.dynamic_arena_allocator(&block),grips[p.kind])
     defer { things.destroy(&world); things.destroy(&bare) }
     w,ground:=&world.bodies,&bare.bodies
-    way,steepest,_:=walkable(ground,p)
+    way,steepest,edge:=walkable(ground,p)
     check(len(way)>0,"this valley isn't the one of places.txt",p)
-    r.steepest,r.from=steepest,way[0]
+    r.steepest,r.edge,r.from=steepest,edge,way[0]
     if g,ok:=under(ground,way[0].x,way[0].y,way[0].z+1);ok do r.level=tilt_of(g.normal)
 
     d:=walker.HARE
@@ -60,7 +61,7 @@ ride :: proc(v:^Valley,p:Place)->(r:Result) {
 
     near:=0 // the point of the way it is at
     turns:=false
-    against,edge,goal,goal_step:= -1000,-1000,0,0
+    against,edge_step,goal,goal_step:= -1000,-1000,0,0
     edge_up:=false
     before,upright:=f.at,f.at
     upright_at:=0
@@ -111,7 +112,7 @@ ride :: proc(v:^Valley,p:Place)->(r:Result) {
                 q:=f.at.xy+f.forward.xy*(f64(i)*SPACING)
                 g,ok:=under(ground,q.x,q.y,low_foot+0.7)
                 if !ok do break
-                if i> -2 do if e:=edge_between(last,g,SPACING);abs(e)>EDGE do edge,edge_up=step,e>0
+                if i> -2 do if e:=edge_between(last,g,SPACING);abs(e)>EDGE do edge_step,edge_up=step,e>0
                 last=g
             }
         }
@@ -120,7 +121,7 @@ ride :: proc(v:^Valley,p:Place)->(r:Result) {
             upright,upright_at=f.at,step
             switch {
             case step-against<HZ: doing=.Against
-            case step-edge<HZ: doing=edge_up ? .Step_Up : .Step_Down
+            case step-edge_step<HZ: doing=edge_up ? .Step_Up : .Step_Down
             case resting: doing=k.gait.walks ? .Stopping : .Standing
             case curving: doing=.Bend
             case: doing=.Walking

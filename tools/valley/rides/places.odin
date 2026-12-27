@@ -133,19 +133,19 @@ find_places :: proc(m:^Map,half:f64,each:int)->(list:[dynamic]Place) {
             for &v in p.from do v=math.floor(v*100+0.5)/100
             for &v in p.ahead do v=math.floor(v*1000+0.5)/1000
 
-            way,steepest,edges:=walkable(w,p)
+            way,steepest,edge:=walkable(w,p)
             if len(way)==0 do continue
             near:=0
             for t in m.trees do for i:=0;i<len(way);i+=16 do if linalg.length(t-way[i].xy)<8 { near+=1; break }
             ok:=true
             #partial switch kind {
-            case .Meadow: ok=edges==0 && near<4
+            case .Meadow: ok=edge<=EDGE && near<4
             case .Slope:
                 sort:=found/5%5 // the short choice gets one of each
                 slopes:=SLOPES
-                ok=edges==0 && steepest>=slopes[sort] && steepest<slopes[sort+1]
-            case .Gravel,.Wet: ok=edges==0
-            case .Edge: ok=edges>0
+                ok=edge<=EDGE && steepest>=slopes[sort] && steepest<slopes[sort+1]
+            case .Gravel,.Wet: ok=edge<=EDGE
+            case .Edge: ok=edge>EDGE
             case .Forest: ok=near>=8
             }
             if !ok do continue
@@ -158,8 +158,9 @@ find_places :: proc(m:^Map,half:f64,each:int)->(list:[dynamic]Place) {
 }
 
 // The way on the ground, as far as a rider would take it: nothing in it as wide and high as the machine, not too steep, and no
-// edge that is too high. Empty when that isn't far enough. Temporary.
-walkable :: proc(w:^physics.World,p:Place)->(way:[][3]f64,steepest:f64,edges:int) {
+// edge that is too high, in the middle or under a foot. `edge` is the highest. Empty when that isn't far enough. Temporary.
+walkable :: proc(w:^physics.World,p:Place)->(way:[][3]f64,steepest,edge:f64) {
+    BESIDE :: 0.45 // metres, the outside of a foot
     LEAST :: 60 // metres
     LEAST_EDGE :: 25
     @(thread_local) kept:[LENGTH*4][3]f64
@@ -179,14 +180,19 @@ walkable :: proc(w:^physics.World,p:Place)->(way:[][3]f64,steepest:f64,edges:int
         if i%2==0 {
             if physics.overlap(w,physics.Box{{0.5*M,0.5*M,0.6*M}},{{f32(q.x),f32(q.y),f32(g.z+1.1)}*M,1},found[:])>0 do break
         }
-        steepest=max(steepest,tilt)
-        edges+=int(e>EDGE)
+        d:=linalg.normalize(points[min(i+1,len(points)-1)]-points[min(i,len(points)-2)])
+        for s in ([2]f64{-BESIDE,BESIDE}) {
+            foot,there:=under(w,q.x-d.y*s,q.y+d.x*s,g.z+1)
+            e=max(e,there ? abs(edge_between(g,foot,BESIDE)) : max(f64))
+        }
+        if e>MOST_EDGE do break
+        steepest,edge=max(steepest,tilt),max(edge,e)
         kept[i]={q.x,q.y,g.z}
         last=g
         n+=1
     }
     if f64(n)*SPACING<(p.kind==.Edge ? LEAST_EDGE : LEAST) do return nil,0,0
-    return kept[:n],steepest,edges
+    return kept[:n],steepest,edge
 }
 
 // The cells a place needs, with 12 m around the way.

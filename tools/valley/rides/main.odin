@@ -126,12 +126,12 @@ main :: proc() {
     for &t in threads do t=thread.create_and_start_with_data(&job,work)
     for t in threads do thread.destroy(t) // waits for it
 
-    fmt.println("way  place in the map         kind    manner  ground tilt steep  metres result  | upright until: second, doing, tilt, place")
+    fmt.println("way  place in the map         kind    manner  ground tilt steep edge  metres result  | upright until: second, doing, tilt, place")
     grips:=GRIP
     for r,i in job.results {
         p:=places[list[i]]
         ground:=grips[p.kind]==0.8 ? "hard" : grips[p.kind]==0.5 ? "gravel" : "wet"
-        fmt.printf("%3d %7.0f %7.0f %6.0f  %-7v %-6v  %-6s %4.1f %5.1f %7.1f %-7v",list[i],r.from.x*M,r.from.y*M,r.from.z*M,p.kind,p.manner,ground,r.level,r.steepest,r.metres,r.end)
+        fmt.printf("%3d %7.0f %7.0f %6.0f  %-7v %-6v  %-6s %4.1f %5.1f %4.2f %7.1f %-7v",list[i],r.from.x*M,r.from.y*M,r.from.z*M,p.kind,p.manner,ground,r.level,r.steepest,r.edge,r.metres,r.end)
         if r.end!=.Through do fmt.printf(" | %5.1f %-9v %4.1f %7.0f %7.0f %6.0f",r.second,r.doing,r.tilt,r.at.x*M,r.at.y*M,r.at.z*M)
         fmt.println()
     }
@@ -145,8 +145,15 @@ summary :: proc(results:[]Result,list:[]int,places:[]Place) {
     manners:[Manner]Sum
     causes:[Doing]int
     tilts:[7]Sum // by the steepest place of the way, 3 degrees each
+    edges:[5]Sum // by its highest edge, 5 cm each
     for r,i in results {
         p:=places[list[i]]
+        if r.edge>EDGE {
+            s:=&edges[min(int(r.edge*20),4)]
+            s.rides+=1
+            s.falls+=int(r.end==.Fell)
+            s.metres+=r.metres
+        }
         for s in ([4]^Sum{&all,&kinds[p.kind],&manners[p.manner],&tilts[min(int(r.steepest/3),6)]}) {
             s.rides+=1
             s.falls+=int(r.end==.Fell)
@@ -165,6 +172,7 @@ summary :: proc(results:[]Result,list:[]int,places:[]Place) {
     for s,k in kinds do row(k,s)
     for s,k in manners do row(k,s)
     for s,k in tilts do if s.rides>0 do row(fmt.tprintf("%d-%d deg",3*k,3*k+3),s)
+    for s,k in edges do if s.rides>0 do row(fmt.tprintf("%d-%d cm",5*k,5*k+5),s)
     resting:=causes[.Stopping]+causes[.Standing]
     fmt.printf("%d stops, %d falls at them, %.1f in 100\n",all.stops,resting,f64(resting)*100/f64(max(all.stops,1)))
     for n,k in causes do if n>0 do fmt.printf("fell at %-9v %3d, %5.1f a km\n",k,n,f64(n)*1000/max(all.metres,1))
