@@ -287,7 +287,7 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	c.high = m.tall
 	for &l in m.legs {
 		beside := l.home - l.root
-		x := abs(beside.x) + far
+		x := abs(beside.x) + far * math.lerp(f64(1), 0.75, c.walks)      // a walker's heel comes up behind: not as low as for flat feet. Tried; under it a walk of 1 m/s stumbles
 		c.high = min(c.high, math.sqrt(max((0.985 * l.reach) * (0.985 * l.reach) - beside.y * beside.y - x * x, 0.01)) - l.root.z + drop_of(&l))
 	}
 	m.stays, m.flies = c.stays, c.flies
@@ -347,7 +347,8 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 		m.time[set] += dt
 		if !stand[set] do continue
 		left[set] = m.lasts[set] - m.time[set]
-		if x := ahead_of(m, w, &t, &c, set, metre) * math.sign(c.going); x < -1.05 * m.sweep do left[set] = 0
+		// With its heel up a foot stays longer than the sweep of flat ones: until the leg is too short.
+		if x := ahead_of(m, w, &t, &c, set, metre) * math.sign(c.going); x < -1.05 * m.sweep && (m.broad || c.flies > 0) do left[set] = 0
 	}
 	// Whose turn is it?
 	if m.goes && !m.readies do for set in 0 ..< 2 do if stand[set] && left[set] <= dt / 2 && (c.flies > 0 || stand[1 - set]) {
