@@ -45,29 +45,36 @@ bird_goes :: proc(t: ^testing.T, ways: []Bird_Way) {
 bird_walks :: proc(t: ^testing.T) {
 	bird_goes(t, {{"full", {move = {1, 0}}, 0}, {"half", {move = {0.5, 0}}, 0}, {"backwards", {move = {-1, 0}}, 0}, {"left", {move = {0, 1}}, 0}, {"on the spot", {look = {1, 0}}, 0}, {"full, turning", {move = {1, 0}, look = {-1, 0}}, 0}})
 }
-// Not here, as it still falls about once in five: full speed, pushed back.
 @(test)
 bird_walks_on_when_pushed :: proc(t: ^testing.T) {
-	bird_goes(t, {{"full, pushed left", {move = {1, 0}}, {0, 40, 0}}, {"full, pushed right", {move = {1, 0}}, {0, -40, 0}}, {"backwards, pushed on", {move = {-1, 0}}, {-40, 0, 0}}, {"slanting, pushed ahead", {move = {0.7, -0.7}}, {40, 0, 0}}, {"turning, pushed left", {move = {1, 0}, look = {-1, 0}}, {0, 40, 0}}})
+	bird_goes(t, {{"full, pushed ahead", {move = {1, 0}}, {40, 0, 0}}, {"full, pushed back", {move = {1, 0}}, {-40, 0, 0}}, {"full, pushed left", {move = {1, 0}}, {0, 40, 0}}, {"full, pushed right", {move = {1, 0}}, {0, -40, 0}}, {"backwards, pushed on", {move = {-1, 0}}, {-40, 0, 0}}, {"slanting, pushed ahead", {move = {0.7, -0.7}}, {40, 0, 0}}, {"turning, pushed left", {move = {1, 0}, look = {-1, 0}}, {0, 40, 0}}})
 }
 
-// From walking to rest, and from there everything else goes as before.
+// Off at once where it was set down or has just landed, to rest, and from there everything else goes as before.
 @(test)
-bird_leaps_after_walking :: proc(t: ^testing.T) {
-	y: Yard
-	bent_yard(t, &y, FINCH)
-	defer physics.destroy(&y.w)
-	go(t, &y, {move = {1, 0.3}}, 200)
-	halt(t, &y)
-	go(t, &y, {load = 0.6}, 60)       // deeper, and `go` takes it for a fall
-	testing.expect(t, y.m.placed.deep > 0.5)
-	flew := false
-	for _ in 0 ..< 90 {
-		go(t, &y, {}, 1)
-		flew |= y.m.placed.does == .Flies
+bird_walks_and_leaps_in_turn :: proc(t: ^testing.T) {
+	for late in ([]int{0, 10}) {
+		y: Yard
+		bent_yard(t, &y, FINCH)
+		defer physics.destroy(&y.w)
+		go(t, &y, {}, late)
+		for leap in 0 ..< 2 {
+			r := go(t, &y, {move = {1, 0.3}}, 240)
+			testing.expectf(t, !r.fell && y.m.gait.walks, "it fell on walk %d", leap + 1)
+			if r.fell do break
+			halt(t, &y)
+			go(t, &y, {load = 1}, 60)
+			testing.expect(t, y.m.placed.deep > 0.8)
+			flew := false
+			for _ in 0 ..< 45 {
+				go(t, &y, {}, 1)
+				flew |= y.m.placed.does == .Flies
+			}
+			testing.expect(t, flew)
+		}
+		r := go(t, &y, {}, 270)              // after a crooked landing it needs a few steps
+		testing.expect(t, !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
 	}
-	r := go(t, &y, {}, 120)
-	testing.expect(t, flew && !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
 }
 
 // Hot motors can't hold the deepest crouch. It comes up again and doesn't tip over.
@@ -109,4 +116,50 @@ bird_walks_on_the_same :: proc(t: ^testing.T) {
 	defer delete(z)
 	testing.expect(t, slice.equal(x, z) && a.m == b.m)
 	log.infof("checksum %x", hash.crc64_xz(x))
+}
+
+// Moving controls leave the standing foot-placement gesture alone.
+@(test)
+bird_buttons_in_stride :: proc(t: ^testing.T) {
+	control := 0.0
+	for input, i in ([5]Wish{{}, {side = {1, 0}}, {side = {0, 1}}, {side = {1, 1}}, {load = 1}}) {
+		y: Yard
+		bent_yard(t, &y, FINCH)
+		defer physics.destroy(&y.w)
+		first := stored(&y.m.power, &y.d.power)
+		go(t, &y, {}, 45)
+		ahead := Wish{move = {1, 0}}
+		go(t, &y, ahead, 120)
+		wish := input
+		wish.move = ahead.move
+		r := go(t, &y, wish, 120)
+		testing.expectf(t, !r.fell && y.m.gait.walks, "stopped during pull %d", i)
+		switch i {
+		case 0: control = r.far.x
+		case 1: testing.expect(t, r.far.y < -0.1 && y.m.assist.turn < 0)
+		case 2: testing.expect(t, r.far.y > 0.1 && y.m.assist.turn > 0)
+		case 3: testing.expect(t, r.far.x > control + 0.05)
+		case 4: testing.expect(t, y.m.placed.height < y.d.gait.tall - 0.06)
+		}
+		r = go(t, &y, ahead, 150)
+		testing.expectf(t, !r.fell && y.m.gait.walks, "stopped after pull %d", i)
+		testing.expect(t, y.m.buttons.dip == 0 && y.m.buttons.time == 0 && y.m.buttons.effort == {})
+		halt(t, &y)
+		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
+	}
+}
+
+@(test)
+bird_trigger_heat :: proc(t: ^testing.T) {
+	d := FINCH
+	m: Machine
+	m.gait.walks = true
+	wish := Wish{move = {1, 0}, side = {0.5, 1}}
+	tuned: Design
+	knee_buttons(&m, &d, wish, DT, &tuned)
+	testing.expect_value(t, m.buttons.effort, [LEGS]f64{0.25, 0.5})
+	m.warm[0][.Hock].winding = HOT
+	knee_buttons(&m, &d, wish, DT, &tuned)
+	testing.expect(t, m.buttons.effort == {})
+	testing.expect(t, tuned.gait.forward > d.gait.forward)
 }

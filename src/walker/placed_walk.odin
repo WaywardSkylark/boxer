@@ -12,6 +12,10 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	g, p := &m.gait, &m.placed
 	if !g.walks {
 		if wish.load > 0 || wish.side != 0 || d.gait.beat == 0 do return
+		// The first step begins at rest, not in the swing of a landing, unless it falls.
+		CALM :: 0.12       // metres a second
+		high := max(f.at.z - min(f.ankles[0].z, f.ankles[1].z), 0.5)
+		if _, falls := tips(d, f, f.at + f.settles * math.sqrt(high / GRAVITY)); !falls && linalg.length(f.speed) > CALM do return
 		if g.started do g.heading = f.forward.xy
 	}
 	LEVEL, STEADY :: 5000, 600 // stiffer than standing, the swinging leg pulls: newton metres for each radian, and for each radian a second
@@ -19,11 +23,15 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	stance, pressed := g.stance, m.record.press
 	poses = pace(m, w, d, f, wish, clock_beat(d, g), dt, metre)
 	if g.off && g.stance == stance && g.time > d.gait.beat - NEARLY do m.record.press = pressed
+	// With both feet down for good the standing control goes on: it can hold the weight over either of them.
+	if g.last do g^ = {started = true, heading = g.heading}
 	if !g.walks {
+		m.buttons = {}
+		m.assist.turn = 0
 		p^ = {started = true, height = f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2, heading = f.forward.xy, time = p.time}
 		return
 	}
-	p.height += clamp(d.gait.tall - p.height, -d.placed.sinks * dt, d.placed.sinks * dt)
+	height, damping := carrying_height(m, d, dt)
 	share := m.record.carries
 	for down, i in m.record.stands do if !down && share[i] > 0 && m.record.stands[1 - i] do share[i], share[1 - i] = 0, 1
 	at: [LEGS][3]f64
@@ -40,7 +48,7 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	}
 	high := max(f.at.z - from.z, 0.4)
 	force := [3]f64{0, 0, f.mass * GRAVITY}
-	force.z = clamp(force.z + STIFF * (p.height - (f.middle.z - held.z)) - SLOW * f.speed.z, 0, 3 * force.z)
+	force.z = clamp(force.z + STIFF * (height - (f.middle.z - held.z)) - damping * f.speed.z, 0, 3 * force.z)
 	force.xy = (f.at - from).xy * (force.z / high)
 	pitching, rolling := LEVEL * f.pitch + STEADY * f.pitching, LEVEL * f.roll + STEADY * f.rolling
 	force += f.forward * (pitching / high) - f.left * (rolling / high)
