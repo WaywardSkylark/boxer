@@ -60,6 +60,9 @@ Mover :: struct {
 	limbs:   []Leg_Def,  // that carry no foot
 	hands:   []Foot,     // of those
 	against: f64,        // how much of the leg's angle on their side they go the other way
+	balance: Balance,
+	nature:  Nature,
+	catch:   Catch,
 	spun:    f64,        // how fast it turned about the upright the step before
 	twist:   V3,         // newton metres its own limbs turn the trunk with now
 	twists:  bool,       // the trunk feels its legs and limbs turn about the upright. Off: neither, as if one took back what the other gives
@@ -110,7 +113,7 @@ start :: proc(m: ^Mover, w: ^physics.World, b: ^Body, first: u64, ground: V3, me
 	limbs := make([dynamic]Leg_Def)
 	problem = legs_of(b, &limbs, true)
 	if problem.text != "" do return
-	m^ = {first = first, legs = list[:], feet = make([]Foot, len(list)), short = make([]f64, len(list)), energy = b.plan.source.energy, limbs = limbs[:], hands = make([]Foot, len(limbs)), against = AGAINST, grip = 0.8}
+	m^ = {first = first, legs = list[:], feet = make([]Foot, len(list)), short = make([]f64, len(list)), energy = b.plan.source.energy, limbs = limbs[:], hands = make([]Foot, len(limbs)), nature = b.plan.balance, against = AGAINST, grip = 0.8}
 	sets(m)
 
 	for bone in b.bones {
@@ -373,6 +376,7 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 	}
 	left: [2]f64
 	stand := [2]bool{standing(m, 0), standing(m, 1)}
+	keep_up(m, w, &t, &c, stand, dt, metre)
 	for set in 0 ..< 2 {
 		m.time[set] += dt
 		if !stand[set] do continue
@@ -563,6 +567,7 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	fall := t.speed.z - GRAVITY * min(time, max(c.flies, 0))
 	if c.flies <= 0 do goal.z += min(0.7 * max(until - 0.02, 0), 0.08 * m.tall)      // not along the ground
 	pace := -c.ahead * c.going - c.left * c.sideways - V3{0, 0, clamp(fall, -2, 0)}
+	go_round(m, b, t, c, i, &goal, &pace, &time)
 	// Up on the way, then down.
 	whole := max(m.time[l.set] + time, dt)
 	if lifts := 0.55 * whole; time > lifts {

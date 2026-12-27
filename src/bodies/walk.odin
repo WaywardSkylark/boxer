@@ -90,8 +90,9 @@ walk_to :: proc(m: ^Mover, w: ^physics.World, t: ^Trunk, c: ^Course, i: int, unt
 	at := from - t.at
 	to := [2]f64{linalg.dot(at, c.ahead), linalg.dot(at, c.left)} + foot - [2]f64{c.going, c.sideways} * until - mid.xy
 	to.x = clamp(to.x, l.home.x - m.sweep, l.home.x + m.sweep)
-	// Never across the other leg.
-	to.y = clamp(to.y, 0.4 * l.home.y, l.home.y + 0.5 * m.tall) if l.home.y > 0 else clamp(to.y, l.home.y - 0.5 * m.tall, 0.4 * l.home.y)
+	// Never across the other leg, but for a catch.
+	near := 0.4 * l.home.y - math.sign(l.home.y) * crosses(m, c, i)
+	to.y = clamp(to.y, near, l.home.y + 0.5 * m.tall) if l.home.y > 0 else clamp(to.y, l.home.y - 0.5 * m.tall, near)
 	return c.ahead * to.x + c.left * to.y
 }
 

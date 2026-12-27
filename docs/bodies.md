@@ -85,6 +85,20 @@ A joint driven by pressure one way and by a motor the other is two drives over t
 
 A limb that touches nowhere and whose joints all have drives, such as an arm, swings against the leg on its side while the body walks, with its own drives. One with a joint nothing drives stays as drawn.
 
+## Balance
+Shoved out of its walk a two-legged body catches itself: the foot in the air comes down sooner, further out or across the other leg. The mover's `balance` is `.On`, `.Warn` (it only tells, in `catch`) or `.Off`. The plan may have a `balance` with other sizes, `balance: {late: 0.1}`. What is left out stays as it is here:
+
+| Field | | |
+|---|---|---|
+| `late` | 0.05 | seconds from knowing to doing |
+| `minds` | 0.12 | how far aside the falling point may come to lie at the next landing, in body heights |
+| `across` | 0.35 | how far a foot may go across the other leg, in body heights |
+| `beside` | 1.2 | how far a foot keeps beside the leg that stands on its way past it, in thicknesses of a shin |
+| `before` | 2.5 | and how far in front of it or behind it when it goes across |
+| `quick` | 0.9 | the shortest way of a foot through the air, in the time a leg this long takes for a swing |
+
+`tools/balance` measures it: the hardest shove survived from each side at five moments of the step. A catch with one leg through the other doesn't count.
+
 ## Try it
 ```sh
 mkdir -p build && odin build tools/track -o:speed -out:build/track

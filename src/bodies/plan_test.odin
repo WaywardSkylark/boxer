@@ -38,11 +38,28 @@ one_leg_written_makes_eight :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_plan_may_say_how_it_balances :: proc(t: ^testing.T) {
+	b: Body
+	problem := read(&b, transmute([]byte)string(EIGHT))
+	testing.expect_value(t, problem.text, "")
+	testing.expect_value(t, b.plan.balance, NATURE)
+	destroy(&b)
+	text, _ := strings.replace(EIGHT, "mass: 10,", "mass: 10, balance: {late: 0.2},", 1, context.temp_allocator)
+	problem = read(&b, transmute([]byte)text)
+	defer destroy(&b)
+	wanted := NATURE
+	wanted.late = 0.2
+	testing.expect_value(t, problem.text, "")
+	testing.expect_value(t, b.plan.balance, wanted)
+}
+
+@(test)
 a_wrong_plan_says_what :: proc(t: ^testing.T) {
 	wrong := [?][3]string{
 		{`share: 0.04, joint`, `share: 0.14, joint`, "make 1.800"},
 		{`of: "upper"`, `of: "uper"`, `"uper"`},
 		{`thick: 0.03`, `thik: 0.03`, `lower: there is no field "thik"`},
+		{`mass: 10,`, `mass: 10, balance: {lat: 0.2},`, `there is no field "lat"`},
 		{`over: ["knee.sideways"], torque`, `over: ["knee"], torque`, `no joint is called "knee"`},
 		{`sideways: [-90, 40]`, `sideways: [10, 40]`, "knee, sideways"},
 	}

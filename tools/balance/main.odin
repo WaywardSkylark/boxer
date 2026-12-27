@@ -3,7 +3,7 @@
 // How hard a shove a walking body survives: from each side, at five moments of a step. Also how far that throws it off its line and how
 // long it takes until it goes as asked again.
 //
-//     balance BODY.json5 [speed=1] [hz=240] [most=1.2] [by=0.05] [arms=1] [twist] [rest]
+//     balance BODY.json5 [speed=1] [hz=240] [most=1.2] [by=0.05] [arms=1] [twist] [rest] [off]
 //     balance BODY.json5 shove=-0.5 moment=0.3 [film]      follows that one, to the right with a minus
 package main
 
@@ -31,6 +31,7 @@ How :: struct {
 	moment:   f64,
 	arms:     f64,
 	twist:    bool,
+	balance:  bodies.Balance,
 	rest:     bool,        // the stick only says ahead, nobody steers back to the line
 	film:     bool,        // print where the bones are instead, 60 times a second
 }
@@ -61,6 +62,7 @@ main :: proc() {
 		case "film": how.film = true
 		case "arms": how.arms = number
 		case "twist": how.twist = true
+		case "off": how.balance = .Off
 		case "rest": how.rest = true
 		case:
 			// Its own sizes first, so the file comes before those to try instead.
@@ -123,6 +125,7 @@ run :: proc(how: How, shove: Shove) -> (r: Caught) {
 	m: bodies.Mover
 	if p := bodies.start(&m, &w, &b, FIRST, {}, M); p.text != "" { fmt.eprintln(p.text); os.exit(1) }
 
+	m.balance = how.balance
 	m.against, m.twists = how.arms, how.twist
 	dt := 1 / f64(how.hz)
 	WALKS, AFTER :: 7.0, 6.0
