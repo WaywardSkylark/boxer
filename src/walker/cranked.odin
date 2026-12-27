@@ -77,6 +77,8 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, i
 	if pace := d.shaft.paces[m.shaft.gear]; pace.forward > 0 do d.gait.beat, d.gait.forward = pace.beat, pace.forward
 	LEVER :: 0.4               // radians a second, how fast the stroke changes
 	NEAR :: 0.06               // radians
+	RESERVE :: 10              // seconds of full power: enough to come to a stand and more
+	RISES :: 0.1               // metres a second out of the crouch, when there is no fuel to leap
 	g, o := &m.gait, &m.order
 	walks := g.walks && !g.leans && !g.last
 	swinging := 1 - g.stance
@@ -90,8 +92,18 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, i
 	}
 	// The engine runs up first. Falling, it steps at once.
 	wish := input
+	// Without the engine it can only stand. So it comes to a stand while there is fuel, whatever the rider wants.
+	if m.shaft.fuel < RESERVE * d.shaft.watts {
+		wish = {}
+		b := &m.buttons
+		if b.time == 0 {
+			b.dip = max(b.dip - RISES * dt, 0)
+			if b.dip > 0 do wish.load = b.dip / d.buttons.dip
+		}
+	}
 	asks := wish.move != 0 || wish.look.x != 0 || wish.side != 0 || m.buttons.time > 0 || !m.record.stands[0] || !m.record.stands[1]
 	ready := m.shaft.speed > 0.9 * d.shaft.cruise
+	both := wish.side
 	if !g.walks && !ready do wish.move, wish.look, wish.side = {}, {}, {}
 	// A labouring engine makes shorter steps, before it dies.
 	if g.walks do wish.move *= clamp((m.shaft.speed / d.shaft.cruise - 0.6) / 0.25, 0, 1)
@@ -99,8 +111,8 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, i
 
 	// The engine keeps its turns while it walks, and runs up all the way for a leap, or for both triggers while it stands.
 	most := d.shaft.cruise if g.walks || asks else d.shaft.idle
-	hurry := clamp(input.load, 0, 1)
-	if !g.walks do hurry = max(hurry, clamp(min(input.side.x, input.side.y), 0, 1))
+	hurry := clamp(wish.load, 0, 1)
+	if !g.walks do hurry = max(hurry, clamp(min(both.x, both.y), 0, 1))
 	most += (d.shaft.fastest - most) * hurry
 	o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
 	o.clutch, o.band = 0, 0
