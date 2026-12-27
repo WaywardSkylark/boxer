@@ -102,6 +102,24 @@ bird_stands_crouches_and_leaps :: proc(t: ^testing.T) {
 	adds_up(t, &b)
 }
 
+// The deeper it crouched, the higher it leaps. A touch of the button does nothing.
+@(test)
+bird_leaps_as_high_as_it_was_deep :: proc(t: ^testing.T) {
+	last: f64
+	for load in ([]f64{0.02, 0.35, 0.6, 1}) {
+		b: Bird
+		bird_yard(t, &b)
+		defer physics.destroy(&b.w)
+		go(t, &b, {}, 90)
+		go(t, &b, {load = load}, 1 if load < 0.1 else 60)
+		go(t, &b, {}, 180)
+		_, tilt := chassis(&b)
+		log.infof("button at %v: %.2f m up, leaned %.1f degrees", load, b.highest, b.tilt)
+		testing.expect(t, tilt < 1 && (b.highest < 0.01 if load < 0.1 else b.highest > last + 0.04))
+		last = b.highest
+	}
+}
+
 // Lifts one foot, turns by a quarter on the other, stands there, puts it down and stands on both again. Each foot, both ways.
 @(test)
 bird_turns_on_one_foot :: proc(t: ^testing.T) {
