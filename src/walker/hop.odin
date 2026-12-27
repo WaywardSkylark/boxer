@@ -9,9 +9,9 @@ import "../lib/physics"
 // all mass, so that nothing turns in the air. There its speed ahead stays as it is, and only the legs can be moved: the other foot
 // goes where the walk would want it for that speed, and comes down as the next standing one.
 Hop_Def :: struct {
-	low:   f64,      // metres the hips stay lower until it pushes
 	push:  f64,      // the force, times the weight. 0: it can't leap
-	off:   f64,      // from hip to ankle: at this length the foot lets go. Before the knee is at its end, or that turns the machine
+	rise:  f64,      // metres a second upwards: so fast the foot lets go. The height it leaps comes from this, however low it was before
+	off:   f64,      // from hip to ankle: at this length it lets go in any case. Before the knee is at its end, or that turns the machine
 	lands: f64,      // and this long is the leg that comes down
 }
 Hop :: struct {
@@ -20,6 +20,8 @@ Hop :: struct {
 	time:  f64,      // since then
 	floor: f64,      // height of the ankle where it will land
 	stood: [2]f64,   // how high the ankle is over the ground it stands on, and whether that is known
+	below: f64,      // metres the hips stay under their usual height: as low as it was when asked, and after it landed less and less
+	long:  f64,      // how far the ankle was below the hip as it let go
 	trails: [3]f64,  // where the foot that pushed was under its hip as it let go
 }
 
@@ -36,29 +38,33 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	LONGEST :: 0.4         // seconds it may push
 	AWAY :: 0.05           // seconds a foot may still touch after it let go
 	LANDING :: 0.15        // seconds until the walk itself carries it again
+	CLEAR :: 0.08          // metres
+	RISES :: 0.15          // metres a second. Faster, the leg that landed throws it up again and the next one finds nothing to carry
 	WIDE :: 0.55           // metres from under the hip a foot may come down
 	l, g := &m.hop, &m.gait
 	if l.now != .Walks do l.time += dt
+	if l.wants == 0 do l.below = max(l.below - RISES * dt, 0)
 	other := 1 - g.stance
 	if l.now == .Lands {
 		if l.time <= LANDING do return
-		l^ = {}
+		l^ = {below = l.below}
 	}
 	if l.wants == 0 do return
-	if l.now == .Walks {
-		if !g.off || g.leans || g.last || rest > EARLY || !m.record.stands[g.stance] do return
-		l.now, l.time, l.floor = .Pushes, 0, f.ankles[g.stance].z
-	}
 	hips: [LEGS][3]f64
 	for &hip, i in hips do hip = f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
 	foot := f.ankles[g.stance]
+	if l.now == .Walks {
+		if l.below == 0 do l.below = max(d.gait.tall - (hips[g.stance].z - foot.z), 0)
+		if !g.off || g.leans || g.last || rest > EARLY || !m.record.stands[g.stance] do return
+		l.now, l.time, l.floor = .Pushes, 0, f.ankles[g.stance].z
+	}
 	if l.now == .Pushes {
 		if l.time > LONGEST {
-			l^ = {}
+			l^ = {below = l.below}
 			return
 		}
-		if !m.record.stands[g.stance] || linalg.length(hips[g.stance] - foot) > d.hop.off {
-			l.now, l.time, l.trails = .Flies, 0, foot - hips[g.stance]
+		if !m.record.stands[g.stance] || f.speed.z > d.hop.rise * l.wants || linalg.length(hips[g.stance] - foot) > d.hop.off {
+			l.now, l.time, l.trails, l.long = .Flies, 0, foot - hips[g.stance], hips[g.stance].z - foot.z
 		}
 	}
 	if l.now == .Flies && l.time > AWAY {
@@ -67,17 +73,19 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 			g.stance, g.time, g.began, g.from = other, both, both, foot
 			g.off, g.down, g.slides, g.was = true, false, 0, {}
 			l.now, l.time, l.wants = .Lands, 0, 0
-			poses[other] = lands(m, w, d, f, d.gait.tall, metre)
+			poses[other] = lands(m, w, d, f, d.gait.tall - l.below, metre)
 			poses[1 - other] = drawn_up(d, f, 1 - other, l.trails)
 			return poses, true
 		}
 		if m.record.stands[g.stance] {
-			l^ = {}
+			l^ = {below = l.below}
 			return
 		}
 	}
 
-	falls := f.middle.z - l.floor - d.hop.lands
+	// Low as it lets go, it lands on a leg that is as short.
+	long := min(d.hop.lands, l.long) if l.now == .Flies else d.hop.lands
+	falls := f.middle.z - l.floor - long
 	air := (f.speed.z + math.sqrt(max(f.speed.z * f.speed.z + 2 * GRAVITY * falls, 0))) / GRAVITY
 	to := catch + f.speed * air - level[0] * beyond.x - level[1] * beyond.y
 	m.record.foothold[other] = {to.x, to.y, l.floor}
@@ -90,15 +98,18 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	// As it will hang under the hip then.
 	hangs := to - f.speed * air - hips[other]
 	hangs.z = 0
-	if long := linalg.length(hangs); long > WIDE do hangs *= WIDE / long
+	if far := linalg.length(hangs); far > WIDE do hangs *= WIDE / far
+	// Off the ground until the machine comes down: a foot that touches while the other one pushes trips it.
+	lowest := l.floor + (CLEAR if l.now == .Pushes || f.speed.z > 0 else 0)
+	hangs.z = max(hips[other].z - long, lowest) - hips[other].z
 	poses[other].speed = 3 if l.now == .Pushes else 12
-	poses[other].at = reaching(d, f, other, hips[other] + hangs - {0, 0, d.hop.lands}, 0)
+	poses[other].at = reaching(d, f, other, hips[other] + hangs, 0)
 	pose := &poses[g.stance]
 	if l.now == .Flies {
 		pose^ = drawn_up(d, f, g.stance, l.trails)
 		return poses, true
 	}
-	pose^ = through_the_middle(m, w, d, f, g.stance, f.mass * GRAVITY * (1 + (d.hop.push - 1) * l.wants), metre)
+	pose^ = through_the_middle(m, w, d, f, g.stance, f.mass * GRAVITY * d.hop.push, metre)
 	return poses, true
 }
 

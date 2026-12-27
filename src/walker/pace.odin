@@ -152,7 +152,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 			continue
 		}
 		if leg == g.stance && m.hop.now == .Lands {
-			pose = lands(m, w, d, f, d.gait.tall, metre)
+			pose = lands(m, w, d, f, d.gait.tall - m.hop.below, metre)
 			continue
 		}
 		pose.speed = 3
@@ -176,7 +176,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		}
 		pose.torque[.Ankle] = press * load
 		length := linalg.length(knee - ankle)
-		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (d.gait.tall - d.hop.low * m.hop.wants - (knee.z - ankle.z)) - d.damping * f.speed.z))
+		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (d.gait.tall - m.hop.below - (knee.z - ankle.z)) - d.damping * f.speed.z))
 		press_down(m, w, d, leg, max(up, 0) * length / max(knee.z - ankle.z, 0.3), &pose)
 	}
 	if g.down {
