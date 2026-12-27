@@ -18,9 +18,9 @@ Yard :: struct {
 	m: Machine,
 	d: Design,
 }
-yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0, grip: f32 = 0.9, slope: [2]f32 = 0) {
+yard :: proc(t: ^testing.T, y: ^Yard, rod: f64, above: f64 = 0, grip: f32 = 0.9, slope: [2]f32 = 0, sub_steps := 4) {
 	y.d = HARE
-	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE, sub_steps = sub_steps}), physics.Error.None)
 	turn := quaternion128(1)
 	if slope != 0 do turn = linalg.quaternion_angle_axis_f32(-math.to_radians(slope.x), {0, 1, 0}) * linalg.quaternion_angle_axis_f32(math.to_radians(slope.y), {1, 0, 0})
 	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = linalg.quaternion_mul_vector3(turn, [3]f32{0, 0, -32}), turn = turn}, friction = grip}}
@@ -171,4 +171,53 @@ nothing_moves_it_from_outside :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, seen >= 4)
+}
+
+// A fast controller used to increase the position gain every time the
+// step was divided. With quiet feet the roll grew until a leg lifted.
+@(test)
+stands_at_high_rates :: proc(t: ^testing.T) {
+	for parts in ([3]int{2, 4, 8}) {
+		y: Yard
+		yard(t, &y, 0.25, grip = 0.8, sub_steps = parts)
+		defer physics.destroy(&y.w)
+		dt :: 1.0/240
+		for tick in 0..<240*12 {
+			poses := stand(&y.m, &y.w, &y.d, METRE)
+			testing.expect_value(t, before(&y.m, &y.w, &y.d, &poses, dt, METRE), physics.Error.None)
+			testing.expect_value(t, physics.step(&y.w, dt), physics.Error.None)
+			after(&y.m, &y.w, &y.d, dt, METRE)
+			at, tilt := chassis(&y)
+			if at < 1.3 || tilt > 2 {
+				testing.expectf(t, false, "%d parts, tick %d, height %.3f tilt %.3f", parts, tick, at, tilt)
+				break
+			}
+		}
+	}
+}
+
+// The servo setting is saved too. Put the old setting back before
+// comparing all the other bytes of the two worlds.
+@(test)
+same_position_drive_at_sixty :: proc(t: ^testing.T) {
+	old: []byte
+	for i in 0..<2 {
+		y: Yard
+		yard(t, &y, 0.5, grip = 0.8)
+		defer physics.destroy(&y.w)
+		if i == 0 do y.d.position_rate = 0
+		go(t, &y, {move = {1, 0}}, 240)
+		for j in 0..<joints(&y.m) {
+			n := y.m.first + u64(j)
+			drive, ok := physics.drive_of(&y.w, n)
+			testing.expect(t, ok)
+			if drive.motor.mode == .Position do testing.expect_value(t, drive.motor.rate, y.d.position_rate)
+			drive.motor.rate = 0
+			testing.expect_value(t, physics.set_drive(&y.w, n, drive), physics.Error.None)
+		}
+		data, err := physics.save(&y.w, context.temp_allocator)
+		testing.expect_value(t, err, physics.Error.None)
+		if i == 0 do old = data
+		else do testing.expect(t, slice.equal(old, data))
+	}
 }

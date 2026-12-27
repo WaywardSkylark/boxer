@@ -198,7 +198,7 @@ carry :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, at, force, s
 	knee, hock := physics.state_of(w, joint_number(m, leg, .Knee)) or_else {}, physics.state_of(w, joint_number(m, leg, .Hock)) or_else {}
 	FOLDS, FOLDING :: 2000, 60
 	torques[.Hock] -= FOLDS * f64(knee.position + hock.position) + FOLDING * f64(knee.speed + hock.speed)
-	if !m.coils[leg].held do torques[.Hock] -= d.coil.stiff * m.coils[leg].wound
+	torques[.Hock] -= coil_pushes(&m.coils[leg], &d.coil, abs(f64(hock.position)))
 	pose.torque, pose.free = torques, m.has
 	// The hips' pieces are light, and turned by a quarter the leg swings around the same axis as the hip tips: then one of them could
 	// swing by itself. A torque worked out once a step can't calm that, a damper within the step can.

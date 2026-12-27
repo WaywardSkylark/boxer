@@ -25,7 +25,12 @@ Turning :: struct {
 	motor:     Motor_Def,
 	low, high: f64,       // radians. For the left leg; the right one's sideways and turn are mirrored
 }
+// The old one-fifth per substep at 60 Hz with four substeps.
+// Round up so the solver's own ceiling still wins at that rate.
+POSITION_RATE :: 48.00001
+
 Design :: struct {
+	position_rate:           f32,                // position motor gain per second
 	buttons: Knee_Buttons_Def,
 	has:                     bit_set[Joint],     // the joints of a leg
 	power:                   Power_Def,
@@ -51,6 +56,7 @@ Design :: struct {
 	run:                     Run_Def,
 	assist:                  Assist_Def,
 	hop:                     Hop_Def,            // out of the walk, of a machine with knees
+	pace:                    Pace_Def,           // where the helper goes slower
 	bound:                   Bound_Def,
 	load:                    Load_Def,
 	damping:                 f64,                // of the slider or the bent leg: newton for each metre a second
@@ -66,6 +72,7 @@ Machine :: struct {
 	run:   Run,
 	assist: Assist,
 	hop:   Hop,
+	helper: Helper,
 	bound: Bound,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
@@ -131,7 +138,7 @@ height_over_ground :: proc "contextless" (d: ^Design, length: f64) -> f64 {
 // A compound chassis can replace the two default shapes. Its origin is still the hip midpoint.
 // After an error nothing of the machine is in the world.
 build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: physics.Place, metre: f32, rod: f64 = 0, chassis: []physics.Shape = nil) -> (err: physics.Error) {
-	m^ = {first = first, has = d.has, power = make_power(&d.power)}
+	m^ = {first = first, has = d.has, power = make_power(&d.power), helper = {allowed = NONE}}
 	for &leg in m.power.legs {
 		leg.rod, leg.length = rod, rod
 		leg.air = OUTSIDE * room_behind(&d.power, rod)
@@ -307,6 +314,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 				drive.damping += f32(RODS_DAMPING) * metre * metre
 			}
 		}
+		if drive.motor.mode == .Position do drive.motor.rate = d.position_rate
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return
 	}
 	return .None

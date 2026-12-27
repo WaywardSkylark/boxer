@@ -44,6 +44,7 @@ Motor :: struct {
 	wish:    f32,           // the speed, or the position
 	fastest: f32,           // .Position: on the way there
 	most:    f32,           // force
+	rate:    f32,           // .Position: gain per second, 0 keeps the default of 20% per substep
 }
 
 // Forces are the average of the last step, above 0 towards a higher position.

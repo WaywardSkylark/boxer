@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package own
 
+import c "../console"
+import "../core"
 import "core:math"
 import "core:math/linalg"
 import "core:mem"
@@ -163,6 +165,7 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     r.pressed,r.called=false,false
     r.wish={}
     r.lift=0
+    ride_machine(r).helper.pace=pace_help(&h.console)
     if called && !r.on {
         set_up(s,r,s.player.pos+move.axes(s.yaw,0)[0]*(2.5*METRE),r.requested,s.yaw) // near enough to get on
     } else if pressed && r.here && !s.noclip {
@@ -240,7 +243,10 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
         gaining=r.design.placed.gaining
     }
     if most<=0 do return
-    fast:=math.sqrt(2*SLOWS*gaining*f64(math.to_radians(abs(off))))
+    remaining:=f64(math.to_radians(abs(off)))
+    // A small correction must not cross the heading in a single tick.
+    // Alternating at the acceleration limit keeps a released foot turning.
+    fast:=min(math.sqrt(2*SLOWS*gaining*remaining),remaining*things.STEPS_A_SECOND)
     r.wish.look.x=math.copy_sign(min(fast,allowed)/most,f64(off))
 }
 
@@ -412,6 +418,18 @@ there_or_not :: proc(s:^Session,r:^Ride) {
 }
 
 // ---- In the steps of the things
+
+ride_settings :: proc(con:^c.Console)->core.Kind {
+    v:=c.get(con,"cg_ridePace","2",c.ARCHIVE) or_return
+    c.check_range(con,v,0,2,true)
+    c.describe(v,"Goes slower where the machine can't hold its speed: 0 off, 1 only says so, 2 on")
+    return .None
+}
+@(private="file")
+pace_help :: proc(con:^c.Console)->walker.Help {
+    v:=c.find(con,"cg_ridePace")
+    return v==nil ? .On : walker.Help(v.integer)
+}
 
 @(private)
 ride_before :: proc(o:^Things) {

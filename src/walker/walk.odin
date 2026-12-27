@@ -140,8 +140,9 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 }
 
 @(private)
-stride :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+stride :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, asked: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
 	g := &m.gait
+	wish := paced(m, w, d, f, asked, dt, metre)
 	if m.run.runs || starts_to_run(m, w, d, f, wish, dt, metre) {
 		if running, runs := run(m, w, d, f, wish, dt, metre); runs do return running
 	}
@@ -336,9 +337,9 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still, releas
 	on, over := [3]f64{then.x, then.y, 0}, [3]f64{-then.y, then.x, 0}
 	g.to.z = foot.z
 	grade, height := incline(m, w, g.to, rest, metre)
-	// On a descent keep the swing level until the heel has cleared
+	// On a steep descent keep the swing level until the heel has cleared
 	// the crest. The usual late extension then finds the lower ground.
-	if linalg.dot(grade, ahead) < -abs(linalg.dot(grade, left)) do grade = {}
+	if !tread(d, grade) && linalg.dot(grade, ahead) < -abs(linalg.dot(grade, left)) do grade = {}
 	if grade != 0 {
 		z := height + d.parts[.Foot].half.z - d.parts[.Foot].middle.z - d.ankle
 		// Don't pull the toe down early when the far tread is lower.
@@ -363,6 +364,8 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still, releas
 	off := linalg.dot(ahead, f.left)
 
 	all := max(m.record.load[0], 0) + max(m.record.load[1], 0)
+	// Take the landing request before the new swing can clear it.
+	prime := g.prime
 	for &pose, leg in poses {
 		load := max(m.record.load[leg], 0)
 		share := load / max(all, CARRIES)
@@ -403,7 +406,7 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still, releas
 		slides := physics.state_of(w, joint_number(m, leg, .Slide)) or_else {}
 		pose.speed = 3
 		pose.order.lock = true
-		if g.prime && leg == g.stance && g.time == 0 && foot.z > f.ankles[other].z + 0.04 && m.power.legs[leg].rod < d.gait.refill_rod {
+		if prime && leg == g.stance && g.time == 0 && foot.z > f.ankles[other].z + 0.04 && m.power.legs[leg].rod < d.gait.refill_rod {
 			pose.order = {fill = 1}
 		}
 		pose.free = {.Forward, .Ankle, .Sideways, .Turn}

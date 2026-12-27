@@ -6,7 +6,7 @@ import "core:math/rand"
 import "core:testing"
 
 @(private = "file")
-SPRING :: Coil_Def{joint = .Hock, stiff = 500, loose = 0.6}
+SPRING :: Coil_Def{joint = .Hock, stiff = 500, loose = 0.6, catch = 1.2}
 
 // The joint goes to this bend in one step, and the spring does the work that its straight line says.
 @(private = "file")
@@ -19,19 +19,33 @@ bend_to :: proc(c: ^Coil, bend: ^f64, to: f64, hold := false, guess := 1.0) -> (
 	return
 }
 
-// Let go a little late, the spring is loose at a larger bend than new. Coming back there, it mustn't be wound again by itself.
+// Let go where it isn't bent as far as it is wound: the difference is lost, and it says so. Further on it waits until it is back.
 @(test)
 late_catch_makes_no_energy :: proc(t: ^testing.T) {
 	d, bend := SPRING, 1.0
 	c := make_coil(&d, bend)
 	has := in_coil(&c, &d)
-	for to in ([]f64{1.0, 1.3}) do has -= bend_to(&c, &bend, to, true)
-	testing.expect(t, c.held && in_coil(&c, &d) == has)
+	for to in ([]f64{1.0, 1.3, 1.3}) do has -= bend_to(&c, &bend, to, true)
+	testing.expect(t, c.held && abs(in_coil(&c, &d) + c.rounding - has) < 1e-9)
 	for to in ([]f64{1.35, 1.1, 0.97, 0.95, 0.93, 0.93, 0.93, 0.8, 0.7, 0.8, 0.93, 0.9, 0.61, 0.61, 0.59, 0.65, 0.59}) {
 		has -= bend_to(&c, &bend, to)
-		testing.expectf(t, in_coil(&c, &d) <= has + 1e-9, "at %v it holds %v J and may hold %v", to, in_coil(&c, &d), has)
+		testing.expectf(t, abs(in_coil(&c, &d) + c.rounding - has) < 1e-9 && c.rounding > -1e-9, "at %v it holds %v J, lost %v and had %v", to, in_coil(&c, &d), c.rounding, has)
 	}
 	testing.expect_value(t, c.rest, d.loose)
+}
+
+// Step after step: lifted it is bent on, comes down bent further than it left, and stretches while it carries. The spring stays as wound.
+@(test)
+coil_keeps_its_place :: proc(t: ^testing.T) {
+	d, bend := SPRING, 1.0
+	c := make_coil(&d, bend)
+	for _ in 0 ..< 2000 {
+		for to in ([]f64{1.1, 1.25, 1.5, 1.6, 1.4, 1.22}) do bend_to(&c, &bend, to, true)
+		for to in ([]f64{1.18, 1.1, 1.05, 1.0}) {
+			bend_to(&c, &bend, to)
+			testing.expect(t, !c.held && c.rest == d.loose && abs(c.wound - (to - d.loose)) < 1e-9)
+		}
+	}
 }
 
 // Whatever joint and catch do, and however wrong the speed was guessed: what it holds and gave is never more than at first.

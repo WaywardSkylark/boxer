@@ -531,6 +531,7 @@ Bodies :: struct {
 	links:           [dynamic]Link,         // the joints, by number
 
 	// Only used within a step.
+	energy:          Counter,
 	pairs:           [dynamic]Pair,
 	contacts:        [dynamic]Contact,
 	nearby:          [dynamic]i32,          // these four for one solid on one mesh
