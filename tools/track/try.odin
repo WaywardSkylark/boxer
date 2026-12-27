@@ -13,6 +13,12 @@ import "../../src/lib/physics"
 
 // The first thing to ask of a new body: does it stand, does it walk, and what is too weak.
 
+how_it_fell :: proc(trunk:bodies.Drawn,tall:f64)->string {
+    if trunk.turn[2,2]<0.4 do return "it tipped over"
+    if trunk.middle.z<0.46*tall do return "it sank down"
+    return "its trunk or a hip touched the ground"
+}
+
 TRY_HZ :: 240
 STANDS :: 2.0 // seconds before it walks
 PICTURES,APART :: 8,0.15 // of the strip, and seconds between them
@@ -121,7 +127,7 @@ try_body :: proc(b:^bodies.Body,speed,seconds:f64)->(r:Trial) {
         }
         if m.fallen {
             trunk:=r.pictures[len(r.pictures)-1][0]
-            r.fell="it tipped over" if trunk.turn[2,2]<0.4 else "it sank down" if trunk.middle.z<0.46*m.tall else "its trunk or a hip touched the ground"
+            r.fell=how_it_fell(trunk,m.tall)
             return
         }
     }

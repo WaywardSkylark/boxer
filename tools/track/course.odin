@@ -4,6 +4,7 @@ package main
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
+import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
@@ -14,7 +15,7 @@ import "../../src/walker"
 
 // Awkward ground, one kind after the other, each entered from a run-up on the level. The judge knows a machine only by what is in
 // Seen: a new way of walking is one more set of these four.
-Seen :: struct { at,speed:[3]f64, energy:f64, fallen:bool }
+Seen :: struct { at,speed:[3]f64, energy:f64, fallen:bool, why:string }
 Judged :: struct {
     data:rawptr,
     front:f64, // metres from its middle to its foremost foot as it stands: that far ahead it is on the new ground
@@ -36,7 +37,9 @@ Tried :: struct {
     end:enum { Through, Stuck, Fell, Before, Wide }, // Before: on the run-up already. Wide: it left the way
     metres,seconds,joules:f64, // in the section
     top:f64, // metres a second at its fastest, along the ground
-    at:f64, // how far into it, when it didn't get through
+    at:f64, // progress from the start of the section, or of the run-up for Before
+    before_time:f64,
+    why:string,
     stop:f64, // metres from letting go of the stick until it stands, on the level only. 0: it didn't
 }
 
@@ -138,11 +141,19 @@ judge :: proc(j:^Judged,w:^physics.World,kind:Section,line:Course,from,to,stick,
             r.top=max(r.top,linalg.length(seen.speed))
         }
         fell:=type_of(r.end).Fell if along>=from-j.front else .Before
-        if seen.fallen { r.end=fell; return }
+        if seen.fallen {
+            r.end,r.why=fell,seen.why
+            if fell==.Before do r.before_time,r.at=s,along
+            return
+        }
         if abs(left)>WIDTH/2 { r.end=.Wide; return }
         if along>=to do break
         if along>best+2 do best,moved=along,s
-        if s-moved>PATIENCE { r.end=.Stuck if along>=from-j.front else .Before; return }
+        if s-moved>PATIENCE {
+            r.end=.Stuck
+            if fell==.Before do r.end,r.before_time,r.at,r.why=.Before,s,along,"it got stuck"
+            return
+        }
         if kind==.Shoves && inside {
             EVERY,LASTS :: 2.5,0.2
             if t:=math.mod(s-entered,EVERY);t<LASTS-dt/2 {
@@ -150,7 +161,11 @@ judge :: proc(j:^Judged,w:^physics.World,kind:Section,line:Course,from,to,stick,
                 j.shove(j.data,w,{0,side*SHOVE*dt/LASTS,0})
             }
         }
-        if !j.step(j.data,w,line,stick,dt) { r.end=fell; return }
+        if !j.step(j.data,w,line,stick,dt) {
+            r.end=fell
+            if fell==.Before do r.before_time,r.at,r.why=s,along,"the step failed"
+            return
+        }
         seen=j.see(j.data,w)
     }
     if kind!=.Level do return
@@ -197,7 +212,9 @@ ready :: proc(k:^Walker_Ride,w:^physics.World,name:string,start:int,dt:f64)->Jud
         see=proc(data:rawptr,w:^physics.World)->Seen {
             k:=cast(^Walker_Ride)data
             f:=walker.feel(body(&k.a),w,design(&k.a),M)
-            return {f.at,f.speed,stores(&k.a),fallen(&f,k.low)}
+            why:=""
+            if fallen(&f,k.low) do why="it tipped over" if f.axes[2].z<0.5 else "it sank down"
+            return {f.at,f.speed,stores(&k.a),why!="",why}
         },
         shove=proc(data:rawptr,w:^physics.World,faster:[3]f64) {
             k:=cast(^Walker_Ride)data
@@ -212,15 +229,32 @@ ready :: proc(k:^Walker_Ride,w:^physics.World,name:string,start:int,dt:f64)->Jud
 
 COURSE_USAGE :: "usage: track course MACHINE|FILE.json5 [target=3] [starts=4] [stick=1] [only=SECTION, 0 to 9] [hz=60] [sub=4] [threads=2]"
 
+course_value :: proc(arg:string)->(name:string,v:f64,problem:string) {
+    key,_,value:=strings.partition(arg,"=")
+    n,ok:=strconv.parse_f64(value)
+    switch key {
+    case "target": if !ok || !(n>0 && n<=80) do problem="expected 0 < target <= 80 m/s"
+    case "stick": if !ok || !(n>0 && n<=1) do problem="expected 0 < stick <= 1 (use track try FILE.json5 to stand)"
+    case "hz": if !ok || !(n>=20 && n<=960) do problem="expected 20 to 960 Hz"
+    case "starts": if !ok || !(n>=1 && n<=100 && n==math.floor(n)) do problem="expected an integer from 1 to 100"
+    case "only": if !ok || !(n>=0 && n<len(Section) && n==math.floor(n)) do problem="expected a section number from 0 to 9"
+    case "sub","threads": if !ok || !(n>=1 && n<=64 && n==math.floor(n)) do problem="expected an integer from 1 to 64"
+    case: problem="unknown option, choose target, stick, hz, starts, only, sub or threads"
+    }
+    return key,n,problem
+}
+
 run_course :: proc(args:[]string) {
     check(len(args)>0,COURSE_USAGE)
     Job :: struct { name:string, target,stick,dt:f64, sub:int, rides:[]Tried, kinds:[]Section, starts,next:int }
     job:=Job{name=args[0],target=3,stick=1,sub=4,starts=4}
     count,only,hz:=2,-1,60.0
     for s in args[1:] {
-        name,_,value:=strings.partition(s,"=")
-        v,ok:=strconv.parse_f64(value)
-        check(ok,COURSE_USAGE)
+        name,v,problem:=course_value(s)
+        if problem!="" {
+            fmt.eprintf("track course: '%s': %s\n",s,problem)
+            os.exit(1)
+        }
         switch name {
         case "target": job.target=v
         case "starts": job.starts=int(v)
@@ -229,10 +263,8 @@ run_course :: proc(args:[]string) {
         case "hz": hz=v
         case "sub": job.sub=int(v)
         case "threads": count=int(v)
-        case: check(false,COURSE_USAGE)
         }
     }
-    check(job.target>0 && job.target<=80 && job.starts>0 && job.starts<=100 && job.stick>0 && job.stick<=1 && only<len(Section) && hz>=20 && hz<=960 && job.sub>0 && job.sub<=64 && count>0 && count<=64,COURSE_USAGE)
     job.dt=1/hz
     kinds:[dynamic]Section
     for k in Section do if only<0 || int(k)==only do append(&kinds,k)
@@ -265,7 +297,7 @@ run_course :: proc(args:[]string) {
     })
     for t in threads do thread.destroy(t)
 
-    fmt.printf("%s, stick %.1f, run-up %.0f m, %d starts\n",job.name,job.stick,run_in(job.target),job.starts)
+    fmt.printf("%s, stick %v, run-up %.0f m, %d starts\n",job.name,job.stick,run_in(job.target),job.starts)
     fmt.println("section                through stuck fell before wide | metres | m/s   |  top  |  kW  | falls a km | ended at m")
     names:=NAMES
     all_metres,all_seconds:=0.0,0.0
@@ -274,7 +306,8 @@ run_course :: proc(args:[]string) {
         ends:[5]int
         metres,seconds,joules,top,stop:=0.0,0.0,0.0,0.0,0.0
         where_:=strings.builder_make(context.temp_allocator)
-        for r in job.rides[i*job.starts:][:job.starts] {
+        rides:=job.rides[i*job.starts:][:job.starts]
+        for r in rides {
             ends[int(r.end)]+=1
             metres,seconds,joules=metres+r.metres,seconds+r.seconds,joules+r.joules
             top,stop=max(top,r.top),max(stop,r.stop)
@@ -282,6 +315,9 @@ run_course :: proc(args:[]string) {
         }
         fmt.printf("%-22s %6d %6d %4d %6d %4d | %6.0f | %5.2f | %5.2f | %4.1f | %10.0f |%s\n",names[kind],ends[0],ends[1],ends[2],ends[3],ends[4],metres,
             metres/max(seconds,1e-9),top,joules/max(seconds,1e-9)/1e3,1000*f64(ends[2])/max(metres,1),strings.to_string(where_))
+        for r,start in rides {
+            if r.end==.Before do fmt.printf("    run-up %d after %.2f s at %.2f m: %s\n",start+1,r.before_time,r.at,r.why)
+        }
         if stop>0 do fmt.printf("%-22s it stops within %.1f m\n","",stop)
         all_metres,all_seconds,all_falls=all_metres+metres,all_seconds+seconds,all_falls+ends[2]
     }

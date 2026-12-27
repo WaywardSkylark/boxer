@@ -39,7 +39,13 @@ ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,t
         see=proc(data:rawptr,w:^physics.World)->Seen {
             k:=cast(^Plan_Ride)data
             s:=bodies.seen(&k.m,w,M)
-            return {s.at,s.speed,s.stored,s.fallen}
+            why:=""
+            if s.fallen {
+                drawn:=make([]bodies.Drawn,len(k.b.bones),context.temp_allocator)
+                bodies.bones_now(&k.m,w,&k.b,drawn,M)
+                why=how_it_fell(drawn[0],k.m.tall)
+            }
+            return {s.at,s.speed,s.stored,s.fallen,why}
         },
         shove=proc(data:rawptr,w:^physics.World,faster:[3]f64) {
             k:=cast(^Plan_Ride)data
