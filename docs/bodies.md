@@ -83,6 +83,8 @@ leg's reach too.
 
 A joint driven by pressure one way and by a motor the other is two drives over the same joint. A misspelt field, a joint that isn't there or shares that don't add up are told with the part's name.
 
+A limb that touches nowhere and whose joints all have drives, such as an arm, swings against the leg on its side while the body walks, with its own drives. One with a joint nothing drives stays as drawn.
+
 ## Try it
 ```sh
 mkdir -p build && odin build tools/track -o:speed -out:build/track
