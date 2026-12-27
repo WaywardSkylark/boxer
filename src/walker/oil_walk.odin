@@ -31,7 +31,7 @@ walk_oil :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, wish: Wish
 	command := wish
 	command.move *= 0.55 + 0.45 * clamp((h.oil.oil / h.target - 0.35) * 2, 0, 1)
 	if target > h.height + 0.01 do command.move *= 0.6
-	poses := pace(m, w, &d.frame, &f, command, dt, metre)
+	poses := pace(m, w, &d.frame, &f, command, clock_beat(&d.frame, &m.gait), dt, metre)
 	n := 0
 	for pose, leg in poses {
 		for j in m.has {
