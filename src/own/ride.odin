@@ -243,7 +243,10 @@ look :: proc(s:^Session,h:^sh.Shell,r:^Ride) {
         gaining=r.design.placed.gaining
     }
     if most<=0 do return
-    fast:=math.sqrt(2*SLOWS*gaining*f64(math.to_radians(abs(off))))
+    remaining:=f64(math.to_radians(abs(off)))
+    // A small correction must not cross the heading in a single tick.
+    // Alternating at the acceleration limit keeps a released foot turning.
+    fast:=min(math.sqrt(2*SLOWS*gaining*remaining),remaining*things.STEPS_A_SECOND)
     r.wish.look.x=math.copy_sign(min(fast,allowed)/most,f64(off))
 }
 
