@@ -51,8 +51,8 @@ mule_walks_in_third_gear :: proc(t: ^testing.T) {
 	d := in_gear(2)
 	loaded := d
 	loaded.chassis[0].mass += 200
-	drive(t, "third gear", d, false, fast = 1.5)
-	drive(t, "third gear, 200 kg of cargo", loaded, false, fast = 1.5)
+	drive(t, "third gear", d, false, fast = 1.3)
+	drive(t, "third gear, 200 kg of cargo", loaded, false, fast = 1.3)
 	drive(t, "third gear, steering", d, true)
 	drive(t, "third gear, wet", d, false, 0.25)
 }
