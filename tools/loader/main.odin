@@ -30,7 +30,7 @@ main :: proc() {
 		_, err := physics.create(&world, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
 		check(err)
 		start := walker.height_over_ground(frame, frame.stands - frame.ankle)
-		check(walker.build_hydraulic(&h, &world, &d, 100, {{0, 0, f32(start) * METRE}, 1}, METRE))
+		check(walker.build_loader(&h, &world, &d, 100, {{0, 0, f32(start) * METRE}, 1}, METRE))
 		names := [?]string{"Empty", "200 kg held", "200 kg lifted after rising", "200 kg lifted while rising"}
 		fmt.println()
 		fmt.println(names[run])
@@ -45,17 +45,17 @@ main :: proc() {
 			check(physics.step(&world, DT))
 			if !walker.after_hydraulic(&h, &world, &d, DT, METRE) do check(.Bad_Value)
 			f := walker.feel(&h.body, &world, frame, METRE)
-			clipped := h.asked > h.granted + 1e-8
+			reading := walker.flow_reading(&h, &d)
 			if filled == 0 && h.oil.oil >= h.target do filled = tick + 1
 			if tick >= 300 {
 				if f.middle.z > start - 0.02 && rise == 0 do rise = tick - 299
-				if clipped do limited += 1
+				if reading.limited do limited += 1
 			}
 			if tick%15 == 14 || tick == 0 {
 				pump := h.used + (h.oil.oil - had)/DT
 				fmt.printf("%5.2f %5.3f %7.2f %6.3f %6.3f %6.3f %6.3f %6.3f %6.2f %7.0f %s\n",
-					f64(tick+1)*DT, f.middle.z, math.to_degrees(f.pitch), h.height, h.asked*1000, h.granted*1000,
-					h.used*1000, pump*1000, h.pressure/1e6, d.energy-h.oil.shaft, "FLOW LIMITED" if clipped else "")
+					f64(tick+1)*DT, f.middle.z, math.to_degrees(f.pitch), reading.height, reading.asked*1000, reading.granted*1000,
+					reading.used*1000, pump*1000, reading.pressure/1e6, d.energy-h.oil.shaft, "NOT ENOUGH OIL FLOW" if reading.limited else "")
 			}
 		}
 		_, stored := walker.oil_store(&d.supply, h.oil.oil)
