@@ -44,3 +44,5 @@ src/walker/walk_test.odin           stays, with the sample machine
 tools/machine-sound/walk.odin       stays, with the sample machine
 tools/valley/rest/machine.odin      stays, with the sample machine
 assets/make/check.odin              the model goes to the game
+src/walker/feet.odin                game, a trial
+src/bodies/plan_test.odin           stays, the plans go with the package

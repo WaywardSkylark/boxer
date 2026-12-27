@@ -202,7 +202,7 @@ lay_out :: proc(b: ^Body) -> Problem {
 				if copy.turn != 0 do frame = frame * matrix[3, 3]f64{c, -s, 0, s, c, 0, 0, 0, 1}
 				mirrored := on.mirrored
 				flip := matrix[3, 3]f64{1, 0, 0, 0, -1, 0, 0, 0, 1}
-				at := on.frame * (part.at.? or_else (p.parts[above].to) + copy.at)
+				at := on.frame * ((part.at.? or_else p.parts[above].to) + copy.at)
 				if side == 1 {
 					frame, at, mirrored = flip * frame, flip * at, true
 				}
@@ -258,3 +258,5 @@ joint_named :: proc(b: ^Body, name: string) -> (part: int, axis: Axis, ok: bool)
 	}
 	return
 }
+@(private)
+arena_of :: proc(b: ^Body) -> mem.Allocator {return mem.dynamic_arena_allocator(&b.arena)}

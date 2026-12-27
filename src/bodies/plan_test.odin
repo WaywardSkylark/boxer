@@ -30,6 +30,8 @@ one_leg_written_makes_eight :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, abs(mass - 10) < 1e-9 && abs(sides.y) < 1e-9 && abs(sides.x) < 1e-9)
 	testing.expect_value(t, b.bones[1].name, "upper.1.left")
+	testing.expect_value(t, b.bones[1].root, [3]f64{0.4, 0.25, 0})
+	testing.expect_value(t, b.bones[8].root, [3]f64{-0.4, -0.25, 0})
 	testing.expect_value(t, b.bones[16].name, "lower.4.right")
 	testing.expect(t, b.bones[1].end.x > b.bones[1].root.x + 0.3, "turned to the right a left leg points ahead")
 }
