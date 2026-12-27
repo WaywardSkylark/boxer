@@ -45,6 +45,7 @@ Gait_Def :: struct {
 	beat:           f64,       // seconds for a step,
 	apart:          f64,       // each foot's distance from the middle, 0: right under the hips,
 	slides:         f64,       // and metres the standing foot may slide in a step before it goes slower. 0: it doesn't mind
+	evens:          f64,       // on knees, of what a step lacks aside the next foothold makes up for so much. 0 where the feet see to that themselves
 }
 
 // What the control remembers. Plain values, part of the machine.

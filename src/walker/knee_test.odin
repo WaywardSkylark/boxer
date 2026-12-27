@@ -25,7 +25,7 @@ bent :: proc() -> (d: Design) {
 		},
 		flat = true, apart = 0.35, hip = 0.35, knee = 0.55, ankle = 1.10,
 		reach = {0.65, 1.09}, stands = 1.05, stiff = 40e3, damping = 5e3, grip = 0.9,
-		gait    = {forward = 1.2, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.95, beat = 0.42},
+		gait    = {forward = 1.2, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.95, beat = 0.42, evens = 0.02},
 		joints  = #partial {
 			.Sideways = {{3500, 6, 1750}, -0.35, 0.6},
 			.Turn     = {{800, 6, 400}, -0.6, 0.6},
