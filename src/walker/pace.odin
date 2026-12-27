@@ -105,7 +105,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		soon := growth(rate * max(rest, 0.1))
 		edge = clamp((step.y + before.y - side * (2 * d.apart - comes) - linalg.dot(catch - foot, left) * soon) / (1 - soon), -0.8 * d.toes[1].y, 0.8 * d.toes[1].y)
 	}
-	if poses, leaps := leaping(m, w, d, f, {ahead, left}, catch, {before.x + middle, before.y + g.leaves + side * comes}, rest, BOTH, dt, metre); leaps do return poses
+	if poses, leaps := leaping(m, w, d, f, {ahead, left}, catch, {before.x + middle, before.y + g.leaves + side * comes}, rest, both, dt, metre); leaps do return poses
 	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
 	if to.y * -side < least do to.y = -side * least
@@ -149,6 +149,10 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
 			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
+			continue
+		}
+		if leg == g.stance && m.hop.now == .Lands {
+			pose = lands(m, w, d, f, d.gait.tall, metre)
 			continue
 		}
 		pose.speed = 3
