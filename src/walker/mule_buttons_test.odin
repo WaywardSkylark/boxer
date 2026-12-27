@@ -148,4 +148,8 @@ mule_leaves_no_leap_over :: proc(t: ^testing.T) {
 	testing.expectf(t, !r.fell && !r.yard.m.gait.walks && r.yard.m.hop == {}, "stopping: fell %v, walks %v, %v", r.fell, r.yard.m.gait.walks, r.yard.m.hop)
 	rides(t, &r, ahead, 240)
 	testing.expectf(t, !r.fell && r.air == 0, "next walk: fell %v, %.2f s in the air", r.fell, r.air)
+	// Too short to have gone low: it only shoves.
+	rides(t, &r, low, 15)
+	rides(t, &r, ahead, 180)
+	testing.expectf(t, !r.fell && r.air == 0, "a tap: fell %v, %.2f s in the air", r.fell, r.air)
 }

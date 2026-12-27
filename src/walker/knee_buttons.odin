@@ -25,6 +25,7 @@ Knee_Buttons :: struct {
 }
 
 SLOW_LEAP :: 0.4 // of its walking speed. Slower, as it stops, a leap makes it fall: then it only shoves
+LOW_LEAP :: 0.6 // of the whole crouch. After a short tap there is no way to push from: a shove as well
 
 @(private)
 knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Design) -> (^Design, Wish) {
@@ -68,7 +69,7 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 		// One leap after the other.
 	} else if b.dip > 0 && b.time > 0 {
 		b.dip = max(b.dip - def.rises * dt, 0)
-	} else if b.dip > 0 && d.hop.push > 0 && g.walks && !g.last && g.speed.x > SLOW_LEAP * d.gait.forward {
+	} else if b.dip > LOW_LEAP * def.dip && d.hop.push > 0 && g.walks && !g.last && g.speed.x > SLOW_LEAP * d.gait.forward {
 		leap_off(m, d, b.dip / def.dip)
 		b.dip = 0                  // the leap itself keeps it low until it has landed
 	} else if b.dip > 0 && (!def.both || m.record.stands[0] && m.record.stands[1]) {
