@@ -477,3 +477,43 @@ measures_the_riser :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+// Let go at different phases on the 2° descent. These braking strides
+// used to end in a fall even after the requested speed had reached zero.
+@(test)
+settles_downhill :: proc(t: ^testing.T) {
+	for release in ([3]int{690, 696, 737}) {
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		slope := f32(0.03492076949174773) // tan(2°)
+		points: [8][3]f32
+		xs := [4]f32{-5, 6, 18, 30}
+		for &p, i in points do p = {xs[i/2], f32(i%2)*10 - 5, -slope * max(0, xs[i/2] - 6)} * METRE
+		faces := [6][3]u32{{0,2,3}, {0,3,1}, {2,4,5}, {2,5,3}, {4,6,7}, {4,7,5}}
+		testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
+		floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		at := [3]f32{0, 0, f32(height_over_ground(&y.d, 0.5)) * METRE}
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 1<<61, {at, 1}, METRE, 0.5), physics.Error.None)
+		// halt measures height above zero. Here the ground drops under the chassis.
+		quiet := 0
+		peak := 0.0
+		f := feel(&y.m, &y.w, &y.d, METRE)
+		for tick in 0 ..< release + 1200 {
+			wish: Wish
+			if tick < release do wish = {move = {1, 0}, look = {clamp(-f.at.y - 3*f.forward.y, -1, 1), 0}}
+			go(t, &y, wish, 1)
+			f = feel(&y.m, &y.w, &y.d, METRE)
+			height, tilt := chassis(&y)
+			for ankle in f.ankles do testing.expect(t, ankle.x > -2 && ankle.x < 27 && abs(ankle.y) < 2)
+			peak = max(peak, tilt)
+			if height + f64(slope) * max(0, f.middle.x - 6) < 1.2 || tilt > 45 do break
+			if tick < release do continue
+			quiet = quiet + 1 if !y.m.gait.walks && linalg.length(f.speed) < 0.1 && tilt < 5 else 0
+			if quiet == 60 do break
+		}
+		testing.expectf(t, quiet == 60 && peak < 12, "release at %d: %d quiet ticks, peak tilt %.2f", release, quiet, peak)
+	}
+}
