@@ -10,7 +10,7 @@ import "core:testing"
 import "../lib/physics"
 
 // A plain machine of 600 kg on two knees that bend forward, a motor at each joint and flat soles. Nothing but a battery.
-@(private = "file")
+@(private)
 bent :: proc() -> (d: Design) {
 	d = {
 		has     = {.Sideways, .Turn, .Forward, .Knee, .Ankle},
@@ -25,6 +25,7 @@ bent :: proc() -> (d: Design) {
 		},
 		flat = true, apart = 0.35, hip = 0.35, knee = 0.55, ankle = 1.10,
 		reach = {0.65, 1.09}, stands = 1.05, stiff = 40e3, damping = 5e3, grip = 0.9,
+		gait    = {forward = 1.2, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.95, beat = 0.42},
 		joints  = #partial {
 			.Sideways = {{3500, 6, 1750}, -0.35, 0.6},
 			.Turn     = {{800, 6, 400}, -0.6, 0.6},
@@ -36,7 +37,7 @@ bent :: proc() -> (d: Design) {
 	return
 }
 // The same on a bird's legs: the knee forward, a hock behind and below it.
-@(private = "file")
+@(private)
 bird :: proc() -> (d: Design) {
 	d = bent()
 	d.has += {.Hock}
@@ -48,7 +49,7 @@ bird :: proc() -> (d: Design) {
 	return
 }
 
-@(private = "file")
+@(private)
 bent_yard :: proc(t: ^testing.T, y: ^Yard, d: Design, above: f64 = 0) {
 	y.d = d
 	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)

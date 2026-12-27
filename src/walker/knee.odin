@@ -55,16 +55,21 @@ around :: proc "contextless" (angle: f64, v: [3]f64) -> [3]f64 {
 	return {v.x * c + v.z * s, v.y, v.z * c - v.x * s}
 }
 
-// Newton out of the ground on this foot.
+// Newton out of the ground on this foot, and the middle of that push, in metres.
 @(private)
-on_foot :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> (load: f64) {
+on_foot :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> (load: f64, at: [3]f64) {
 	foot, _ := physics.find(w, body_number(m, leg, .Foot))
 	found: [32]physics.Pressing
 	count := physics.pressing(w, foot, found[:])
 	for p in found[:min(count, len(found))] {
 		number, _ := physics.number_of(w, p.other)
-		if number < m.first || number >= m.first + BODIES do load += f64(p.push / metre)
+		if number < m.first || number >= m.first + BODIES {
+			push := f64(p.push / metre)
+			load += push
+			at += [3]f64{f64(p.at.x), f64(p.at.y), f64(p.at.z)} * (push / f64(metre))
+		}
 	}
+	at /= max(load, 1)
 	return
 }
 
@@ -72,18 +77,21 @@ on_foot :: proc(m: ^Machine, w: ^physics.World, leg: int, metre: f32) -> (load: 
 // what `pose` has for them. The leg is a spring too, around the length it stands with.
 @(private)
 hold_up :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, weight, more: f64, metre: f32, pose: ^Pose) {
-	is :: proc(m: ^Machine, w: ^physics.World, leg: int, joint: Joint) -> (at, speed: f64) {
-		if joint not_in m.has do return
-		s, _ := physics.state_of(w, joint_number(m, leg, joint))
-		return f64(s.position), f64(s.speed)
-	}
 	a, b, _ := bones(d)
-	knee, bends := is(m, w, leg, .Knee)
-	hock, _ := is(m, w, leg, .Hock)
-	forward, _ := is(m, w, leg, .Forward)
-	s, c := math.sincos(knee)
+	bends := physics.state_of(w, joint_number(m, leg, .Knee)) or_else {}
+	s, c := math.sincos(f64(bends.position))
 	l := math.sqrt(max(a * a + b * b + 2 * a * b * c, 0.01))
-	force := max(weight / LEGS + more + d.stiff * (d.stands - l) + d.damping * a * b * s / l * bends, 0)
+	force := max(weight / LEGS + more + d.stiff * (d.stands - l) + d.damping * a * b * s / l * f64(bends.speed), 0)
+	press_down(m, w, d, leg, force, pose)
+}
+
+// The torque with which the knee presses the ground away with this force along the leg.
+@(private)
+press_down :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, force: f64, pose: ^Pose) {
+	AHEAD :: 1.0 / 60        // seconds until the hock is there
+	is: [Joint]f64
+	for joint in m.has do is[joint] = f64((physics.state_of(w, joint_number(m, leg, joint)) or_else {}).position)
+	forward, knee, hock := is[.Forward], is[.Knee], is[.Hock]
 
 	// From the ankle up, in the plane of the leg. What a joint has to turn with is what the ankle does, less what the ground's push
 	// does at that distance.
@@ -97,5 +105,5 @@ hold_up :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, weight, mo
 	pose.torque[.Knee] = pose.torque[.Ankle] - (at_knee.z * push.x - at_knee.x * push.z)
 	pose.free += {.Knee}
 	// Two joints could fold with the ankle staying where it is. So the hock keeps to the knee, with whatever that takes.
-	if .Hock in m.has do pose.at[.Hock] = -knee
+	if .Hock in m.has do pose.at[.Hock] = -(knee + AHEAD * f64((physics.state_of(w, joint_number(m, leg, .Knee)) or_else {}).speed))
 }

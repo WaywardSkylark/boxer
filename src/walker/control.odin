@@ -109,7 +109,8 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 	}
 	for &pose, i in poses {
 		leg := m.power.legs[i]
-		load := d.power.spring * (leg.rod - leg.length) if .Knee not_in m.has else on_foot(m, w, i, metre)
+		load := d.power.spring * (leg.rod - leg.length)
+		if .Knee in m.has do load, _ = on_foot(m, w, i, metre)
 		pose.at[.Sideways] = is[i][.Sideways] - mean[.Sideways] + clamp(ASIDE * (aside - over) - over / high, -0.3, 0.3)
 		pose.at[.Turn] = is[i][.Turn] - mean[.Turn]
 		pose.speed = 3
