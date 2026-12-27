@@ -78,9 +78,9 @@ HARE :: Design {
 		step_grade = 0.05241, step_speed = 1.1, uphill = 1.4, downhill = 1.35, step_min = 0.03, step_max = 0.19,
 		up_grade = 0.07, down_grade = 0.05, fill_grade = 0.10, fill_rod = 0.57, refill_rod = 0.52,
 		lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
-	run     = {forward = HARE_RUN_FORWARD, sideways = HARE_RUN_SIDEWAYS, pull = 0.5, fastest = 4, gaining = 1, braking = 1, from = 1.6, until = 1.2, walks = 1.5, over = 0.3, softly = 1.2,
-		air = {0.11, 0.18}, rod = 0.53, lift = 0.15, changes = 0.3, slows = 0.13, enough = 0.45, rises = 1.5, shaky = {0.15, 0.8}, calms = 5, sees = 1.5, slower = {15, 20}, lean = {0, 0.03},
-		sway = 0.2, beside = 0.18, matches = 0.9, slides = {0.02, 0.04}, gently = 0.2, slippery = 0.75, last_air = 0.25, last_sway = 0.17, last_beside = 0.12, level = 11300, steady = 2250, swings = 15, most = 3500, watts = 15e3, quickens = 0.5},
+	run     = {forward = HARE_RUN_FORWARD, sideways = HARE_RUN_SIDEWAYS, pull = 0.5, fastest = 4, gaining = 1, braking = 1, from = 1.6, until = 1.2, walks = 1.5, over = {0.3, 0.8}, softly = 1.2,
+		air = {0.11, 0.18}, out = 0.25, rod = 0.53, lift = 0.15, changes = 0.3, slows = 0.13, enough = 0.45, rises = 1.5, steep = {0.05, 0.08}, looks = {6, 4}, slips = {0.15, 5}, shaky = {0.15, 0.8}, calms = 5, sees = 1.5, slower = {15, 20}, lean = {0, 0.03},
+		sway = 0.2, beside = 0.18, matches = 0.9, slides = {0.02, 0.04}, gently = 0.2, slippery = 0.75, last_air = 0.25, last_sway = 0.17, last_beside = 0.12, aloft = 0.5, level = 11300, steady = 2250, swings = 15, most = 3500, watts = 15e3, quickens = 0.5},
 	damping = 600,
 	grip    = 0.9,
 }
