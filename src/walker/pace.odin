@@ -20,7 +20,6 @@ clock_beat :: proc "contextless" (d: ^Design, g: ^Gait) -> Beat {return {d.gait.
 @(private)
 pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wish, beat: Beat, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LEVEL, STEADY :: 19, 7                 // the chassis over the standing leg: newton metres a kilogram for each radian, and for each radian a second
-	CALM :: 35                             // but nodding is damped by no more than so much a second of its inertia: a light chassis trembles, and eats the oil
 	TWIST, TWIST_BACK :: 0.42, 2.5         // the same around the upright
 	LATE :: 0.3                            // seconds a foot may look for the ground
 	LAG :: 0.045                           // seconds a joint's motor is behind where it is sent
@@ -31,6 +30,13 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	ACROSS :: 0.03                         // metres of rise a metre from where a flat foot stands on its upper edge only
 	LEVELS :: 0.001                        // metres of difference in height that still are level ground
 	GAP :: 0.05                            // metres between two soles, at least
+	beat := beat
+	if m.gait.walks && base.gait.slant > 0 {
+		if leans, _, stood := surface_under(m, w, f.ankles[m.gait.stance], 0, metre, group = {m.first, m.first + BODIES}); stood {
+			sooner := (base.gait.beat - base.gait.slant) * min(abs(linalg.dot(leans, f.left)) / ACROSS, 1)
+			beat.left, beat.whole = beat.left - sooner, beat.whole - sooner
+		}
+	}
 	// In a step shorter than this the foot goes on evenly and starts sooner: its fastest moment would be too much for the hip.
 	hurry := clamp((0.36 - beat.whole) / 0.04, 0, 1)
 	both := 0.08 - 0.016 * hurry           // seconds on both feet
@@ -146,7 +152,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	}
 	m.record.carries, m.record.press = carries, {press, edge}
 	off := linalg.dot(ahead, f.left)
-	calm := min(STEADY, CALM * nods(d) / f.mass)
+	calm := min(STEADY, d.gait.calm * nods(d) / f.mass) if d.gait.calm > 0 else STEADY
 	for &pose, leg in poses {
 		if leg == other && g.off {
 			part := clamp((g.time - g.began + LAG) / max(g.time - g.began + rest, 0.01), 0, 1)
@@ -209,10 +215,14 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 // The chassis' inertia against nodding, around its own middle, kg m².
 @(private = "file")
 nods :: proc "contextless" (d: ^Design) -> (inertia: f64) {
-	mass, at: f64
-	for b in d.chassis do mass, at = mass + b.mass, at + b.mass * b.middle.z
+	mass: f64
+	at: [3]f64
+	for b in d.chassis do mass, at = mass + b.mass, at + b.mass * b.middle
 	at /= mass
-	for b in d.chassis do inertia += b.mass * ((b.half.x * b.half.x + b.half.z * b.half.z) / 3 + (b.middle.z - at) * (b.middle.z - at) + b.middle.x * b.middle.x)
+	for b in d.chassis {
+		off := b.middle - at
+		inertia += b.mass * ((b.half.x * b.half.x + b.half.z * b.half.z) / 3 + off.x * off.x + off.z * off.z)
+	}
 	return
 }
 

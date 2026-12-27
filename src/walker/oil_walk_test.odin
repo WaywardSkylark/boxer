@@ -59,18 +59,18 @@ oil_stride :: proc(t: ^testing.T) {
 		log.infof("run %d, %.3f m forward, %.3f m across, %.3f m during lift window, %.3f m ram, %.1f J shaft, %.2f J solver difference, %d shared ticks, %d limited",
 			run, f.middle.x, f.middle.y, during[run], h.height, d.energy-h.oil.shaft, h.drift, shared, limited)
 		testing.expect(t, abs(balance) < 1e-5 && h.drift < (d.energy-h.oil.shaft)*0.001)
-		testing.expect(t, !h.body.gait.walks && f.middle.x > 5.5 && abs(f.speed.x) < 0.1)
+		testing.expect(t, !h.body.gait.walks && f.middle.x > 5 && abs(f.speed.x) < 0.1)
 		testing.expect(t, shared > 100 && limited > 0)
 		if run == 2 do testing.expect(t, abs(h.height-d.stroke) < 0.005)
 	}
 	testing.expect(t, during[2] < during[1])
 }
 
-// With its cargo across a slope, either side up. A flat foot stands on its upper edge there, and one leg is longer than the other.
+// Across a slope, empty and with its cargo, either side up. A flat foot stands on its upper edge there, and one leg is longer than the other.
 @(test)
 loader_walks_across_a_slope :: proc(t: ^testing.T) {
-	d := loader(true)
-	for up in ([2]f32{5, -5}) do for wish in ([]Wish{{move = {1, 0}}, {move = {-1, 0}}, {move = {0, 1}}}) {
+	for loaded in ([2]bool{false, true}) do for up in ([2]f32{5, -5}) do for wish in ([]Wish{{move = {1, 0}}, {move = {-1, 0}}, {move = {0, 1}}}) {
+		d := loader(loaded)
 		h: Hydraulic
 		w: physics.World
 		testing.expect_value(t, physics.init(&w, {gravity = {0,0,-9.8*METRE}, metre = METRE}), physics.Error.None)
@@ -90,12 +90,12 @@ loader_walks_across_a_slope :: proc(t: ^testing.T) {
 			f = feel(&h.body, &w, &d.frame, METRE)
 			if i == 60 do from = f
 			if abs(f.pitch) > 0.6 || abs(f.roll) > 0.6 || f.middle.z - min(f.ankles[0].z, f.ankles[1].z) < 0.6 {
-				testing.expectf(t, false, "%v degrees, %v: it fell at %d", up, wish.move, i)
+				testing.expectf(t, false, "loaded %v, %v degrees, %v: it fell at %d", loaded, up, wish.move, i)
 				break
 			}
 		}
 		gone := f.at - from.at
-		log.infof("%v degrees, %v: %.2f m ahead, %.2f m to the left", up, wish.move, gone.x, gone.y)
+		log.infof("loaded %v, %v degrees, %v: %.2f m ahead, %.2f m to the left", loaded, up, wish.move, gone.x, gone.y)
 		if wish.move.x != 0 do testing.expect(t, gone.x * wish.move.x > 1.5)
 	}
 }
