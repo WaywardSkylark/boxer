@@ -12,8 +12,8 @@ import "../lib/physics"
 // leg has. All positions are 0 when the machine stands straight with its rods in and its springs loose.
 
 // Each joint moves the part with the same place in the list, and that hangs on the part of the joint before, of those there are.
-Part :: enum u8 {Hip, Yoke, Upper, Lower, Shin, Shank, Foot}
-Joint :: enum u8 {Sideways, Turn, Forward, Slide, Knee, Hock, Ankle}
+Part :: enum u8 {Hip, Yoke, Upper, Lower, Shin, Shank, Ball, Foot}
+Joint :: enum u8 {Sideways, Turn, Forward, Slide, Knee, Hock, Tip, Ankle}      // .Tip lets the foot lean sideways
 BODIES :: 1 + LEGS * len(Part)       // at most, and as many numbers belong to a machine. `bodies` tells how many it has
 
 Block :: struct {
@@ -38,6 +38,9 @@ Design :: struct {
 	reach:                   [2]f64,             // shortest and longest from hip to ankle, for a leg with a knee,
 	stands:                  f64,                // the length it stands with,
 	stiff:                   f64,                // and how hard it holds that: newton for each metre
+	toes:                    [5][2]f64,          // where the foot's tips are, ahead and left of the ankle. All 0: it has none
+	coil:                    Coil_Def,
+	placed:                  Placed_Def,
 	flat:                    bool,               // the foot is a board, not a bar on two round pads
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
@@ -60,6 +63,8 @@ Machine :: struct {
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
 	charge: Charge,
+	coils:  [LEGS]Coil,
+	placed: Placed,
 }
 
 // What the motors of one leg should do, and its air. The slider's motor is the leg lift: newton and metres, only with `lift`.
@@ -71,6 +76,8 @@ Pose :: struct {
 	pushing: bool,
 	speed:  f64,              // no faster than this on the way to `at`, radians a second
 	order:  Leg_Order,
+	drags:  [Joint]f64,       // a damper beside the motor, newton metres for each radian a second. Not the slider's
+	unhook: bool,             // the catch keeps the coil wound
 }
 
 // Only of parts and joints that it has.
@@ -139,9 +146,11 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 				at = hang(&hanging, point, b.middle, angles[joint])
 			} else if part >= .Lower do at.z -= rod
 			shape, foot := [1]physics.Shape{box(b, d.grip, metre, 0)}, pads(b, d.grip, metre)
+			if joint == d.coil.joint && d.coil.stiff > 0 do m.coils[leg] = make_coil(&d.coil, abs(angles[joint]))
+			tips := tips_of(d, metre)
 			lies := in_world(place, side + at, metre)
 			if .Knee in d.has do lies.turn *= hanging.turn
-			made[count] = physics.create(w, {number = body_number(m, leg, part), kind = .Free, place = lies, gravity = 1, shapes = shape[:] if part != .Foot || d.flat else foot[:]}) or_return
+			made[count] = physics.create(w, {number = body_number(m, leg, part), kind = .Free, place = lies, gravity = 1, shapes = tips[:] if part == .Foot && d.toes != {} else shape[:] if part != .Foot || d.flat else foot[:]}) or_return
 			count += 1
 		}
 	}
@@ -166,7 +175,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 }
 
 // A point on the axis, from the leg's own axis, and the axis.
-@(private = "file")
+@(private)
 axis_of :: proc "contextless" (d: ^Design, joint: Joint) -> (point: [3]f64, axis: [3]f32) {
 	switch joint {
 	case .Sideways: return {0, 0, d.hip}, {1, 0, 0}
@@ -175,6 +184,7 @@ axis_of :: proc "contextless" (d: ^Design, joint: Joint) -> (point: [3]f64, axis
 	case .Slide:    return 0, {0, 0, -1}
 	case .Knee:     return {0, 0, -d.knee}, {0, 1, 0}
 	case .Hock:     return {0, 0, -d.hock}, {0, 1, 0}
+	case .Tip:      return {0, 0, -d.ankle}, {1, 0, 0}
 	case .Ankle:    return {0, 0, -d.ankle}, {0, 1, 0}
 	}
 	return
@@ -249,6 +259,13 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			// A torque is a motor that wants to go faster than it can, and may not push harder than that.
 			if joint in pose.free do drive.motor = {mode = .Speed, wish = f32(math.copy_sign(motor_of(m, d, joint).fastest, pose.torque[joint]))}
 			drive.motor.most = f32(most[i]) * metre * metre
+			drive.damping = f32(pose.drags[joint]) * metre * metre
+			if joint == d.coil.joint && d.coil.stiff > 0 {
+				state, _ := physics.state_of(w, joint_number(m, leg, joint))
+				side := math.sign(f64(state.position))
+				stiff, rest := before_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), side * f64(state.speed), pose.unhook, dt)
+				drive.stiffness, drive.rest = f32(stiff) * metre * metre, f32(side * rest)
+			}
 		}
 		physics.set_drive(w, joint_number(m, leg, joint), drive) or_return
 	}
@@ -273,6 +290,7 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			}
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
+			if joint == d.coil.joint && d.coil.stiff > 0 do after_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), f64(state.work.spring) * joules)
 			motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
 		}
 	}
@@ -314,4 +332,21 @@ pads :: proc "contextless" (b: Block, grip: f64, metre: f32) -> [3]physics.Shape
 		{solid = physics.Sphere{r}, place = {{-end, 0, 0}, 1}, density = density, friction = f32(grip)},
 		{solid = physics.Capsule{{-end, 0, 0}, {end, 0, 0}, thin}, place = physics.HERE, density = density, friction = f32(grip)},
 	}
+}
+// A round tip at the end of each toe. The toes are thinner, so that only tips touch level ground.
+@(private = "file")
+tips_of :: proc "contextless" (d: ^Design, metre: f32) -> (shapes: [2 * len(d.toes)]physics.Shape) {
+	b := d.parts[.Foot]
+	r, thin := f32(b.half.z) * metre, f32(b.half.z * 0.6) * metre
+	ankle := vector({-b.middle.x, 0, 0}, metre)
+	room: f32
+	for toe, i in d.toes {
+		tip := ankle + vector({toe.x, toe.y, 0}, metre)
+		long := linalg.length(tip - ankle)
+		room += math.PI * (4 * r * r * r / 3 + thin * thin * (long + 4 * thin / 3))
+		shapes[2 * i] = {solid = physics.Sphere{r}, place = {tip, 1}, friction = f32(d.grip)}
+		shapes[2 * i + 1] = {solid = physics.Capsule{ankle, tip, thin}, place = physics.HERE, friction = f32(d.grip)}
+	}
+	for &s in shapes do s.density = f32(b.mass) / room
+	return
 }
