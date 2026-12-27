@@ -256,3 +256,32 @@ Then the two-legged machine (src/walker) walks the strip at 2 m/s with a stop on
 each ground, and rounds the turn at 1 and 1.5 m/s. It fails if the machine falls
 or leaves the lane. The word `contacts` after `yard` prints every touch of a foot
 with ground that isn't level.
+
+## Rides
+
+`rides` sends the machine through the large valley by itself, without a display, and says where and why it falls. Run it before
+a change of its walk is merged. The yard's trials (trial/) are flat and measure one thing at a time; this is the ground people play on.
+
+```sh
+odin build tools/valley -out:build/valley && build/valley large 7 base cells
+odin build tools/valley/rides -o:speed -out:build/rides
+build/rides base/maps/valley_large_cells short threads=4    # 40 rides on 4 threads, a quarter of a minute
+build/rides base/maps/valley_large_cells full threads=4     # 200, about a minute
+```
+
+- **Places:** 25 each of streets, the road, meadows, slopes, edges, forest, gravel and wet earth, in rides/places.txt. The ground
+  alone decided, so two versions of the machine get the same ones. When the valley changes, write them anew with
+  `build/rides base/maps/valley_large_cells find > tools/valley/rides/places.txt` (minutes).
+- **A way** is up to 90 m long and free of walls, trees and crates. It has no edge over 25 cm. Slopes are 6 to 17 degrees at their
+  steepest place, five sorts, everything else is flatter. Gravel and wet earth are the valley's ground with their friction.
+- **A ride** lasts 40 seconds, or until the end of its way, at full stick, so it runs; `stick=0.6` is the most that walks. It
+  steers as the game does. A third stops three times for 5 seconds, a third goes round
+  bends of 10 m at three quarters of that (in streets and on the road from side to side), a third walks.
+- **It fell** when the game would say so. The time, place and tilt are those of the last moment when it leaned less than 14 degrees.
+  `Against` and the two steps mean: within the second before. `Stuck` is 8 seconds of full stick without a metre of the way.
+- **Single ways:** `build/rides base/maps/valley_large_cells 101,112` makes these alone, the same as in the whole list. `trace` prints
+  20 lines a second. To look for causes `air` keeps the tank full and `grip=2` replaces the ground's friction.
+- **Another machine** gets a line in `machines` (`main.odin`) and rides with `design=NAME`, on the same ways and with the same limits.
+- **Too steep** is a way beyond 10 degrees on hard ground, 8 up or 6 down on gravel or 6 on wet earth, what the machine is built
+  for. These count apart.
+- Each ride has a world of its own. The number of threads changes nothing, and Linux and Windows give the same.
