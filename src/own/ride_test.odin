@@ -563,3 +563,20 @@ steer_with_a_foot :: proc(t:^testing.T) {
     ride_on(t,s,h,60,forward=76,turn=-0.25)
     testing.expect(t,abs(s.yaw-bent+15)<0.01)
 }
+
+// A fallen machine can put the centre of the chassis below a street brush.
+@(test)
+buried_ride_eye :: proc(t:^testing.T) {
+    r,h:=ride_begin(t)
+    defer ride_end(r,h)
+    c.get(&h.console,"cg_rideRange","6.5",0)
+    s:=&r.s
+    m:=s.space.things.ride
+    m.on=true
+    s.player.pos.z= -7
+    m.seat=s.player.pos
+    for pitch in ([3]f32{0,-30,30}) {
+        eye:=ride_eye(s,h,move.axes(0,pitch))
+        testing.expectf(t,eye.z>=5,"camera below the street at %v",eye)
+    }
+}
