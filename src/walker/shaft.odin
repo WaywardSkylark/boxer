@@ -22,6 +22,9 @@ package walker
 
 import "core:math"
 
+// What walking is like in a gear: seconds for a step at cruising turns, and metres a second.
+Gear_Pace :: struct {beat, forward: f64}
+
 Shaft_Def :: struct {
 	fuel:    f64,          // joules the engine can give at its shaft
 	watts:   f64,          // the most, at `rated`. Below that the torque stays the same, above it falls to nothing at `fastest`
@@ -32,6 +35,7 @@ Shaft_Def :: struct {
 	drag:    f64,          // newton metres that the engine takes to turn
 	usable:  int,          // number of ratios available to the rider, starting at the slowest
 	gears:   [GEARS]f64,   // turns of the engine for one of a crank, the slowest first
+	paces:   [GEARS]Gear_Pace,
 	shift:   f64,          // seconds without a clutch while the gear changes
 	train:   f64,          // the part that gets through gears and chain, either way
 	clutch:  f64,          // the most it holds, at the crank

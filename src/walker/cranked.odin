@@ -56,8 +56,9 @@ work_lever :: proc "contextless" (m: ^Machine, d: ^Design, work: f64) {
 // A battery that isn't full holds the engine back a bit.
 @(private)
 charge :: proc "contextless" (m: ^Machine, d: ^Design, dt: f64) {
-	if m.shaft.speed < 0.97 * d.shaft.cruise do return     // not while it labours
-	gets := clamp(d.power.battery - m.power.battery, 0, d.shaft.dynamo * dt)
+	// Less and less when it labours, and nothing before it dies.
+	share := clamp((m.shaft.speed / d.shaft.cruise - 0.85) / 0.12, 0, 1)
+	gets := clamp(d.power.battery - m.power.battery, 0, d.shaft.dynamo * share * dt)
 	draw(&m.shaft, &d.shaft, gets, d.shaft.charges)
 	m.power.battery += gets
 	m.power.book.dynamo += gets
@@ -70,7 +71,10 @@ in_cranks :: proc "contextless" (m: ^Machine, d: ^Design) -> (sum: f64) {
 }
 
 @(private)
-walks_cranked :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+	tuned := base^
+	d := &tuned
+	if pace := d.shaft.paces[m.shaft.gear]; pace.forward > 0 do d.gait.beat, d.gait.forward = pace.beat, pace.forward
 	LEVER :: 0.4               // radians a second, how fast the stroke changes
 	NEAR :: 0.06               // radians
 	g, o := &m.gait, &m.order
