@@ -66,6 +66,12 @@ walk_controls :: proc(t:^testing.T) {
     s.page,s.noclip=.Walk,true
     own_input(p)
     testing.expect(t,h.catcher==0)
+    s.page=.Main
+    own_input(p)
+    sh.char_event(h,'r')
+    testing.expect(t,s.page==.Main && h.catcher==2)
+    s.page=.Walk
+    own_input(p)
     pad_state(p,{},{0,-16000,16000,0,0,0})
     own.tick(s,h,16,16)
     half:=abs(s.yaw)
