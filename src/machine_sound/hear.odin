@@ -9,6 +9,8 @@ Ground :: enum u8 {Hard, Gravel, Wet}
 Heard :: struct {
 	legs:       [walker.LEGS]Leg,
 	compressor: f32,              // watts it takes
+	no_air:     bool,
+	oil:        f32,              // actual valve flow in litres per second
 }
 Leg :: struct {
 	motors:  [walker.Joint]Motor,
@@ -28,7 +30,9 @@ Motor :: struct {
 }
 
 hear :: proc(r: ^walker.Report, d: ^walker.Design) -> (h: Heard) {
+	h.no_air = d.power.tank <= 0
 	h.compressor = f32(r.compressor)
+	h.oil = f32(r.flow.used * 1000)
 	for &l, i in h.legs {
 		leg, foot := &r.legs[i], &r.feet[i]
 		for &m, joint in l.motors {

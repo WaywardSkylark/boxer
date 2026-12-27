@@ -26,6 +26,7 @@ Sound :: struct {
 	is:     Heard,                     // the last step
 	legs:   [walker.LEGS]Leg_Sound,
 	pumps:  Level,                     // the compressor
+	valves: Level,                     // oil through the valves
 	beat:   f32,                       // its turn, 0 to 1
 	breath: Filter,
 	slow:   [Place]f32,                // what is taken off, so that the sound stays around 0
@@ -130,6 +131,7 @@ step :: proc "contextless" (s: ^Sound, h: Heard) {
 		go(&leg.pitch, (85 + 95 * is.pressed) / s.rate)
 	}
 	go(&s.pumps, min(h.compressor / 3000, 1))
+	go(&s.valves, clamp(h.oil / 0.5, 0, 1))
 	s.is = h
 }
 
@@ -144,6 +146,19 @@ render :: proc "contextless" (s: ^Sound, out: [Place][]i16) {
 			for &x in block do x = 0
 			sound_of(s, &leg, s.is.legs[i].ground, block)
 			finish(s, Place(i), block, out[Place(i)][from:])
+		}
+		// Oil hisses and whines in proportion to metered travel. A
+		// closed valve makes no sound even if it is holding a load.
+		if s.is.no_air {
+			start(&s.valves, n)
+			for &x in block {
+				l := next(&s.valves)
+				s.beat += (95 + 85*l) / s.rate
+				if s.beat >= 1 do s.beat -= 1
+				x = l * (0.028 * wave(s.beat) + 0.046 * band(&s.breath, noise(s), bend(960/s.rate), 0.65))
+			}
+			finish(s, .Body, block, out[.Body][from:])
+			continue
 		}
 		// The compressor: puffs of a small piston. Without work it only leaks a little, slowly up and down.
 		low := bend(420 / s.rate)
