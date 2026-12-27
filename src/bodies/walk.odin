@@ -73,16 +73,22 @@ falls_to :: proc(m: ^Mover, w: ^physics.World, t: ^Trunk, c: ^Course, p: ^Stride
 @(private)
 walk_to :: proc(m: ^Mover, w: ^physics.World, t: ^Trunk, c: ^Course, i: int, until: f64, metre: f32) -> V3 {
 	l := &m.legs[i]
+	next, mid := stride_of(m, c, l.set, c.step), middle_of(l)
 	from := t.centre
-	falls := [2]f64{c.going, c.sideways} * c.tips
+	foot := [2]f64{c.going, c.sideways} * c.tips - next.falls
 	if other := 1 - l.set; standing(m, other) {
 		p := stride_of(m, c, other, m.time[other] + until)
 		from = sole_of(m, w, c, other, metre)
-		falls = falls_to(m, w, t, c, &p, other, metre) - m.shifts * (math.exp(until / c.tips) - 1)
+		falls := falls_to(m, w, t, c, &p, other, metre) - m.shifts * (math.exp(until / c.tips) - 1)
+		// Between the feet the spot comes from where this foot really stands, so a foot set further also throws the body further. The
+		// place from which the next step ends as planned:
+		here, one := next, Stride{lasts = next.lasts, both = next.both, goes = 1}
+		here.goes = 0
+		grows, throws := math.exp(next.lasts / c.tips), roll(&one, c, 0).y
+		foot = (falls * grows - roll(&here, c, 0) - next.ends) / (grows - throws)
 	}
-	next := stride_of(m, c, l.set, c.step)
-	at, mid := from - t.at, middle_of(l)
-	to := [2]f64{linalg.dot(at, c.ahead), linalg.dot(at, c.left)} + falls - next.falls - [2]f64{c.going, c.sideways} * until - mid.xy
+	at := from - t.at
+	to := [2]f64{linalg.dot(at, c.ahead), linalg.dot(at, c.left)} + foot - [2]f64{c.going, c.sideways} * until - mid.xy
 	to.x = clamp(to.x, l.home.x - m.sweep, l.home.x + m.sweep)
 	// Never across the other leg.
 	to.y = clamp(to.y, 0.4 * l.home.y, l.home.y + 0.5 * m.tall) if l.home.y > 0 else clamp(to.y, l.home.y - 0.5 * m.tall, 0.4 * l.home.y)
