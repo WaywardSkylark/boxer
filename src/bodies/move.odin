@@ -60,6 +60,7 @@ Mover :: struct {
 	limbs:   []Leg_Def,  // that carry no foot
 	hands:   []Foot,     // of those
 	against: f64,        // how much of the leg's angle on their side they go the other way
+	spun:    f64,        // how fast it turned about the upright the step before
 	twist:   V3,         // newton metres its own limbs turn the trunk with now
 	twists:  bool,       // the trunk feels its legs and limbs turn about the upright. Off: neither, as if one took back what the other gives
 	tall:    f64,        // the trunk's middle over the ground, standing
@@ -252,6 +253,7 @@ speed_at :: proc "contextless" (t: ^Trunk, at: V3) -> V3 {return t.speed + linal
 
 @(private)
 Course :: struct {
+	nose:             f64,         // radians to the left, where the trunk looks
 	ahead, left:      V3,          // level
 	going, sideways:  f64,
 	stays, flies:     f64,         // seconds. Flies below 0: both sets stand that long
@@ -269,6 +271,9 @@ Course :: struct {
 course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	nose := t.turn * V3{1, 0, 0}
 	c.ahead = linalg.normalize(V3{nose.x, nose.y, 0})
+	c.nose = math.atan2(c.ahead.y, c.ahead.x)
+	// Two legs go where it is to look, not where the trunk swings to and fro. A dog aimed so falls at its first step.
+	if !m.broad do c.ahead.y, c.ahead.x = math.sincos(c.nose + clamp(math.remainder(m.heading - c.nose, math.TAU), -0.4, 0.4))
 	c.left = {-c.ahead.y, c.ahead.x, 0}
 	c.going, c.sideways = linalg.dot(t.speed, c.ahead), linalg.dot(t.speed, c.left)
 	hip := m.tall + m.hips
@@ -349,8 +354,7 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 	c := course_of(m, &t, wish, dt)
 	feel_ground(m, w, &t, &c, dt, metre)
 
-	at := math.atan2(c.ahead.y, c.ahead.x)
-	m.heading = at + clamp(math.remainder(m.heading + c.turns * dt - at, math.TAU), -0.4, 0.4)
+	m.heading = c.nose + clamp(math.remainder(m.heading + c.turns * dt - c.nose, math.TAU), -0.4, 0.4)
 	still := wish == {} && linalg.length(m.speed) < 0.05 && linalg.length(t.speed.xy) < 0.35
 	if !m.goes && !still {
 		m.goes = true
@@ -401,25 +405,36 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 		m.book.clutches += lost
 	}
 	turn: V3
+	hangs: f64
 	for &foot, i in m.feet do if foot.stands do foot.swung = false
 	else {
 		was := foot.angles
 		swing(m, w, b, &t, &c, i, until[m.legs[i].set], &power, dt, metre)
 		// shortcut: the hips' reactions about the other axes are left out; when bodies tumble in the air they count too.
-		turns := V3{0, 0, turning_of(m, b, &m.legs[i], was, foot.angles, dt).z}
-		if foot.swung && !foot.stands do turn -= turns - foot.turning
+		all, weighs := turning_of(m, b, &m.legs[i], was, foot.angles, dt)
+		turns := V3{0, 0, all.z}
+		if foot.swung && !foot.stands {
+			turn -= turns - foot.turning
+			hangs += weighs
+		}
 		foot.turning, foot.swung = turns, !foot.stands
 	}
 	was := make([][TURNS]f64, len(m.hands), context.temp_allocator)
 	for hand, i in m.hands do was[i] = hand.angles
 	swing_limbs(m, b, &power, dt)
 	for &hand, i in m.hands {
-		turns := turning_of(m, b, &m.limbs[i], was[i], hand.angles, dt)
+		turns, _ := turning_of(m, b, &m.limbs[i], was[i], hand.angles, dt)
 		turn -= turns - hand.turning
 		hand.turning = turns
 	}
-	// shortcut: a human falls above 1.2 m/s when it feels them; on by default when the walk can take it.
-	if !m.twists do turn.z = 0
+	// shortcut: feeling them a human falls in every third walk at 1.4 m/s; on by default when it walks as well as without.
+	if m.twists {
+		// A leg in the air has to be turned along with the trunk, and the trunk's own inertia knows nothing of it. What the feet gave in
+		// the last step turns both.
+		feet := m.inertia.z * (t.spin.z - m.spun) - m.twist.z * dt
+		turn.z = (m.inertia.z * turn.z - hangs * feet) / (m.inertia.z + hangs)
+	} else do turn.z = 0
+	m.spun = t.spin.z
 	m.twist = t.turn * turn / dt
 	twist(w, &t, m.twist * dt, metre)
 	if still && m.goes {
@@ -675,6 +690,7 @@ Point :: struct {
 	off:   bool,
 }
 
+HOLDS :: 0.03        // of the turning, in weights times hip heights
 @(private = "file")
 carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, stand: [2]bool, left: [2]f64, still: bool, power, dt: f64, metre: f32) {
 	weight := m.mass * GRAVITY
@@ -731,7 +747,9 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 	stiff, damps := 20 * quick * quick * 4, 5.5 * quick * 2
 	local := to_body * (lean * stiff - (t.spin - {0, 0, t.spin.z}) * damps)
 	torque = t.turn * (local * m.inertia)
-	torque.z = m.inertia.z * (30 * quick * quick * math.remainder(m.heading - math.atan2(c.ahead.y, c.ahead.x), math.TAU) + 9 * quick * (c.turns - t.spin.z)) - m.twist.z
+	torque.z = m.inertia.z * (30 * quick * quick * math.remainder(m.heading - c.nose, math.TAU) + 9 * quick * (c.turns - t.spin.z)) - m.twist.z
+	// A foot that has to hold all of the leg's swing gives up staying upright for it: rather the trunk turns a little.
+	if m.twists do torque.z = clamp(torque.z, -HOLDS * weight * hip, HOLDS * weight * hip)
 	// More than legs can turn it with would only cost the push that carries it.
 	if size, most := linalg.length(torque), 0.25 * weight * hip; size > most do torque *= most / size
 	soft_push, soft_turn := V3{0.3, 0.3, 0.08} * weight, 0.007 * weight * hip      // upright before high: who tips falls

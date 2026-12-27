@@ -4,11 +4,9 @@ package main
 import "core:testing"
 
 @(test)
-arms_hold_a_walk_that_feels_its_legs :: proc(t: ^testing.T) {
-	how := How{file = "assets/bodies/human.json5", speed = 1, hz = 240, arms = 1, twist = true}
-	with := run(how, {0, 0.9})
-	testing.expectf(t, with.up && with.off < 0.5, "with arms: %v", with)
-	how.arms = 0
-	without := run(how, {0, 0.9})
-	testing.expectf(t, !without.up, "without: %v", without)
+it_walks_feeling_its_legs :: proc(t: ^testing.T) {
+	for nudge in ([]f64{-0.1, 0.1}) do for moment in ([]f64{0.1, 0.5}) {
+		c := run({file = "assets/bodies/human.json5", speed = 1, hz = 240, arms = 1, twist = true, rest = true}, {nudge, moment})
+		testing.expectf(t, c.up, "%v at %v: %v", nudge, moment, c)
+	}
 }

@@ -54,13 +54,15 @@ swing_limbs :: proc(m: ^Mover, b: ^Body, power: ^f64, dt: f64) {
 	}
 }
 
-// The turning a limb has about the trunk's centre, as its joints went from `was` to `is`.
+// The turning a limb has about the trunk's centre, as its joints went from `was` to `is`. And what it `weighs` against turning about
+// the upright, kilogram square metres.
 @(private)
-turning_of :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, was, is: [TURNS]f64, dt: f64) -> (all: V3) {
+turning_of :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, was, is: [TURNS]f64, dt: f64) -> (all: V3, weighs: f64) {
 	before, now := shape_of(b, l, was), shape_of(b, l, is)
 	for bone, n in l.bones[:l.links] {
 		on := b.bones[bone]
 		place := now.at[n] + now.turn[n] * (on.middle - on.root)
+		weighs += on.mass * linalg.dot((place - m.centre).xy, (place - m.centre).xy)
 		all += on.mass * linalg.cross(place - m.centre, place - before.at[n] - before.turn[n] * (on.middle - on.root)) / dt
 	}
 	return

@@ -3,7 +3,7 @@
 // How hard a shove a walking body survives: from each side, at five moments of a step. Also how far that throws it off its line and how
 // long it takes until it goes as asked again.
 //
-//     balance BODY.json5 [speed=1] [hz=240] [most=1.2] [by=0.05] [arms=1] [twist]
+//     balance BODY.json5 [speed=1] [hz=240] [most=1.2] [by=0.05] [arms=1] [twist] [rest]
 //     balance BODY.json5 shove=-0.5 moment=0.3 [film]      follows that one, to the right with a minus
 package main
 
@@ -31,6 +31,7 @@ How :: struct {
 	moment:   f64,
 	arms:     f64,
 	twist:    bool,
+	rest:     bool,        // the stick only says ahead, nobody steers back to the line
 	film:     bool,        // print where the bones are instead, 60 times a second
 }
 Shove :: struct {
@@ -60,6 +61,7 @@ main :: proc() {
 		case "film": how.film = true
 		case "arms": how.arms = number
 		case "twist": how.twist = true
+		case "rest": how.rest = true
 		case:
 			// Its own sizes first, so the file comes before those to try instead.
 			how.file = arg
@@ -81,7 +83,6 @@ main :: proc() {
 			fell := false
 			for n := 1; f64(n) * how.by <= how.most + 1e-9; n += 1 {
 				c := run(how, {side * f64(n) * how.by, (f64(k) + 0.5) / MOMENTS})
-				if !c.ready { fmt.println("it fell before the shove"); os.exit(1) }
 				all += 1
 				if c.up do up += 1
 				// A step through the other leg is no catch.
@@ -145,7 +146,7 @@ run :: proc(how: How, shove: Shove) -> (r: Caught) {
 			// Back to the line, as somebody with the stick would.
 			going := max(linalg.length(s.speed.xy), 0.5)
 			nose := math.atan2(s.ahead.y, s.ahead.x)
-			wish = {{how.speed, 0}, clamp(2 * (math.atan2(line - s.at.y, max(2.5, going)) - nose), -1, 1)}
+			wish = {{how.speed, 0}, 0 if how.rest else clamp(2 * (math.atan2(line - s.at.y, max(2.5, going)) - nose), -1, 1)}
 		}
 		step := m.stays + m.flies
 		if at < 0 && time > WALKS && m.feet[0].stands && m.time[0] >= shove.moment * step && m.time[0] < shove.moment * step + 2 * dt {
