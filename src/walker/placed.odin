@@ -40,13 +40,12 @@ Placed :: struct {
 @(private)
 STIFF, SLOW :: 20e3, 3.5e3              // newton for each metre too low, and for each metre a second
 @(private)
-LEVEL, STEADY :: 2500, 350              // of the chassis: newton metres for each radian, and for each radian a second
-@(private)
 TURN, TURNS :: 1500, 220
 
 @(private)
 placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LOADED :: 40                        // newton
+	LEVEL, STEADY :: 2500, 350          // of the chassis: newton metres for each radian, and for each radian a second
 	TOO_FAR :: 0.07                     // metres beside the foot it stands on
 	TOUCH :: 0.15                       // of the whole crouch: less makes no leap
 	BACK :: 1.0                         // how much further than needed it presses, to come back

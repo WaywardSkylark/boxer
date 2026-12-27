@@ -14,7 +14,11 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 		if wish.load > 0 || wish.side != 0 || d.gait.beat == 0 do return
 		if g.started do g.heading = f.forward.xy
 	}
+	LEVEL, STEADY :: 5000, 600 // stiffer than standing, the swinging leg pulls: newton metres for each radian, and for each radian a second
+	NEARLY :: 0.1              // seconds: `pace` plans at least that far, and nearer to the end it would brake
+	stance, pressed := g.stance, m.record.press
 	poses = pace(m, w, d, f, wish, dt, metre)
+	if g.off && g.stance == stance && g.time > d.gait.beat - NEARLY do m.record.press = pressed
 	if !g.walks {
 		p^ = {started = true, height = f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2, heading = f.forward.xy, time = p.time}
 		return
@@ -28,7 +32,9 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 		axes := foot_axes(m, w, i)
 		most := f.mass * GRAVITY * max(share[i], 0.1)
 		ahead := min(0.9 * d.joints[.Ankle].motor.torque / most, d.toes[1].x)
-		a = f.ankles[i] - {0, 0, underside(d)} + axes[0] * clamp(m.record.press, max(d.toes[3].x, -ahead), ahead)
+		aside := min(0.9 * d.joints[.Tip].motor.torque / most, d.toes[3].y)
+		a = f.ankles[i] - {0, 0, underside(d)} + axes[0] * clamp(m.record.press.x, max(d.toes[3].x, -ahead), ahead)
+		if i == g.stance do a += axes[1] * clamp(m.record.press.y, -aside, aside)
 		from += a * share[i]
 		held += f.ankles[i] * share[i]
 	}
@@ -36,7 +42,8 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 	force := [3]f64{0, 0, f.mass * GRAVITY}
 	force.z = clamp(force.z + STIFF * (p.height - (f.middle.z - held.z)) - SLOW * f.speed.z, 0, 3 * force.z)
 	force.xy = (f.at - from).xy * (force.z / high)
-	force += f.forward * ((LEVEL * f.pitch + STEADY * f.pitching) / high) - f.left * ((LEVEL * f.roll + STEADY * f.rolling) / high)
+	pitching, rolling := LEVEL * f.pitch + STEADY * f.pitching, LEVEL * f.roll + STEADY * f.rolling
+	force += f.forward * (pitching / high) - f.left * (rolling / high)
 	off := math.atan2(f.forward.x * g.heading.y - f.forward.y * g.heading.x, linalg.dot(f.forward.xy, g.heading))
 	most := d.joints[.Turn].motor.torque
 	spin := clamp(TURN * off - TURNS * (f.turning - g.turning), -most, most)

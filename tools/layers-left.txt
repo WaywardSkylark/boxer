@@ -23,6 +23,7 @@ src/play/machine_sound_test.odin    stays, with the sample machine
 src/play/own_test.odin              stays, with keys of its own
 src/walker/body_test.odin           stays, with the sample machine
 src/walker/finch_test.odin          game
+src/walker/finch_walk_test.odin     game
 src/walker/power_test.odin          stays, with the sample machine
 src/walker/run_test.odin            stays, with the sample machine
 src/walker/walk_test.odin           stays, with the sample machine
