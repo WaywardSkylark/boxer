@@ -44,7 +44,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	SPARE :: 0.04          // metres lower than the push is long
 	RISES :: 0.15          // metres a second. Faster, the legs throw it up again and the next step finds nothing to carry
 	PRESSES :: 0.03        // metres into the ground it is sent, to get there
-	STIFF :: 60            // metres a second squared for each metre below its height
+	STIFF := KN[3]            // metres a second squared for each metre below its height
 	CALM :: 12             // and for each metre a second
 	l, g := &m.hop, &m.gait
 	if l.now != .Walks do l.time += dt
@@ -53,7 +53,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	for &hip, i in hips do hip = f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
 	low := (hips[0].z - f.ankles[0].z + hips[1].z - f.ankles[1].z) / 2      // in the middle: on a slope one foot is higher
 	if l.now == .Lands {
-		if l.time <= LANDING {
+		if l.time <= LANDING || (f.speed.z < -KN[1] || KN[4] > 0 && low < d.gait.tall - KN[4]) && l.time < KN[2] {
 			g.time, g.off = 0, false
 			up := GRAVITY + STIFF * (d.gait.tall - l.below - low) - CALM * f.speed.z
 			poses = both_push(m, w, d, f, f.mass * clamp(up, 0.3 * GRAVITY, 3 * GRAVITY), metre)
@@ -66,7 +66,7 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 			}
 			return poses, true
 		}
-		g.time = l.time
+		g.time = min(l.time, KN[7])
 		// From as low as it is now: pressed up faster, one leg carries more than its sideways motor holds, and it leans.
 		l^ = {below = max(l.below, d.gait.tall - low)}
 	}
@@ -126,7 +126,7 @@ comes_down :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: 
 	l, stance := &m.hop, m.gait.stance
 	air = (rises + math.sqrt(max(rises * rises + 2 * GRAVITY * (f.middle.z - l.floor - long), 0))) / GRAVITY
 	feet: [LEGS][3]f64
-	feet[stance] = catch + f.speed * air - level[0] * beyond.x - level[1] * beyond.y
+	feet[stance] = catch + f.speed * (air + KN[5]) - level[0] * beyond.x - level[1] * beyond.y
 	feet[1 - stance] = feet[stance] - level[0] * behind.x - level[1] * behind.y
 	// As much higher or lower as the ground is there.
 	floors: [LEGS]f64 = l.floor
@@ -150,7 +150,7 @@ comes_down :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: 
 both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	RIGHTS :: 300          // kg m² each second for each radian the chassis leans
 	SOON :: 0.05           // seconds until nothing should turn
-	LEAST :: 0.1           // of the force, on a foot that stands
+	LEAST := KN[0] if m.hop.now == .Pushes else KN[6]          // of the force, on a foot that stands
 	at: [LEGS][3]f64
 	for &p, i in at do p = f.ankles[i] - {0, 0, underside(d)} + f.forward * d.parts[.Foot].middle.x
 	across := at[1] - at[0]
@@ -164,7 +164,9 @@ both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64,
 	force += (f.forward * (linalg.dot(f.spins, f.left) + RIGHTS * f.pitch) - f.left * (linalg.dot(f.spins, f.forward) + RIGHTS * f.roll)) / (SOON * high)
 	for &pose, i in poses {
 		pose.speed, pose.free, pose.pushing = 3, m.has, true
-		pose.torque = carrying(m, w, d, i, at[i], force * (part if i == 1 else 1 - part), {}, metre)
+		if .Hock in m.has do carry(m, w, d, i, at[i], force * (part if i == 1 else 1 - part), {}, metre, &pose, m.hop.now != .Pushes)
+		else do pose.torque = carrying(m, w, d, i, at[i], force * (part if i == 1 else 1 - part), {}, metre)
 	}
 	return
 }
+KN := [8]f64{.1, .4, .25, 60, 0, 0, .1, .5}

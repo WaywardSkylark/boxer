@@ -31,7 +31,15 @@ walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish:
 		p^ = {started = true, height = f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2, heading = f.forward.xy, time = p.time}
 		return
 	}
+	if m.hop.now != .Walks {
+		for &pose, i in poses do if pose.free == {} {
+			pose.at[.Tip] = -(f.roll + pose.at[.Sideways])
+			pose.unhook = true
+		}
+		return poses, true
+	}
 	height, damping := carrying_height(m, d, dt)
+	height -= m.hop.below
 	share := m.record.carries
 	for down, i in m.record.stands do if !down && share[i] > 0 && m.record.stands[1 - i] do share[i], share[1 - i] = 0, 1
 	at: [LEGS][3]f64
