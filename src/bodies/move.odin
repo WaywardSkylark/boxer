@@ -32,6 +32,9 @@ Foot :: struct {
 	heel:   f64,         // radians a flat foot is tipped over its front edge
 	angles, spins: [TURNS]f64,
 	held:   [PULLS]f64,  // newton
+	hooked: [TURNS]bool, // the springs with a clutch,
+	loose:  [TURNS]f64,  // the angle where each was loose when it was hooked in,
+	wound:  [TURNS]f64,  // and how far the joint was from there in the last step
 	push:   V3,          // newton on the body in the last step
 	weak:   f64,         // the part of the wanted push it could give
 }
@@ -41,6 +44,8 @@ Book :: struct {
 	cost:   f64,         // for holding
 	tendon: f64,         // lost in the tendons
 	knocks: f64,         // when feet came down
+	springs: f64,        // those with a clutch gave, less what they took up: what is in them and in `clutches` is missing here
+	clutches: f64,       // lost when a spring was let go
 	rounding: f64,
 }
 Mover :: struct {
@@ -380,6 +385,11 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 		until[1 - first] = until[first] + c.stays + c.flies
 	}
 	power := b.plan.source.power if m.energy > 0 else 0
+	for &foot, i in m.feet {
+		gave, lost := hook(&m.legs[i], &foot, c.stays + 2 * c.flies)
+		m.book.springs += gave
+		m.book.clutches += lost
+	}
 	for i in 0 ..< len(m.feet) do if !m.feet[i].stands do swing(m, w, b, &t, &c, i, until[m.legs[i].set], &power, dt, metre)
 	if still && m.goes {
 		all := true
@@ -576,6 +586,7 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 	}
 	torques, gains, fixed, got: [TURNS]f64
 	forces, shortens: [PULLS]f64
+	springs := springs_of(l, foot)
 	does: [TURNS]enum {As_Wished, What_It_Can, Stopped}
 	for k in 0 ..< l.count {
 		heavy[k][k] += 0.01
@@ -599,7 +610,7 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 		case .Stopped: torques[k] = 0
 		case .What_It_Can:
 		}
-		forces, shortens, got = pull(l, torques, foot.angles, foot.spins, foot.held, dt)
+		forces, shortens, got = pull(l, torques, springs, foot.spins, foot.held, dt)
 		again := false
 		for k in 0 ..< l.count {
 			to := foot.angles[k] + (foot.spins[k] + gains[k] * dt) * dt
@@ -819,7 +830,8 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			for k in 0 ..< l.count do torques[k] -= linalg.dot(t.turn * j[k], p.push)
 			sum += p.push
 		}
-		forces, shortens, got := pull(l, torques, foot.angles, foot.spins, foot.held, dt)
+		springs := springs_of(l, &foot)
+		forces, shortens, got := pull(l, torques, springs, foot.spins, foot.held, dt)
 		share := f64(1)
 		for k in 0 ..< l.count do if abs(torques[k]) > 0.04 * max(l.strong[k][0], l.strong[k][1]) {
 			part := clamp(got[k] / torques[k], 0, 1)
@@ -828,22 +840,47 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		}
 		if share < 0.98 {
 			for &x in torques do x *= share
-			forces, shortens, _ = pull(l, torques, foot.angles, foot.spins, foot.held, dt)
+			forces, shortens, _ = pull(l, torques, springs, foot.spins, foot.held, dt)
 		}
 		watts: f64
+		watt_part := f64(1)
 		for _, n in l.pulls[:l.drives] do watts += forces[n] * shortens[n]
 		if watts > max(budget, 0) {
 			part := clamp(max(budget, 0) / watts, 0, 1)
 			share *= part
+			watt_part = part
 			forces *= part
 			watts *= part
 		}
 		budget -= max(watts, 0)
 		foot.weak = share
 		foot.push = 0
+		// What a hooked spring turns with and the drives can't hold goes into the ground too.
+		besides: V3
+		hooks := false
+		for h in foot.hooked do hooks |= h
+		if hooks {
+			j := ways(l, &shapes[i], foot.point)
+			sum: V3
+			under := M3(1e-4)
+			for k in 0 ..< l.carries {
+				over := springs[k] - torques[k] * watt_part
+				for p, n in l.pulls[:l.drives] do over += p.levers[k] * forces[n]
+				sum -= j[k] * over
+				under += linalg.outer_product(j[k], j[k])
+			}
+			besides = t.turn * (linalg.inverse(under) * sum) / max(legs_points(points[:count], i), 1)
+		}
 		done: f64
 		for &p in points[:count] do if p.leg == i && !p.off {
-			blow := p.push * share * dt
+			push := p.push * share
+			if hooks {
+				push += besides
+				push.z = max(push.z, 0)
+				level := V3{push.x, push.y, 0}
+				if size, most := linalg.length(level), grip * push.z + l.claws / f64(l.soles); size > most do push = level * (most / size) + {0, 0, push.z}
+			}
+			blow := push * dt
 			was := speed_at(t, p.at) - moves[i]
 			_ = physics.push(w, t.body, units(blow, metre), units(p.at, metre))
 			spin: [3]f32
@@ -852,15 +889,21 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			t.speed, t.spin = metres(speed, metre), metres(spin, 1)
 			done += linalg.dot(blow, was + speed_at(t, p.at) - moves[i]) / 2
 			if kicked, _, free := physics.mass_of(w, foot.on); free && kicked > 0 do _ = physics.push(w, foot.on, units(-blow, metre), units(p.at, metre))
-			foot.push += p.push * share
+			foot.push += push
 		}
 		gave: f64
 		for _, n in l.pulls[:l.drives] do gave += forces[n] * shortens[n] * dt
+		for k in 0 ..< l.count do gave += springs[k] * foot.spins[k] * dt
 		m.book.rounding += done - gave
 		pay(m, b, l, &foot, forces, shortens, dt)
 	}
 }
 
+@(private = "file")
+legs_points :: proc "contextless" (points: []Point, leg: int) -> (n: f64) {
+	for p in points do if p.leg == leg && !p.off do n += 1
+	return
+}
 @(private = "file")
 drop_mean :: proc(m: ^Mover) -> (z: f64) {
 	n: f64
