@@ -70,32 +70,51 @@ oil_stride :: proc(t: ^testing.T) {
 @(test)
 loader_walks_across_a_slope :: proc(t: ^testing.T) {
 	for loaded in ([2]bool{false, true}) do for up in ([2]f32{5, -5}) do for wish in ([]Wish{{move = {1, 0}}, {move = {-1, 0}}, {move = {0, 1}}}) {
-		d := loader(loaded)
-		h: Hydraulic
-		w: physics.World
-		testing.expect_value(t, physics.init(&w, {gravity = {0,0,-9.8*METRE}, metre = METRE}), physics.Error.None)
-		defer physics.destroy(&w)
-		turn := linalg.quaternion_angle_axis_f32(math.to_radians(up), {1, 0, 0})
-		ground := [?]physics.Shape{{solid = physics.Box{{1024,1024,METRE}}, place = {at = linalg.quaternion_mul_vector3(turn, [3]f32{0,0,-METRE}), turn = turn}, friction = 0.9}}
-		_, err := physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
-		testing.expect_value(t, err, physics.Error.None)
-		high := height_over_ground(&d.frame, d.frame.stands - d.frame.ankle)
-		testing.expect_value(t, build_hydraulic(&h, &w, &d, 100, {{0,0,f32(high)*METRE},1}, METRE), physics.Error.None)
-		h.oil.oil = h.target
-		from, f: Feel
-		for i in 0..<660 {
-			testing.expect_value(t, walk_oil(&h, &w, &d, wish if i >= 60 else {}, 0, DT, METRE), physics.Error.None)
-			testing.expect_value(t, physics.step(&w, DT), physics.Error.None)
-			testing.expect(t, after_hydraulic(&h, &w, &d, DT, METRE))
-			f = feel(&h.body, &w, &d.frame, METRE)
-			if i == 60 do from = f
-			if abs(f.pitch) > 0.6 || abs(f.roll) > 0.6 || f.middle.z - min(f.ankles[0].z, f.ankles[1].z) < 0.6 {
-				testing.expectf(t, false, "loaded %v, %v degrees, %v: it fell at %d", loaded, up, wish.move, i)
-				break
-			}
-		}
-		gone := f.at - from.at
-		log.infof("loaded %v, %v degrees, %v: %.2f m ahead, %.2f m to the left", loaded, up, wish.move, gone.x, gone.y)
+		gone := slope_ride(t, loaded, {1, 0, 0}, up, wish)
 		if wish.move.x != 0 do testing.expect(t, gone.x * wish.move.x > 1.5)
 	}
+}
+
+// Up and down, and down with a trigger or A held for three seconds. A foot that touches the ground midway costs the oil it needs for the next step.
+@(test)
+loader_walks_up_and_down_a_slope :: proc(t: ^testing.T) {
+	for loaded in ([2]bool{false, true}) {
+		up := slope_ride(t, loaded, {0, 1, 0}, -5, {move = {1, 0}})
+		down := slope_ride(t, loaded, {0, 1, 0}, 5, {move = {1, 0}})
+		testing.expect(t, up.x > 2.5 && down.x > 2.5)
+		for press in ([]Wish{{side = {1, 0}}, {side = {0, 1}}, {side = {1, 1}}, {load = 1}}) do slope_ride(t, loaded, {0, 1, 0}, 5, {move = {1, 0}}, press)
+	}
+}
+
+@(private="file")
+slope_ride :: proc(t: ^testing.T, loaded: bool, axis: [3]f32, degrees: f32, wish: Wish, press: Wish = {}) -> (gone: [3]f64) {
+	d := loader(loaded)
+	h: Hydraulic
+	w: physics.World
+	testing.expect_value(t, physics.init(&w, {gravity = {0,0,-9.8*METRE}, metre = METRE}), physics.Error.None)
+	defer physics.destroy(&w)
+	turn := linalg.quaternion_angle_axis_f32(math.to_radians(degrees), axis)
+	ground := [?]physics.Shape{{solid = physics.Box{{1024,1024,METRE}}, place = {at = linalg.quaternion_mul_vector3(turn, [3]f32{0,0,-METRE}), turn = turn}, friction = 0.9}}
+	_, err := physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+	testing.expect_value(t, err, physics.Error.None)
+	high := height_over_ground(&d.frame, d.frame.stands - d.frame.ankle)
+	testing.expect_value(t, build_hydraulic(&h, &w, &d, 100, {{0,0,f32(high)*METRE},1}, METRE), physics.Error.None)
+	h.oil.oil = h.target
+	from, f: Feel
+	for i in 0..<660 {
+		asks := wish if i >= 60 else {}
+		if i >= 180 && i < 360 do asks.side, asks.load = press.side, press.load
+		testing.expect_value(t, walk_oil(&h, &w, &d, asks, 0, DT, METRE), physics.Error.None)
+		testing.expect_value(t, physics.step(&w, DT), physics.Error.None)
+		testing.expect(t, after_hydraulic(&h, &w, &d, DT, METRE))
+		f = feel(&h.body, &w, &d.frame, METRE)
+		if i == 60 do from = f
+		if abs(f.pitch) > 0.6 || abs(f.roll) > 0.6 || f.middle.z - min(f.ankles[0].z, f.ankles[1].z) < 0.6 {
+			testing.expectf(t, false, "loaded %v, %v degrees around %v, %v, %v: it fell at %d", loaded, degrees, axis, wish.move, press, i)
+			break
+		}
+	}
+	gone = f.at - from.at
+	log.infof("loaded %v, %v degrees around %v, %v, %v %v: %.2f m ahead, %.2f m to the left", loaded, degrees, axis, wish.move, press.side, press.load, gone.x, gone.y)
+	return
 }
