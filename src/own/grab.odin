@@ -135,6 +135,9 @@ grab_step :: proc(o:^Things,s:^move.State) {
     // Damped spring with a speed limit on pursuit. A heavy load can be
     // unweighted and dragged, but never given its full weight upwards.
     follow:=shorten(delta*6,g.speed)
+    // One weight impulse precedes four gravity updates. Remove the mean
+    // excess speed (3/4, 2/4, 1/4, 0) so the centre stays at the aim point.
+    follow.z-=9.8*METRE*things.STEP*(3.0/8.0)
     force:=(follow-speed)*(20*mass)
     force.z+=9.8*METRE*weight
     if weight>g.limit do force.z=min(force.z,g.limit*9.8*METRE)

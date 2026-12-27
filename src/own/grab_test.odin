@@ -73,7 +73,7 @@ grab_and_throw :: proc(t:^testing.T) {
         physics.push(w,id,{0,mass*12,0},{10*METRE+12,0,0})
         advance_grab(t,b,120)
         p,_:=physics.place_of(w,id)
-        testing.expect(t,move.length(p.at-move.Vec{3*METRE,0,0})<0.1 && abs(p.turn.w)>0.999)
+        testing.expectf(t,move.length(p.at-move.Vec{3*METRE,0,0})<0.1 && abs(p.turn.w)>0.999, "held at %v",p)
         press(b,wheel=2)
         advance_grab(t,b,90)
         _,centre,_:=physics.mass_of(w,id)
@@ -140,7 +140,7 @@ grab_weight :: proc(t:^testing.T) {
     press(b)
     advance_grab(t,b,120)
     p,_:=physics.place_of(&b.world.bodies,id)
-    testing.expect(t,move.length(p.at-move.Vec{3*METRE,0,0})<0.1)
+    testing.expectf(t,move.length(p.at-move.Vec{3*METRE,0,0})<0.1, "held at %v",p)
     b.s.hand.tool=.Launcher
     press(b)
     testing.expect(t,b.s.hand.grab.body==0)
@@ -162,5 +162,5 @@ grab_frame :: proc(t:^testing.T) {
     testing.expect(t,abs(p.turn.w)<0.8)
     advance_grab(t,b,120)
     p,_=physics.place_of(w,id)
-    testing.expect(t,abs(p.turn.w)>0.999 && move.length(p.at-move.Vec{3*METRE,0,0})<0.1)
+    testing.expectf(t,abs(p.turn.w)>0.999 && move.length(p.at-move.Vec{3*METRE,0,0})<0.1, "held at %v",p)
 }
