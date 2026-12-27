@@ -420,15 +420,15 @@ there_or_not :: proc(s:^Session,r:^Ride) {
 // ---- In the steps of the things
 
 ride_settings :: proc(con:^c.Console)->core.Kind {
-    v:=c.get(con,"cg_ridePace","2",c.ARCHIVE) or_return
+    v:=c.get(con,"cg_ridePace","1",c.ARCHIVE) or_return
     c.check_range(con,v,0,2,true)
     c.describe(v,"Goes slower where the machine can't hold its speed: 0 off, 1 only says so, 2 on")
     return .None
 }
-@(private="file")
+@(private)
 pace_help :: proc(con:^c.Console)->walker.Help {
     v:=c.find(con,"cg_ridePace")
-    return v==nil ? .On : walker.Help(v.integer)
+    return v==nil ? .Warn : walker.Help(v.integer)
 }
 
 @(private)

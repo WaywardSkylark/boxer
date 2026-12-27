@@ -22,6 +22,8 @@ Report :: struct {
 	stands:       bool,                // on both feet, not walking
 	fallen:       bool,                // the chassis leans more than 60 degrees
 
+	too_fast:     bool,                // for the pace, whether it only warns or slows down
+
 	battery:      f64,                 // 0 to 1, how full
 	tank:         f64,                 // the same: 0 has the pressure outside
 	pressure:     f64,                 // in the tank, the outside's 100000 included
@@ -93,6 +95,8 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 	r.up = metres(linalg.quaternion128_mul_vector3(place.turn, [3]f32{0, 0, 1}), 1)
 	r.turning = f64(spin.z)
 	r.fallen = r.up.z < 0.5
+
+	r.too_fast = m.helper.pace != .Off && (m.helper.rests || linalg.length(r.speed.xy) > m.helper.allowed)
 
 	p := &m.power
 	if d.power.battery > 0 do r.battery = p.battery / d.power.battery

@@ -28,6 +28,7 @@ Gauge_State :: struct {
     view: api.Refdef, // the riding camera for this picture
     mode: Gauge_Mode,
     step: u64,
+    fast: u64, // the last step that was too fast for the pace, 0: none
     current, smoothed: Gauge_Numbers,
     feet: [w.LEGS]Gauge_Foot,
 }
@@ -102,6 +103,7 @@ gauge_update :: proc(s:^Gauge_State,mode:Gauge_Mode,r:^w.Report) {
     if s.step==0 || r.step<s.step || r.step-s.step>GAUGE_HOLD {
         s.smoothed=s.current
         s.feet={}
+        s.fast=0
     } else {
         gauge_smooth(&s.smoothed,s.current,r.step-s.step)
     }
@@ -115,5 +117,6 @@ gauge_update :: proc(s:^Gauge_State,mode:Gauge_Mode,r:^w.Report) {
         for joint,j in r.legs[i].joints do info.stops[j]=joint.stopped
         gauge_slip(info,foot,r.step,s.step)
     }
+    if r.too_fast do s.fast=r.step
     s.step=r.step
 }

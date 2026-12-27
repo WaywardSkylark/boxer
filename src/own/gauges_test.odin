@@ -35,6 +35,32 @@ gauge_profile :: proc(t:^testing.T) {
     testing.expect(t,gauge_mode(con)==.Full)
 }
 
+// The pace only warns until the player chooses, and its lamp stays on long enough to be seen.
+@(test)
+pace_warns :: proc(t:^testing.T) {
+    e:core.Errors
+    con:=new(c.Console)
+    defer free(con)
+    c.init(con,&e)
+    defer c.destroy(con)
+    testing.expect(t,ride_settings(con)==.None && pace_help(con)==.Warn)
+    for help,i in ([3]w.Help{.Off,.Warn,.On}) {
+        testing.expect(t,c.set_number(con,"cg_ridePace",f32(i))==.None && pace_help(con)==help)
+    }
+    s:Gauge_State
+    r:=w.Report{step=5}
+    gauge_update(&s,.Simple,&r)
+    testing.expect(t,s.fast==0)
+    r.step,r.too_fast=6,true
+    gauge_update(&s,.Simple,&r)
+    r.step,r.too_fast=10,false
+    gauge_update(&s,.Simple,&r)
+    testing.expect(t,s.fast==6)
+    r.step=100
+    gauge_update(&s,.Simple,&r)
+    testing.expect(t,s.fast==0)
+}
+
 @(test)
 gauge_readings :: proc(t:^testing.T) {
     r:=w.Report{step=10,tank=0.7,battery=0.8,pressure=1.08e6,from_battery=6000,motors=3000,compressor=2000}

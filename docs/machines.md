@@ -42,7 +42,15 @@ They stand in maps made of cells, such as the
   full. `callride hare`, `callride loader`, `callride finch` and
   `callride mule` choose one.
 
-`cg_ridePace` lets a machine go slower where it can't hold its speed: 0 off, 1 only says so, 2 on.
+`cg_ridePace` watches for a speed the machine can't hold, on a slope, on slippery
+ground or with hot motors: 0 off, 1 only says so (the default), 2 goes slower by
+itself. It says so with SLOWER over the gauges.
+
+- With motors too hot for its weight the Finch falls in 12 of 12 tries without
+  it, and in none with 2.
+- For the Hare at full stick, on 142 ways each time, 2 made 32 falls into 20, 27
+  into 24 and 28 into 22, for about 5 % of its speed. Not proven in a single
+  count but the first, which was on older soles.
 `cg_gauges` shows the gauges: 0 off, 1 simple, 2 full. `cg_rideRange` is the
 camera's distance in metres.
 

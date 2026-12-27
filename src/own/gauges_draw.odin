@@ -74,6 +74,10 @@ draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electr
                      GAUGE_INK if active else GAUGE_ALERT) or_return
             }
         }
+        if i==0 && state.fast!=0 && state.step-state.fast<GAUGE_HOLD {
+            picture(d,d.s.white,x-6,552,148,36,GAUGE_ALERT) or_return
+            text(d,x+5,558,23,"SLOWER",GAUGE_INK) or_return
+        }
         text(d,x,598,23,label,GAUGE_LIGHT) or_return
         text(d,x,627,min(34,272/f32(len(reading))),reading) or_return
         picture(d,d.s.white,x,672,136,9,GAUGE_TRACK) or_return
