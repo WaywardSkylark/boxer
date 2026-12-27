@@ -227,7 +227,7 @@ lying :: proc "contextless" (f: ^Feel, at: [Joint]f64, grade: [3]f64) -> f64 {
 	up := [3]f64{-grade.x, -grade.y, 1}
 	over := [3]f64{linalg.dot(up, f.axes[0]), linalg.dot(up, f.axes[1]), linalg.dot(up, f.axes[2])}
 	along := over.x * ahead + (over.y * straight + over.z * aside) * left
-	return math.atan2(along, over.z * straight - over.y * aside) - at[.Forward] - at[.Knee]
+	return math.atan2(along, over.z * straight - over.y * aside) - at[.Forward] - at[.Knee] - at[.Hock]
 }
 
 // The chassis' inertia against nodding, around its own middle, kg m².
