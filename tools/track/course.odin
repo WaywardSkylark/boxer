@@ -188,7 +188,7 @@ ready :: proc(k:^Walker_Ride,w:^physics.World,name:string,start:int,dt:f64)->Jud
     }
 }
 
-COURSE_USAGE :: "usage: track course hare|finch|mule|loader [target=3] [starts=4] [stick=1] [only=SECTION, 0 to 9] [hz=60] [sub=4] [threads=2]"
+COURSE_USAGE :: "usage: track course MACHINE [target=3] [starts=4] [stick=1] [only=SECTION, 0 to 9] [hz=60] [sub=4] [threads=2]"
 
 run_course :: proc(args:[]string) {
     check(len(args)>0,COURSE_USAGE)
