@@ -76,13 +76,18 @@ around :: proc "contextless" (axis: V3, angle: f64) -> M3 {
 	}
 }
 
-// Every part that ends on the ground makes a leg, up to the trunk.
+// Every part that ends on the ground makes a leg, up to the trunk. Or, `free`, every limb that doesn't.
 @(private)
-legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
-	for bone, last in b.bones {
-		if len(bone.touches) == 0 || bone.of < 0 do continue
+legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def, free := false) -> Problem {
+	next: for bone, last in b.bones {
+		if bone.of < 0 do continue
+		if free {
+			for other in b.bones do if other.of == last do continue next
+			for i := last; i >= 0; i = b.bones[i].of do if len(b.bones[i].touches) > 0 do continue next
+			if card(bone.free) == 0 do continue
+		} else if len(bone.touches) == 0 do continue
 		// Toes ride on a flat foot. shortcut: they don't bend, a joint of their own when the push off the toes counts.
-		if len(b.bones[bone.of].touches) >= 3 do continue
+		if !free && len(b.bones[bone.of].touches) >= 3 do continue
 		l: Leg_Def
 		up: [CHAIN]int
 		for i := last; b.bones[i].of >= 0; i = b.bones[i].of {
@@ -95,8 +100,8 @@ legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
 		l.root = b.bones[l.bones[0]].root
 		part := b.plan.parts[bone.part]
 		l.grip, l.claws = part.grip, part.claws
-		l.home = bone.root if l.flat else linalg.lerp(bone.touches[0], bone.touches[len(bone.touches) - 1], f64(0.5))
-		l.soles = min(len(bone.touches), len(l.sole)) if l.flat else 1
+		l.home = bone.end if free else bone.root if l.flat else linalg.lerp(bone.touches[0], bone.touches[len(bone.touches) - 1], f64(0.5))
+		l.soles = min(len(bone.touches), len(l.sole)) if l.flat else 0 if free else 1
 		for i in 0 ..< l.soles do l.sole[i] = (bone.touches[i] - l.home) if l.flat else 0
 		if l.flat do for toe in b.bones do if toe.of == last {
 			l.mass += toe.mass
@@ -147,6 +152,7 @@ legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
 			if spring.clutch do spring = {}      // not always there to count on
 			l.strong[i][1] += max(spring.stiff * (spring.rest - l.turns[i].limits[0]), 0)
 			l.strong[i][0] += max(spring.stiff * (l.turns[i].limits[1] - spring.rest), 0)
+			if l.strong[i] == 0 && free do continue next
 			if l.strong[i] == 0 do return problem_of("%s: nothing drives the axis of %s", bone.name, b.bones[l.bones[l.turns[i].link]].name)
 		}
 		at := l.root
@@ -173,7 +179,7 @@ legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
 		}
 		append(out, l)
 	}
-	if len(out) == 0 do return problem_of("%s: nothing in it touches the ground", b.plan.name)
+	if len(out) == 0 && !free do return problem_of("%s: nothing in it touches the ground", b.plan.name)
 	return {}
 }
 

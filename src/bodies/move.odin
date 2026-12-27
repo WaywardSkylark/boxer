@@ -37,6 +37,8 @@ Foot :: struct {
 	wound:  [TURNS]f64,  // and how far the joint was from there in the last step
 	push:   V3,          // newton on the body in the last step
 	weak:   f64,         // the part of the wanted push it could give
+	turning: V3,         // what the limb turns with about the trunk's centre, newton metre seconds
+	swung:  bool,        // it was in the air the step before
 }
 Book :: struct {
 	work:   f64,         // joules the drives gave
@@ -55,6 +57,11 @@ Mover :: struct {
 	centre:  V3,         // of mass, as drawn
 	legs:    []Leg_Def,  // borrowed from the arena of the Body
 	feet:    []Foot,
+	limbs:   []Leg_Def,  // that carry no foot
+	hands:   []Foot,     // of those
+	against: f64,        // how much of the leg's angle on their side they go the other way
+	twist:   V3,         // newton metres its own limbs turn the trunk with now
+	twists:  bool,       // the trunk feels its legs and limbs turn about the upright. Off: neither, as if one took back what the other gives
 	tall:    f64,        // the trunk's middle over the ground, standing
 	hips:    f64,        // the legs' roots over it
 	sweep:   f64,        // how far a foot may go to each side of its place
@@ -99,7 +106,10 @@ start :: proc(m: ^Mover, w: ^physics.World, b: ^Body, first: u64, ground: V3, me
 	list := make([dynamic]Leg_Def)
 	problem = legs_of(b, &list)
 	if problem.text != "" do return
-	m^ = {first = first, legs = list[:], feet = make([]Foot, len(list)), short = make([]f64, len(list)), energy = b.plan.source.energy, grip = 0.8}
+	limbs := make([dynamic]Leg_Def)
+	problem = legs_of(b, &limbs, true)
+	if problem.text != "" do return
+	m^ = {first = first, legs = list[:], feet = make([]Foot, len(list)), short = make([]f64, len(list)), energy = b.plan.source.energy, limbs = limbs[:], hands = make([]Foot, len(limbs)), against = AGAINST, grip = 0.8}
 	sets(m)
 
 	for bone in b.bones {
@@ -390,7 +400,28 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 		m.book.springs += gave
 		m.book.clutches += lost
 	}
-	for i in 0 ..< len(m.feet) do if !m.feet[i].stands do swing(m, w, b, &t, &c, i, until[m.legs[i].set], &power, dt, metre)
+	turn: V3
+	for &foot, i in m.feet do if foot.stands do foot.swung = false
+	else {
+		was := foot.angles
+		swing(m, w, b, &t, &c, i, until[m.legs[i].set], &power, dt, metre)
+		// shortcut: the hips' reactions about the other axes are left out; when bodies tumble in the air they count too.
+		turns := V3{0, 0, turning_of(m, b, &m.legs[i], was, foot.angles, dt).z}
+		if foot.swung && !foot.stands do turn -= turns - foot.turning
+		foot.turning, foot.swung = turns, !foot.stands
+	}
+	was := make([][TURNS]f64, len(m.hands), context.temp_allocator)
+	for hand, i in m.hands do was[i] = hand.angles
+	swing_limbs(m, b, &power, dt)
+	for &hand, i in m.hands {
+		turns := turning_of(m, b, &m.limbs[i], was[i], hand.angles, dt)
+		turn -= turns - hand.turning
+		hand.turning = turns
+	}
+	// shortcut: a human falls above 1.2 m/s when it feels them; on by default when the walk can take it.
+	if !m.twists do turn.z = 0
+	m.twist = t.turn * turn / dt
+	twist(w, &t, m.twist * dt, metre)
 	if still && m.goes {
 		all := true
 		for foot in m.feet do all &= foot.stands
@@ -478,7 +509,7 @@ plant :: proc(b: ^Body, l: ^Leg_Def, foot: ^Foot, to_body: M3) -> (s: Shape, off
 }
 
 // Books what the drives did in a step, and gives the watts.
-@(private = "file")
+@(private)
 pay :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, forces, shortens: [PULLS]f64, dt: f64) -> (watts: f64) {
 	back := b.plan.source.back
 	for p, n in l.pulls[:l.drives] {
@@ -700,7 +731,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 	stiff, damps := 20 * quick * quick * 4, 5.5 * quick * 2
 	local := to_body * (lean * stiff - (t.spin - {0, 0, t.spin.z}) * damps)
 	torque = t.turn * (local * m.inertia)
-	torque.z = m.inertia.z * (30 * quick * quick * math.remainder(m.heading - math.atan2(c.ahead.y, c.ahead.x), math.TAU) + 9 * quick * (c.turns - t.spin.z))
+	torque.z = m.inertia.z * (30 * quick * quick * math.remainder(m.heading - math.atan2(c.ahead.y, c.ahead.x), math.TAU) + 9 * quick * (c.turns - t.spin.z)) - m.twist.z
 	// More than legs can turn it with would only cost the push that carries it.
 	if size, most := linalg.length(torque), 0.25 * weight * hip; size > most do torque *= most / size
 	soft_push, soft_turn := V3{0.3, 0.3, 0.08} * weight, 0.007 * weight * hip      // upright before high: who tips falls

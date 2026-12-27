@@ -15,8 +15,8 @@ bones_now :: proc(m: ^Mover, w: ^physics.World, b: ^Body, out: []Drawn, metre: f
 	// Of every bone: what the plan's place of a point becomes, turn * p + move, in the trunk.
 	turns, moves := make([]M3, len(b.bones), context.temp_allocator), make([]V3, len(b.bones), context.temp_allocator)
 	chained := make([]bool, len(b.bones), context.temp_allocator)
-	for &l, i in m.legs {
-		s := shape_of(b, &l, m.feet[i].angles)
+	for list, set in ([2][]Leg_Def{m.legs, m.limbs}) do for &l, i in list {
+		s := shape_of(b, &l, m.feet[i].angles if set == 0 else m.hands[i].angles)
 		for k in 0 ..< l.links {
 			bone := l.bones[k]
 			turns[bone], moves[bone], chained[bone] = s.turn[k], s.at[k] - s.turn[k] * b.bones[bone].root, true
