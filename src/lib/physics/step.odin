@@ -62,6 +62,7 @@ Contact :: struct {
 Mover :: struct {
 	speed, spin: V3,
 	moved, turned: V3,                // since the step began
+	reading:     Reading,
 	lightness:   f32,                 // 1 / mass, 0 when nothing can move it
 	loosening:   M3,                  // in the world
 	turn:        Turn,
@@ -474,8 +475,10 @@ solve :: proc(s: ^State, h: f32) {
 	for _ in 0 ..< s.def.sub_steps {
 		for slot, i in s.awake {
 			b, x := &s.slots[slot], &s.movers[1 + i]
+			when METER do x.reading = {speed = x.speed, spin = x.spin, turn = x.turn}
 			x.speed += s.def.gravity * (b.factor * h)
 			gyrate(b, x, h)
+			when METER do x.reading.gyro = times(turned(b.inertia, x.turn), x.spin - x.reading.spin)
 			x.speed, x.spin = at_most(x.speed, fastest), at_most(x.spin, most_spin)
 			if b.link != 0 do x.loosening = turned(b.loosening, x.turn)
 		}
@@ -502,6 +505,7 @@ solve :: proc(s: ^State, h: f32) {
 				}
 			}
 			if relax do continue
+			when METER do for &r in s.rows do r.first = reaction(&r)
 			for &x in s.movers[1:] {
 				x.speed, x.spin = at_most(x.speed, fastest), at_most(x.spin, most_spin)
 				x.moved += x.speed * h
@@ -511,6 +515,7 @@ solve :: proc(s: ^State, h: f32) {
 			}
 			follow_links(s)
 		}
+		when METER do measure(s, h)
 		count_links(s, h * f32(s.def.sub_steps))
 	}
 	narrow(s)
@@ -527,6 +532,10 @@ solve :: proc(s: ^State, h: f32) {
 			d := new - p.push
 			p.push = new
 			hit(x, y, &p, c.normal * d)
+			when METER {
+				after := dot(c.normal, y.speed + cross(y.spin, p.rb) - x.speed - cross(x.spin, p.ra))
+				s.energy.contact += f64(d * (v + after) / 2)
+			}
 		}
 	}
 }
@@ -569,6 +578,7 @@ settle :: proc(s: ^State, dt: f32) {
 			if which == 1 && b.speed == 0 && b.spin == 0 do continue
 			move := x.moved
 			if which == 0 do move = stopped(s, b, move)
+			when METER do if which == 0 do s.energy.height -= f64(b.mass * b.factor) * f64(dot(s.def.gravity, move))
 			b.centre += move
 			for axis in 0 ..< 3 do if !(abs(b.centre[axis]) <= LIMIT) {      // it fell out of the world
 				b.centre[axis] = clamp(b.centre[axis], -LIMIT, LIMIT)
@@ -703,7 +713,12 @@ take_step :: proc(s: ^State, dt: f32) -> Error {
 		for slot in s.driven do refresh(s, &s.slots[slot])
 	}
 	if !find_pairs(s, dt) || !find_contacts(s, dt) || !prepare(s) do return .Out_Of_Memory
+	when METER {
+		s.energy = {}
+		for slot in s.awake do s.energy.motion -= kinetic(&s.slots[slot])
+	}
 	solve(s, dt / f32(s.def.sub_steps))
 	settle(s, dt)
+	when METER do finish_meter(s)
 	return .None
 }
