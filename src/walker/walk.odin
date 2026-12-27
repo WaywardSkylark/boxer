@@ -95,6 +95,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	if loading(m, w, d, wish, dt, metre, &f, &poses) do return
 	if !g.walks {
 		m.assist = {}
+		m.bound = {}
 		still := wish.move == 0 && wish.look.x == 0
 		// Nor while it still bounces from a landing.
 		carried := (m.record.load[0] + m.record.load[1]) / (f.mass * GRAVITY)
@@ -118,7 +119,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 		if is < over - 0.02 do return stand(m, w, d, metre, over * side * eased(g.time / LEAN))
 		begin(g, &f, g.stance)
 	}
-	return assisted(m, w, d, &f, wish, dt, metre)
+	return bounding(m, w, d, &f, wish, dt, metre)
 }
 
 @(private)

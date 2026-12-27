@@ -85,6 +85,12 @@ HARE :: Design {
 	assist = {pressure = {2e5, 5e5}, push = 4800, travel = 0.02, pull = 0.85,
 		limit_grade = 0.014, share = 0.75, brace = 0.25, bend_grade = 0.022, on_grade = 0.4,
 		quick = 1.95, climb = 1.9, descend = 1.6, walking = 0.35, outside = 0.65, sprint = 4.35, enough = 0.65, lean = 0.08, changes = 0.34},
+	bound = {
+		late = 0.04, air = 0.4, lift = 0.16,
+		walk = {sink = 0.07, stop = 0.45, turn = 0.4, rod = {0.43, 0.43}, tuck = {0.22, 0.20}, valve = {1, 1}},
+		run = {turn = 1, rod = {0.43, 0.41}, tuck = {0.22, 0.20}, valve = {1, 1}, unfold = {0, -0.2}},
+		careful = {turn = 0.4, rod = {0.48, 0.48}, tuck = {0.22, 0.22}, valve = {0.6, 0.75}},
+	},
 	damping = 600,
 	grip    = 0.9,
 }
