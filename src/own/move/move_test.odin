@@ -115,3 +115,16 @@ step_beside_a_crate :: proc(t:^testing.T) {
         }
     }
 }
+
+// Someone without footing comes down from any height: the ground takes the fall and leaves the way over it. Then they stop.
+@(test)
+lands_knocked :: proc(t:^testing.T) {
+    env:=Space{trace=floor}
+    for i in 0..<200 {
+        s:=State{pos={0,0,60+f32(i)*0.37},velocity={200,0,0},knocked=2000}
+        for _ in 0..<60 do s=advance(s,{ms=16},env)
+        testing.expectf(t,s.grounded && s.knocked>0 && s.velocity=={200,0,0},"from %.1f: %v",60+f32(i)*0.37,s.velocity)
+        for _ in 0..<120 do s=advance(s,{ms=16},env)
+        testing.expect(t,s.knocked==0 && s.velocity=={})
+    }
+}
