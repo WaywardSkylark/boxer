@@ -19,6 +19,7 @@ import "core:strings"
 Plan :: struct {
 	name:   string,
 	mass:   f64,
+	pace:   f64, // requested speed in m/s at full stick
 	source: Source,
 	parts:  []Part,
 	drives: []Drive,
@@ -116,6 +117,8 @@ read :: proc(b: ^Body, text: []byte, allocator := context.allocator) -> (problem
 	if wrong != nil do return say("the text can't be read: %v", wrong)
 	if stranger, where_ := unknown(tree, type_info_of(Plan), "the plan"); stranger != "" do return say("%s: there is no field \"%s\"", where_, stranger)
 	if err := json.unmarshal(text, &b.plan, .JSON5); err != nil do return say("a value has the wrong kind: %v", err)
+	if fields, ok := tree.(json.Object); ok && "pace" not_in fields do b.plan.pace = 1.4
+	if !(b.plan.pace > 0) || math.is_inf(b.plan.pace) do return say("pace must be a positive finite speed")
 	return lay_out(b)
 }
 destroy :: proc(b: ^Body) {
