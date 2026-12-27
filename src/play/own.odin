@@ -76,6 +76,20 @@ own_settings :: proc(p:^Program)->core.Kind {
         }
     }
     if !p.own.missing_game do return .None
+    own.grab_settings(con) or_return
+    for name in ([]string{"launcher","holdtool","nexttool","closer","farther"}) {
+        c.register(con,name,proc(con:^c.Console,args:[]string)->core.Kind {
+            s:=&owner(con.host).own.session
+            if s.hand.mounted do return .None
+            switch {
+            case c.same(args[0],"closer"): own.reach_button(s,-1)
+            case c.same(args[0],"farther"): own.reach_button(s,1)
+            case c.same(args[0],"holdtool") || c.same(args[0],"nexttool") && s.hand.tool==.Launcher: own.select_tool(s,.Grab)
+            case: own.select_tool(s,.Launcher)
+            }
+            return .None
+        })
+    }
     c.register(con,"ride",proc(con:^c.Console,args:[]string)->core.Kind {
         own.ride_button(&owner(con.host).own.session)
         return .None
@@ -97,6 +111,16 @@ own_settings :: proc(p:^Program)->core.Kind {
     })
     c.register(con,"nextride",proc(con:^c.Console,args:[]string)->core.Kind {
         own.call_button(&owner(con.host).own.session,"next")
+        return .None
+    })
+    c.register(con,"paddown",proc(con:^c.Console,args:[]string)->core.Kind {
+        s:=&owner(con.host).own.session
+        if s.hand.mounted || !own.reach_button(s,1) do own.shift_button(s)
+        return .None
+    })
+    c.register(con,"padup",proc(con:^c.Console,args:[]string)->core.Kind {
+        s:=&owner(con.host).own.session
+        if s.hand.mounted || !own.reach_button(s,-1) do own.call_button(s,"next")
         return .None
     })
     c.register(con,"noclip",proc(con:^c.Console,args:[]string)->core.Kind {
@@ -130,6 +154,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
     came_with :: proc(cmd:string)->int {
         switch cmd {
         case "savemoment","gotomoment","ride": return 1
+        case "launcher","holdtool","nexttool","closer","farther","+button3","padup","paddown": return 6
         case "shiftgear": return 5
         case "nextride": return 4
         case "callride","+sideleft","+sideright": return 3
@@ -137,6 +162,8 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         return 0
     }
     for pair in ([][2]string{
+        {"1","launcher"},{"2","holdtool"},{"PAD0_RIGHTSHOULDER","nexttool"},
+        {"MOUSE3","+button3"},{"MWHEELUP","closer"},{"MWHEELDOWN","farther"},
         {"w","+forward"},{"s","+back"},{"a","+moveleft"},{"d","+moveright"},
         {"SPACE","+moveup"},{"CTRL","+movedown"},{"SHIFT","+speed"},
         {"UPARROW","+lookup"},{"DOWNARROW","+lookdown"},{"LEFTARROW","+left"},{"RIGHTARROW","+right"},
@@ -144,8 +171,8 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         {"PAD0_START","togglemenu"},{"PAD0_BACK","toggle cg_thirdPerson"},{"PAD0_A","+moveup"},{"PAD0_B","+movedown"},
         {"PAD0_LEFTTRIGGER","+sideleft"},{"PAD0_RIGHTTRIGGER","+sideright"},
         {"MOUSE1","+sideleft"},{"MOUSE2","+sideright"},
-        {"g","shiftgear"},{"PAD0_DPAD_DOWN","shiftgear"},
-        {"t","nextride"},{"PAD0_DPAD_UP","nextride"},
+        {"g","shiftgear"},{"PAD0_DPAD_DOWN","paddown"},
+        {"t","nextride"},{"PAD0_DPAD_UP","padup"},
         {"e","ride"},{"PAD0_X","ride"},{"r","callride"},{"PAD0_Y","callride"},
         {"PAD0_LEFTSTICK_UP","+forward"},{"PAD0_LEFTSTICK_DOWN","+back"},
         {"PAD0_LEFTSTICK_LEFT","+moveleft"},{"PAD0_LEFTSTICK_RIGHT","+moveright"},
@@ -158,6 +185,8 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
         if old!="" {
             switch pair[0] {
             // The package's defaults have jump on the right button too.
+            case "PAD0_DPAD_UP": if !c.same(old,"nextride") do continue
+            case "PAD0_DPAD_DOWN": if !c.same(old,"shiftgear") do continue
             case "PAD0_LEFTTRIGGER","MOUSE2": if !c.same(old,"+zoom") && !(pair[0]=="MOUSE2" && c.same(old,"+moveup")) do continue
             case "PAD0_RIGHTTRIGGER","MOUSE1": if !c.same(old,"+attack") do continue
             case: continue
@@ -168,7 +197,7 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
 }
 
 // A saved profile unbinds all keys first, so what is new since it was written would have none.
-KEYS :: "5"
+KEYS :: "6"
 new_bindings :: proc(p:^Program)->core.Kind {
     con:=&p.shell.console
     c.get(con,"in_knownKeys","0",c.ARCHIVE) or_return
@@ -205,6 +234,9 @@ own_assets :: proc(p:^Program)->core.Kind {
     s,r:=&p.own.session,&p.modules.media.render
     s.font=p.overlay.font
     if r.register_shader_no_mip!=nil {
+        for name,tool in ([own.Tool]string{.Launcher="gfx/launcher",.Grab="gfx/grab"}) {
+            if own.has(&p.fs,fmt.tprintf("%s.tga",name)) do s.barrels[tool]=r.register_shader_no_mip(r.data,name) or_return
+        }
         s.white=r.register_shader_no_mip(r.data,"$whiteimage") or_return
         if own.has(&p.fs,"menu/background.tga") do s.background=r.register_shader_no_mip(r.data,"menu/background") or_return
         if own.has(&p.fs,"menu/cursor.tga") do s.cursor=r.register_shader_no_mip(r.data,"menu/cursor") or_return
@@ -215,7 +247,8 @@ own_assets :: proc(p:^Program)->core.Kind {
         }
     }
     if s.background==0 do s.background=s.white
-    for path,i in ([2]string{"menu/move.wav","menu/select.wav"}) {
+    if r.register_shader!=nil && own.has(&p.fs,"gfx/blast.tga") do s.flare=r.register_shader(r.data,"gfx/blast") or_return
+    for path,i in ([4]string{"menu/move.wav","menu/select.wav","tool/fire.wav","tool/burst.wav"}) {
         if own.has(&p.fs,path) do s.sounds[i]=register_sound(p,path)
     }
     own_input(p)

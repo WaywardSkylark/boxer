@@ -36,6 +36,7 @@ main :: proc() {
 	case len(args) == 3 && args[0] == "files":
 		font(args[1])
 		pictures(args[1], args[2])
+		hand_pictures(args[1])
 		sounds(args[1])
 	case len(args) == 3 && args[0] == "levelshot":
 		img, err := png.load_from_file(args[1], {.alpha_add_if_missing})

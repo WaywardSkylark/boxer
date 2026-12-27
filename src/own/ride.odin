@@ -199,7 +199,8 @@ ride :: proc(s:^Session,h:^sh.Shell,cmd:protocol.Command,ms:int)->bool {
     r.wish.load=clamp(f64(cmd.upmove)/127,0,1)
     look(s,h,r)
     r.bend=0
-    if after(o,&s.player,{ms=ms,noclip=true})!=.None do s.valley.broken=true
+    o.grab=nil
+    if after(o,&s.player,{ms=ms,noclip=true},s)!=.None do s.valley.broken=true
     if !r.here { r.on=false; return true }
     // Follow only the part steered with the feet. The rider can
     // still look around, with the same lead over the machine.

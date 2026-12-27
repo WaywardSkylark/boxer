@@ -42,6 +42,11 @@ near :: proc(b:^Brush,lo,hi:move.Vec)->bool {
 trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
     space:=cast(^Space)data
     mask :: 0x2010001 // solid, player clip, body
+    t:=brush_trace(space,start,end,mins,maxs,mask)
+    return trace_things(space.things,start,end,mins,maxs,t)
+}
+
+brush_trace :: proc(space:^Space,start,end,mins,maxs:move.Vec,mask:i32)->move.Hit {
     t:=ask(space,start,end,mins,maxs,mask)
     lo,hi:move.Vec
     for i in 0..<3 do lo[i],hi[i]=min(start[i],end[i])+mins[i],max(start[i],end[i])+maxs[i]
@@ -50,7 +55,7 @@ trace :: proc(data:rawptr,start,end,mins,maxs:move.Vec)->move.Hit {
         test:=w.transformed_trace(space.world,start,end,{mins,maxs},b.index,mask,b.entity.origin,{})
         if test.allsolid || test.fraction<t.fraction do t=test
     }
-    return trace_things(space.things,start,end,mins,maxs,{t.fraction,t.endpos,t.plane.normal,t.allsolid,t.surface_flags&2!=0})
+    return {t.fraction,t.endpos,t.plane.normal,t.allsolid,t.surface_flags&2!=0}
 }
 
 contents :: proc(data:rawptr,point:move.Vec)->i32 {
@@ -63,6 +68,7 @@ contents :: proc(data:rawptr,point:move.Vec)->i32 {
 collision :: proc(space:^Space)->move.Space { return {space,trace,contents} }
 
 start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.Kind {
+    s.hand,s.launcher={},{}
     src:=world.entities
     found:=false
     for ms.token(&src).kind==.Open {
@@ -122,14 +128,20 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     if hold(s) do return
     mounted:=ride(s,h,cmd,ms)
     hand_input(s,h,cmd.buttons&1!=0,cmd.buttons&8!=0,mounted)
-    if mounted do return
+    if mounted {
+        s.hand.grab={}
+        rockets(s,ms,true)
+        return
+    }
+    grab(s,h,ms)
     input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
         axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
     things:=s.space.things
     if things!=nil do carry(things,&s.player,collision(&s.space))
     s.player=move.advance(s.player,input,collision(&s.space))
+    rockets(s,ms,false)
     animate(&s.figure,&s.player,s.yaw,s.noclip,ms)
-    if things!=nil && after(things,&s.player,input)!=.None do s.valley.broken=true
+    if things!=nil && after(things,&s.player,input,s)!=.None do s.valley.broken=true
 }
 
 // Behind the head, and nearer when something is in the way.
@@ -153,6 +165,8 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
         if move.length(eye-head)>40 do draw_figure(s,r) or_return
     }
     draw_ride(s,r,riding(s) && !sh.enabled(h,"cg_thirdPerson")) or_return
+    draw_grab(s,r) or_return
+    draw_rockets(s,r) or_return
     fov:=clamp(sh.value(h,"cg_fov"),60,130)
     def:=api.Refdef{width=cfg.width,height=cfg.height,time=s.time,
         view_origin=eye,view_axis=axis,

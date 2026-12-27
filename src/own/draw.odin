@@ -82,6 +82,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
             text(d,26,24,21,label) or_return
         }
         if s.noclip do text(d,26,65,22,"Noclip") or_return
+        if !s.hand.mounted do hand_display(d,sh.enabled(shell,"cg_thirdPerson")) or_return
         return .None
     }
     if s.page!=.Pause {

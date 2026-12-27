@@ -186,11 +186,58 @@ pictures :: proc(base, maps: string) {
 	save(base, "menu/cursor.tga", cursor, true)
 }
 
+// Two foreshortened barrels, built from the muzzle towards the hand.
+// The puller's open jaws straddle the beam.
+hand_pictures :: proc(base: string) {
+    for file, tool in ([2]string{"gfx/launcher.tga", "gfx/grab.tga"}) {
+        p := picture(512, 512)
+        dark := Color{0.13, 0.17, 0.22}
+        steel := Color{0.49, 0.56, 0.61}
+        paint := tool == 0 ? Color{0.98, 0.35, 0.09} : Color{0.10, 0.64, 0.72}
+        for i in 0..<500 {
+            centre := [2]int{78 + i*2/3, 92 + i}
+            r := 57 + i/4
+            c := steel
+            if i < 28 || i >= 132 && i < 160 || i >= 264 do c = dark
+            if i >= 160 && i < 264 || i >= 340 && i < 380 do c = paint
+            if i >= 52 && i < 126 && i%22 < 10 { c = dark; r += 8 }
+            if i < 28 || i >= 132 && i < 160 || i >= 264 && i < 308 do r += 10
+            if i%32 < 3 && i < 160 || i == 264 || i == 338 do c = steel
+            split := tool == 1 && i < 132
+            if split do r /= 3
+            for jaw in 0..<(split ? 2 : 1) {
+                cx := centre.x + (split ? (jaw*2-1)*(56-i/6) : 0)
+                for y in max(0,centre.y-r)..<min(p.h,centre.y+r+1) {
+                    v := f64(y-centre.y)/f64(r)
+                    w := int(f64(r)*math.sqrt(max(0,1-v*v)))
+                    for x in max(0,cx-w)..<min(p.w,cx+w+1) {
+                        u := f64(x-cx)/f64(r)
+                        shade := 0.47 if v > 0.04 else 0.83 if u < -0.74 else 1.0
+                        if abs(u-0.2) < 0.055 && v < -0.6 do shade = 1.4
+                        color := c*shade
+                        if i >= 167 && i < 256 && u < -0.7 && v < 0 && (i+2*x)%36 < 17 do color = dark
+                        if split && i%22 < 6 do color = Color{0.4, 1, 1}
+                        put(p,x,y,color)
+                    }
+                }
+            }
+        }
+        save(base,file,p,true)
+    }
+	flare := picture(64, 64)
+	for y in 0..<64 do for x in 0..<64 {
+		u, v := (f64(x)-31.5)/32, (f64(y)-31.5)/32
+		a := max(1-u*u-v*v, 0)
+		put(flare, x, y, Color{1,1,1} * (a*a*a))
+	}
+	save(base, "gfx/blast.tga", flare, false)
+}
+
 // 16 bit mono at 22050, the rate the engine mixes its effects at.
 sounds :: proc(base: string) {
 	RATE :: 22050
 	Tone :: struct { name: string, seconds: f64, notes: [2]f64, loud: f64 }
-	for t in ([]Tone{{"menu/move.wav", 0.04, {660, 660}, 0.25}, {"menu/select.wav", 0.12, {520, 780}, 0.35}}) {
+	for t in ([]Tone{{"tool/fire.wav", 0.24, {175, 52}, 0.72}, {"tool/burst.wav", 0.52, {86, 31}, 0.88}, {"menu/move.wav", 0.04, {660, 660}, 0.25}, {"menu/select.wav", 0.12, {520, 780}, 0.35}}) {
 		n := int(t.seconds * RATE)
 		out := make([dynamic]byte)
 		le :: proc(out: ^[dynamic]byte, v, size: int) { for k in 0 ..< size do append(out, byte(v >> uint(8 * k))) }
@@ -198,11 +245,20 @@ sounds :: proc(base: string) {
 		le(&out, 16, 4); le(&out, 1, 2); le(&out, 1, 2); le(&out, RATE, 4); le(&out, RATE * 2, 4); le(&out, 2, 2); le(&out, 16, 2)
 		append(&out, "data"); le(&out, n * 2, 4)
 		phase := 0.0
+		seed := u32(173)
+		rumble := 0.0
 		for i in 0 ..< n {
 			at := f64(i) / f64(n)
 			phase += t.notes[0 if at < 0.5 else 1] / RATE * math.TAU
 			shape := min(at * 20, 1) * (1 - at) * (1 - at)   // no click at either end
-			le(&out, int(math.round(math.sin(phase) * shape * t.loud * 32767)), 2)
+			sample := math.sin(phase)
+			if strings.has_prefix(t.name,"tool/") {
+				seed = seed*1664525 + 1013904223
+				hiss := f64(seed >> 16)/32768 - 1
+				rumble += (hiss-rumble)*0.12
+				sample = clamp(0.45*sample + 1.8*rumble + 0.45*hiss*(1-at), -1, 1)
+			}
+			le(&out, int(math.round(sample * shape * t.loud * 32767)), 2)
 		}
 		write(base, t.name, out[:])
 	}

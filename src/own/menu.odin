@@ -17,12 +17,15 @@ Page :: enum { Main, Maps, Settings, Pause, Walk }
 Map :: struct { name,title:string, shot:api.Handle }
 Session :: struct {
     hand:Hand,
+    launcher:Launcher,
+    flare:api.Handle,
+    barrels:[Tool]api.Handle,
     page:Page,
     selected,first:int,
     maps:[dynamic]Map,
     background,font,white,cursor:api.Handle,
     cue:int,
-    sounds:[2]i32,
+    sounds:[4]i32,
     x,y:f32,
     pointing:bool,
     message:string,

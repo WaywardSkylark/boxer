@@ -80,6 +80,8 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
         if err!=.None do return "no memory for it",.None
     }
     s.player,s.pitch,s.yaw,s.noclip,s.figure=m.player,m.pitch,m.yaw,m.noclip,m.figure
+    s.hand,s.launcher={mounted=riding(s)},{}
+    if o:=s.space.things; o!=nil do o.grab=nil
     if s.valley==nil do return
     // The grid tells only what changes, and it doesn't know what was active in the moment.
     move_cells(s,errors) or_return

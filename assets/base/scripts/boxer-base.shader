@@ -51,3 +51,13 @@ menu/cursor
 		alphaGen vertex
 	}
 }
+
+gfx/blast
+{
+    cull none
+    {
+        map gfx/blast.tga
+        blendFunc add
+        rgbGen vertex
+    }
+}

@@ -73,7 +73,7 @@ let_go :: proc(o:^Things) {
 }
 
 // After the walk: pushes what is in the way, then the things get their time.
-after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
+after :: proc(o:^Things,s:^move.State,input:move.Input,session:^Session=nil)->things.Error {
     if o.world==nil do return .None
     bodies:=&o.world.bodies
     o.struck.blow={}
@@ -95,7 +95,9 @@ after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
     steps:=o.left/1000
     o.left%=1000
     if steps>MOST_STEPS do steps,o.left=MOST_STEPS,0
+    if session!=nil && steps==0 do fly(session,input.ms,input.noclip)
     for i in 0..<steps {
+        if session!=nil do fly(session,(i+1)*input.ms/steps-i*input.ms/steps,input.noclip)
         player_before(o,s,i,steps,gentle)
         speed,_,_:=physics.motion_of(bodies,o.player)
         ride_before(o)
