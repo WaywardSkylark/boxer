@@ -19,6 +19,7 @@ odin build assets/make -thread-count:2 -out:build/make-assets
 build/make-assets files "$out/base" "$out/maps"
 cp -R assets/base/. "$out/base"
 cp -R assets/testmaps/. "$out/maps"
+cp -R assets/bodies "$out/maps/"
 odin build tools/valley -thread-count:2 -out:build/valley-models
 build/valley-models models "$out/maps"
 

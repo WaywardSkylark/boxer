@@ -3,6 +3,8 @@
 A person, an animal or a machine is one text file (JSON5: comments, and no quotes around names). `src/bodies` reads it and works out
 the rest. Metres, kilograms, newtons, watts, joules, degrees. **x is ahead, y left, z up.**
 
+The optional `pace` sets full forward speed in m/s (default 1.4). Reverse is limited to half that speed.
+
 **Write the body as it stands at ease.** That drawing is where every joint is at 0 degrees. A person has straight legs in it, a dog
 has bent ones. All places and directions are written in the same three axes, as drawn, never turned with the part.
 

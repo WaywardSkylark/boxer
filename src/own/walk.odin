@@ -127,20 +127,22 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     if pitch!=i16(cmd.angles.x) do h.angles.x=s.pitch
     if hold(s) do return
     mounted:=ride(s,h,cmd,ms)
-    hand_input(s,h,cmd.buttons&1!=0,cmd.buttons&8!=0,mounted)
+    follows:=following(s)
+    hand_input(s,h,cmd.buttons&1!=0,cmd.buttons&8!=0,mounted || follows)
     if mounted {
         s.hand.grab={}
         rockets(s,ms,true)
         return
     }
-    grab(s,h,ms)
+    if !follows do grab(s,h,ms)
     input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
         axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
+    if follows { input.axes={}; input.yaw=s.space.things.plans.live.yaw }
     things:=s.space.things
     if things!=nil do carry(things,&s.player,collision(&s.space))
     s.player=move.advance(s.player,input,collision(&s.space))
     rockets(s,ms,false)
-    animate(&s.figure,&s.player,s.yaw,s.noclip,ms)
+    animate(&s.figure,&s.player,input.yaw,s.noclip,ms)
     if things!=nil && after(things,&s.player,input,s)!=.None do s.valley.broken=true
 }
 
@@ -158,7 +160,10 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     daylight(s,h)
     axis:=move.axes(s.yaw,s.pitch)
     eye:=s.player.pos+move.Vec{0,0,move.eye(s.player)}
-    if riding(s) { eye=ride_eye(s,h,axis) }
+    if following(s) {
+        eye=plan_eye(s,axis)
+        if move.length(eye-s.player.pos)>48 do draw_figure(s,r) or_return
+    } else if riding(s) { eye=ride_eye(s,h,axis) }
     else if sh.enabled(h,"cg_thirdPerson") && s.space.world!=nil {
         head:=eye
         eye=behind(&s.space,head,axis)
@@ -166,6 +171,7 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
         if move.length(eye-head)>40 do draw_figure(s,r) or_return
     }
     draw_ride(s,r,riding(s) && !sh.enabled(h,"cg_thirdPerson")) or_return
+    draw_plan(s,r) or_return
     draw_grab(s,r) or_return
     draw_rockets(s,r) or_return
     fov:=clamp(sh.value(h,"cg_fov"),60,130)

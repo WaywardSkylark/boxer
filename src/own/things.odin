@@ -12,6 +12,7 @@ import "move"
 // What the walk has to do with the things of a map in cells: they stop the player, carry them and get pushed. The
 // walk itself knows nothing of it. Without a thing near, every trace gives exactly what it gave before.
 Things :: struct {
+    plans:Plans,
     grab:^Grab_State, // borrowed from the current hand
     world:^things.World, // nil in a map without cells
     player:physics.Handle, // follows the walk, so that crates don't fall through the player
@@ -65,6 +66,7 @@ carry :: proc(o:^Things,s:^move.State,space:move.Space) {
 }
 
 let_go :: proc(o:^Things) {
+    free_plans(&o.plans)
     drop_ride(&o.ride)
     if o.world==nil do return
     things.destroy(o.world)
@@ -102,7 +104,9 @@ after :: proc(o:^Things,s:^move.State,input:move.Input,session:^Session=nil)->th
         speed,_,_:=physics.motion_of(bodies,o.player)
         ride_before(o)
         grab_step(o,s)
+        plan_before(o)
         things.step(o.world) or_return
+        plan_after(o)
         ride_after(o)
         player_after(o,s,speed)
     }

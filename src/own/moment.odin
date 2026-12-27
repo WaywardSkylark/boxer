@@ -22,11 +22,15 @@ Moment :: struct {
     under:u64, // the number of what the player stood on, 0 for the ground
     under_at:move.Vec,
     struck:Struck,
+    plan:^Planned,
+    supports:[]u64,
     ride:^Ride, // the machine, a copy
 }
 
 forget_moment :: proc(m:^Moment) {
     things.forget_moment(&m.world)
+    drop_plan(m.plan)
+    delete(m.supports)
     drop_ride(&m.ride)
     m^={}
 }
@@ -37,8 +41,23 @@ save_moment :: proc(s:^Session)->string {
     if o:=s.space.things; o!=nil {
         ride,ok:=copy_ride(o.ride)
         if !ok do return "no memory for it"
+        plan,copied:=copy_plan(o.plans.live)
+        if !copied { drop_ride(&ride); return "no memory for it" }
+        supports:[]u64
+        if plan!=nil {
+            supports=make([]u64,len(plan.m.feet))
+            for foot,i in plan.m.feet do supports[i],_=physics.number_of(&o.world.bodies,foot.on)
+        }
         // A cell this near stays for the next KEPT-LOADED units of the way. One further off could go at the next step.
-        if things.save_moment(o.world,&m.world,s.player.pos,LOADED)!=.None { drop_ride(&ride); return "no memory for it" }
+        if things.save_moment(o.world,&m.world,s.player.pos,LOADED)!=.None {
+            drop_plan(plan)
+            delete(supports)
+            drop_ride(&ride)
+            return "no memory for it"
+        }
+        drop_plan(m.plan)
+        delete(m.supports)
+        m.plan,m.supports=plan,supports
         drop_ride(&m.ride)
         m.ride=ride
         m.left,m.under_at,m.struck=o.left,o.under_at,o.struck
@@ -64,6 +83,9 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
         ride,ok:=copy_ride(m.ride)
         if !ok do return "no memory for it",.None
         defer drop_ride(&ride)
+        plan,copied:=copy_plan(m.plan)
+        if !copied do return "no memory for it",.None
+        defer drop_plan(plan)
         under,_:=physics.number_of(&o.world.bodies,o.under)
         err:=things.go_back(o.world,&m.world,list[:])
         if err==.Damaged {
@@ -73,6 +95,11 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
         if err==.None {
             under,o.left,o.under_at,o.struck=m.under,m.left,m.under_at,m.struck
             o.ride,ride=ride,o.ride
+            o.plans.live,plan=plan,o.plans.live
+            o.plans.until=0
+            if live:=o.plans.live; live!=nil {
+                for &foot,i in live.m.feet do foot.on,_=physics.find(&o.world.bodies,m.supports[i])
+            }
         }
         o.player,_=physics.find(&o.world.bodies,PLAYER)
         o.under,_=physics.find(&o.world.bodies,under)
@@ -80,7 +107,7 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
         if err!=.None do return "no memory for it",.None
     }
     s.player,s.pitch,s.yaw,s.noclip,s.figure=m.player,m.pitch,m.yaw,m.noclip,m.figure
-    s.hand,s.launcher={mounted=riding(s)},{}
+    s.hand,s.launcher={mounted=riding(s) || following(s)},{}
     if o:=s.space.things; o!=nil do o.grab=nil
     if s.valley==nil do return
     // The grid tells only what changes, and it doesn't know what was active in the moment.

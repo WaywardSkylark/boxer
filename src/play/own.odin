@@ -97,12 +97,8 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.register(con,"callride",proc(con:^c.Console,args:[]string)->core.Kind {
         s:=&owner(con.host).own.session
         if len(args)==1 { own.call_button(s); return .None }
-        if len(args)==2 {
-            for name in ([]string{"hare","loader","finch","mule"}) {
-                if c.same(args[1],name) { own.call_button(s,name); return .None }
-            }
-        }
-        c.say(con,"Usage: callride [hare|loader|finch|mule]\n")
+        if len(args)==2 && own.call_button(s,strings.to_lower(args[1],context.temp_allocator)) do return .None
+        c.say(con,"Usage: callride [hare|loader|finch|mule|plan name]\n")
         return .None
     })
     c.register(con,"shiftgear",proc(con:^c.Console,args:[]string)->core.Kind {

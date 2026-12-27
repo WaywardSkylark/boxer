@@ -57,6 +57,20 @@ and `cg_grabThrow` (800 N·s) tune the pull and throw. Heavier objects drag.
 Use **R** or **Y** to call a machine. Try `cg_grabMass 1000` to right a
 fallen machine. Once mounted, the triggers control the machine again.
 
+### Walking a body from a plan
+
+In Blast Hall, press **T** or **D-pad up** to cycle past the four machines
+to the dog, human and spider. With the grab tool selected on foot, D-pad
+up still adjusts reach. Switch to the launcher first. The console commands
+`callride human`, `callride spider` and `callride dog` select a body directly.
+
+The camera follows the body while the player stays on foot. Use **W/S** or
+the left stick to walk ahead or back. Turn with **A/D**, the stick or the
+mouse. Press **E** or **X** to return to the player and use the tools.
+Aim at the trunk to grab or shove it. The legs find footholds but have no
+separate collision shapes. Press **E** or **X** again to follow, or **R**
+or **Y** to call a fresh upright body in front of the player.
+
 ### Package downloads
 
 Downloads start disabled. Set `cl_allowDownload 1` before connecting to a
