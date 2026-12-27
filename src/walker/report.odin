@@ -53,6 +53,7 @@ Joint_Report :: struct {
 	motor:     f64,       // what the motor gave
 	effort:    f64,       // the part of the most it can, 0 to 1
 	stopped:   bool,      // it is at one of its ends
+	hot:       f64,       // 0 to 1: there its motor only has the torque it can hold for ever
 }
 
 Foot_Report :: struct {
@@ -135,6 +136,7 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 			if joint != .Slide || !has.caught do j.motor = f64(state.motor) / unit
 			if motor.torque > 0 do j.effort = abs(j.motor) / motor.torque
 			j.stopped = state.low || state.high
+			j.hot = clamp(m.warm[i][joint].winding / HOT, 0, 1)
 		}
 	}
 
