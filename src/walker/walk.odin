@@ -488,6 +488,7 @@ tangent :: proc "contextless" (x: f64) -> f64 {return x * (1 + x * x / 3 + 2 * x
 // Local plane at the pad centre. A moving support advects the plane
 // until the predicted landing. Re-sample each tick as the target moves.
 // Retry past our own leg and sole without stepping through other bodies.
+// That passes three parts at most, and not two that overlap: with `group` none of its bodies counts.
 @(private)
 incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (grade: [3]f64, height: f64) {
 	grade, height, _ = surface_under(m, w, at, rest, metre)
@@ -495,11 +496,11 @@ incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f3
 }
 
 @(private)
-surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32, depth: f32 = 1) -> (grade: [3]f64, height: f64, ok: bool) {
+surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32, depth: f32 = 1, group: [2]u64 = 0) -> (grade: [3]f64, height: f64, ok: bool) {
 	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
 	skip: physics.Handle
 	for _ in 0 ..< 3 {
-		hit, found := physics.ray(w, from, {0, 0, -metre * depth}, skip)
+		hit, found := physics.ray(w, from, {0, 0, -metre * depth}, skip, group)
 		if !found do return
 		id, _ := physics.number_of(w, hit.body)
 		if id >= m.first && id < m.first + BODIES {
