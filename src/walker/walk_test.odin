@@ -422,3 +422,23 @@ cross_step :: proc(t: ^testing.T, height: f32) {
 	}
 	testing.expectf(t, false, "did not clear the %.2f m step upright", height)
 }
+
+// At these two phases the braking stride flattens the spring's bounce.
+// The foot used to swing back up instead of finishing its landing.
+@(test)
+finishes_the_braking_stride :: proc(t: ^testing.T) {
+	for ticks in ([2]int{462, 490}) {
+		y := Yard{d = HARE}
+		testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
+		defer physics.destroy(&y.w)
+		ground := [?]physics.Shape{{solid = physics.Box{{8192, 8192, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = 0.8}}
+		_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+		testing.expect_value(t, err, physics.Error.None)
+		at := [3]f32{0, 0, f32(height_over_ground(&y.d, 0.5)) * METRE}
+		testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {at, 1}, METRE, 0.5), physics.Error.None)
+		start := go(t, &y, {move = {1, 0}}, ticks)
+		testing.expectf(t, !start.fell && y.m.gait.speed.x == 2, "release at %d: %v", ticks, start)
+		stop := halt(t, &y)
+		testing.expectf(t, stop.far.x < 2.5, "release at %d: %v", ticks, stop)
+	}
+}
