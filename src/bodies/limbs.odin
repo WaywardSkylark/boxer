@@ -44,7 +44,7 @@ swing_limbs :: proc(m: ^Mover, b: ^Body, power: ^f64, dt: f64) {
 			goal = clamp(goal, l.turns[k].limits[0], l.turns[k].limits[1])
 			asked[k] = heavy[k] * (quick * quick * (goal - limb.angles[k]) + 2 * quick * (part * tilts - limb.spins[k]))
 		}
-		forces, shortens, got := pull(&l, asked, limb.angles, limb.spins, limb.held, dt)
+		forces, shortens, got := pull(&l, asked, springs_of(&l, limb), limb.spins, limb.held, dt)
 		for k in 0 ..< l.count {
 			is := clamp(limb.angles[k] + (limb.spins[k] + got[k] / heavy[k] * dt) * dt, l.turns[k].limits[0], l.turns[k].limits[1])
 			limb.spins[k] = (is - limb.angles[k]) / dt
