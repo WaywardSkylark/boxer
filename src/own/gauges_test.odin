@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package own
 
+import "core:fmt"
 import "core:testing"
 import "core:strings"
 import sh "../shell"
@@ -195,7 +196,21 @@ gauge_layout :: proc(t:^testing.T) {
         testing.expect(t,draw_gauges(d,h,&report,&state,true)==.None && !cap.outside)
         electric:=string(cap.glyphs[:cap.count])
         testing.expect(t,strings.contains(electric,"SPEED5.0m/sBATTERY84%"))
+        testing.expect(t,!strings.contains(electric,"GEAR") && !strings.contains(electric,"RPM"))
         testing.expect(t,!strings.contains(electric,"Compressor") && !strings.contains(electric,"Tank"))
+        for expected,i in ([4]string{"","1st","-","2nd"}) {
+            cap.count=0
+            c.set_number(&h.console,"cg_gauges",f32(min(i,2)))
+            shaft:=w.Shaft{speed=314.2,gear=1 if i>=2 else 0,shifts=0.1 if i==2 else 0.0}
+            testing.expect(t,draw_gauges(d,h,&report,&state,true,&shaft)==.None && !cap.outside)
+            letters:=string(cap.glyphs[:cap.count])
+            if i==0 {
+                testing.expect(t,cap.count==0)
+                continue
+            }
+            testing.expect(t,strings.contains(letters,fmt.tprintf("GEAR%sENGINERPM3000",expected)))
+            testing.expect(t,strings.contains(letters,"SPEED5.0m/sBATTERY84%"))
+        }
     }
 }
 

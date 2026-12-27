@@ -15,7 +15,7 @@ GAUGE_ALERT :: api.Color{1,0.64,0.25,1}
 GAUGE_TRACK :: api.Color{0.19,0.39,0.39,1}
 
 // Only the bars lag behind the report. Numbers, targets and stops are live.
-draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electric:=false)->core.Kind {
+draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electric:=false,shaft:^w.Shaft=nil)->core.Kind {
     gauge_update(state,gauge_mode(&h.console),now)
     if state.step==0 || d.r==nil || d.r.draw_stretch_pic==nil || d.scale<=0 do return .None
     n,avg:=&state.current,&state.smoothed
@@ -30,11 +30,21 @@ draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electr
             }
         }
     }
-    picture(d,d.s.white,288,588,704,108,GAUGE_INK) or_return
+    // Make room for two columns between the battery and the feet.
+    extra:=f32(176) if shaft!=nil else f32(0)
+    picture(d,d.s.white,288-extra,588,704+2*extra,108,GAUGE_INK) or_return
+    if shaft!=nil {
+        gears:=[w.GEARS]string{"1st","2nd","3rd"}
+        gear:="-" if shaft.shifts>0 else gears[shaft.gear]
+        text(d,484,598,23,"GEAR",GAUGE_LIGHT) or_return
+        text(d,484,627,34,gear) or_return
+        text(d,660,598,23,"ENGINE RPM",GAUGE_LIGHT) or_return
+        text(d,660,627,34,fmt.tprintf("%.0f",shaft.speed*60/(2*math.PI))) or_return
+    }
     names:=[4]string{"AIR","BATTERY","LEFT","RIGHT"}
     if electric do names[0]="SPEED"
     for label,i in names {
-        x:=308+176*f32(i)
+        x:=308+176*f32(i)+(-extra if i<2 else extra)
         ratio:f64
         reading:string
         if i==0 && electric {
