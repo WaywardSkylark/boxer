@@ -83,8 +83,13 @@ rides_there_and_back :: proc(t:^testing.T) {
         // A quarter to the left, at half speed: the view goes ahead and the machine comes after.
         play_on(t,s,h,180,forward=64,turn=0.5)
         play_on(t,s,h,420,forward=64)
-        nose:=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))
-        testing.expectf(t,!m.down && abs(nose-90)<8,"looks to %.0f degrees",nose)
+        // It swings with each step, so this is the middle of two seconds.
+        nose:=0.0
+        for _ in 0..<120 {
+            play_on(t,s,h,1,forward=64)
+            nose+=math.to_degrees(math.atan2(m.report.ahead.y,m.report.ahead.x))/120
+        }
+        testing.expectf(t,!m.down && abs(nose-90)<4,"looks to %.0f degrees",nose)
         play_on(t,s,h,900)
         testing.expect(t,m.report.stands)
         // Quickly round: the view waits for the machine.
