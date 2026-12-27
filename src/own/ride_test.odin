@@ -333,17 +333,30 @@ running_into_the_machine :: proc(t:^testing.T) {
     s:=&r.s
     m:=s.space.things.ride
     for k in 0..<8 {
-        way:=move.axes(f32(k)*45,0)[0]
-        foot:=m.report.feet[k%2].at // under its middle there is room to run through
-        s.player={pos=move.Vec{f32(foot.x),f32(foot.y),0}*METRE+{0,0,24.125}-way*200}
-        s.yaw=f32(k)*45
+        axis:=move.axes(f32(k)*45,0)
         lean:=f64(1)
-        for _ in 0..<150 { ride_on(t,s,h,1,forward=127); lean=min(lean,m.report.up.z) }
-        testing.expectf(t,!m.down,"it falls, from side %v",k)
-        log.infof("side %v: leans %.1f degrees, player at %.1f m",k,math.to_degrees(math.acos(min(lean,1))),move.length(s.player.pos-m.now[0].at)/METRE)
-        s.player={pos={600,600,24.125}}
-        ride_on(t,s,h,200)
-        testing.expect(t,m.report.stands)
+        met,held:=0,0 // pictures in which they touch it, and in which it is in their way
+        for beside in ([5]f32{-24,-12,0,12,24}) {
+            foot:=m.report.feet[k%2].at // under its middle there is room to run through
+            s.player={pos=move.Vec{f32(foot.x),f32(foot.y),0}*METRE+{0,0,24.125}-axis[0]*150+axis[1]*beside}
+            s.yaw=f32(k)*45
+            for i in 0..<70 {
+                ride_on(t,s,h,1,forward=127)
+                lean=min(lean,m.report.up.z)
+                if i>25 && move.length(s.player.velocity)<250 do held+=1
+                bodies:=&s.space.things.world.bodies
+                found:[16]physics.Touching
+                for c in found[:min(physics.touching(bodies,s.space.things.player,found[:]),len(found))] {
+                    if number,_:=physics.number_of(bodies,c.other);number>=MACHINE && number<MACHINE+walker.BODIES { met+=1; break }
+                }
+            }
+            testing.expectf(t,!m.down,"it falls, from side %v, %v beside",k,beside)
+            s.player={pos={600,600,24.125}}
+            ride_on(t,s,h,100)
+            testing.expect(t,m.report.stands)
+        }
+        testing.expectf(t,met+held>0,"side %v misses it",k)
+        log.infof("side %v: touches it in %v pictures, held up in %v, it leans %.2f degrees",k,met,held,math.to_degrees(math.acos(min(lean,1))))
     }
 }
 
