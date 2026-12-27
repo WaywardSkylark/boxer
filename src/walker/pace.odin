@@ -93,7 +93,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	end := press + (is - press) * grows
 	edge := -side * inner
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
-	apart := 2 * ((d.gait.apart if d.gait.apart > 0 else d.apart) - inner)
+	track := d.gait.apart if d.gait.apart > 0 else d.apart
+	apart := 2 * (track - inner)
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
 	least := 2 * inner + GAP
 	if d.toes != {} {
@@ -173,7 +174,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	if g.down {
 		between := (f.ankles[0] + f.ankles[1]) / 2
 		width := abs(linalg.dot(f.ankles[0] - f.ankles[1], left))
-		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * d.apart) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
+		ends := still && g.speed == 0 && g.turning == 0 && abs(width - 2 * track) < 0.25 && abs(linalg.dot(catch - between, ahead) - middle) < reach / 2
 		// What it went aside in the last two steps, as a left and a right one differ, against what it should have. In a turn the way ahead
 		// was a bit to the right of what is ahead now.
 		if d.gait.evens > 0 && g.was[1] != 0 {
