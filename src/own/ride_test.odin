@@ -453,6 +453,9 @@ keeps_the_seat_speed :: proc(t:^testing.T) {
     log.infof("thrown: %.2f m/s at height %.1f m",move.length(s.player.velocity)/METRE,s.player.pos.z/METRE)
     testing.expect(t,!m.on && m.down && move.length(s.player.velocity)>METRE)
     ride_on(t,s,h,240)
+    // They may have come down on one of its legs, but not in it: from there they can walk.
+    testing.expect(t,!trace(&s.space,s.player.pos,s.player.pos,{-15,-15,-24},{15,15,32}).solid && !in_machine(s.space.things,s.player.pos))
+    ride_on(t,s,h,60,forward=127)
     clear_of_it(t,s)
 }
 
