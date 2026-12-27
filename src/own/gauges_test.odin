@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package own
 
+import "core:fmt"
 import "core:testing"
 import "core:strings"
 import sh "../shell"
@@ -126,15 +127,20 @@ gauge_aim :: proc(t:^testing.T) {
 
 @(test)
 gauge_layout :: proc(t:^testing.T) {
-    Capture :: struct { width,height:f32, glyphs:[512]u8, count:int, outside:bool }
+    Capture :: struct { width,height:f32, glyphs:[512]u8, tint:api.Color, alert:[512]bool, count:int, outside:bool }
     cap:Capture
     r:=api.Calls{
         data=&cap,
-        set_color=proc(_:rawptr,_:^api.Color)->core.Kind {return .None},
+        set_color=proc(data:rawptr,color:^api.Color)->core.Kind {
+            out:=cast(^Capture)data
+            out.tint=color^
+            return .None
+        },
         draw_stretch_pic=proc(data:rawptr,x,y,width,height,u,v,u1,v1:f32,id:api.Handle)->core.Kind {
             out:=cast(^Capture)data
             if x<0 || y<0 || x+width>out.width || y+height>out.height do out.outside=true
             if id==1 {
+                out.alert[out.count]=out.tint==GAUGE_ALERT
                 out.glyphs[out.count]=u8(16*v)*16+u8(16*u)
                 out.count+=1
             }
@@ -195,7 +201,25 @@ gauge_layout :: proc(t:^testing.T) {
         testing.expect(t,draw_gauges(d,h,&report,&state,true)==.None && !cap.outside)
         electric:=string(cap.glyphs[:cap.count])
         testing.expect(t,strings.contains(electric,"SPEED5.0m/sBATTERY84%"))
+        testing.expect(t,!strings.contains(electric,"FUEL") && !strings.contains(electric,"GEAR") && !strings.contains(electric,"RPM"))
         testing.expect(t,!strings.contains(electric,"Compressor") && !strings.contains(electric,"Tank"))
+        for expected,i in ([4]string{"","1st","-","2nd"}) {
+            cap.count=0
+            c.set_number(&h.console,"cg_gauges",f32(min(i,2)))
+            levels:=[4]int{100,11,10,0}
+            shaft:=w.Shaft{fuel=f64(levels[i])*1000,speed=314.2,gear=1 if i>=2 else 0,shifts=0.1 if i==2 else 0.0}
+            testing.expect(t,draw_gauges(d,h,&report,&state,true,&shaft,100000)==.None && !cap.outside)
+            letters:=string(cap.glyphs[:cap.count])
+            if i==0 {
+                testing.expect(t,cap.count==0)
+                continue
+            }
+            fuel:=fmt.tprintf("FUEL%d%%",levels[i])
+            testing.expect(t,strings.has_prefix(letters,fuel))
+            for alert in cap.alert[:len(fuel)] do testing.expect(t,alert==(levels[i]<=10))
+            testing.expect(t,strings.contains(letters,fmt.tprintf("GEAR%sENGINERPM3000",expected)))
+            testing.expect(t,strings.contains(letters,"SPEED5.0m/sBATTERY84%"))
+        }
     }
 }
 

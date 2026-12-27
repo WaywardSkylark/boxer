@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package walker
 
+import "core:math/linalg"
 import "core:testing"
 import "../lib/physics"
 
@@ -69,4 +70,51 @@ mule_walks_on_wet_ground :: proc(t: ^testing.T) {
 	drive(t, "wet, 200 kg of cargo", loaded, false, 0.25)
 	drive(t, "wet, steering", MULE, true, 0.25)
 	// Not promised: at a grip of 0.15 it still falls, about 1 time in 10.
+}
+
+// The low gear is slower and takes the cargo up where the second one runs the engine down.
+@(test)
+mule_climbs_in_first_gear :: proc(t: ^testing.T) {
+	d := MULE
+	d.chassis[0].mass += 200
+	for up in ([]f32{0, 8}) {
+		y: Yard
+		bent_yard(t, &y, d, slope = {up, 0})
+		defer physics.destroy(&y.w)
+		y.m.order.gear = 0
+		go(t, &y, {}, 60)
+		r := go(t, &y, {move = {1, 0}}, 300)
+		slowest, had := 1.0, y.m.power.battery
+		for i := 0; i < 30 && !r.fell; i += 1 {
+			r = go(t, &y, {move = {1, 0}}, 10)
+			slowest = min(slowest, y.m.shaft.speed / d.shaft.cruise)
+		}
+		drain := (had - y.m.power.battery) / 5
+		testing.expectf(t, drain < 300, "%v degrees up: the dynamo doesn't keep up, %.0f W from the battery", up, drain)
+		speed := linalg.length(feel(&y.m, &y.w, &y.d, METRE).speed.xy)
+		testing.expectf(t, !r.fell && slowest > 0.8 && speed > 0.6 && speed < 1.05, "%v degrees up: fell %v, %.2f m/s, the engine down to %.2f", up, r.fell, speed, slowest)
+	}
+}
+
+// Standing, both triggers run the engine up and one turns it on the spot, once the engine has its turns.
+@(test)
+mule_answers_triggers_standing :: proc(t: ^testing.T) {
+	for side in ([][2]f64{{1, 1}, {1, 0}, {0, 1}}) {
+		y: Yard
+		bent_yard(t, &y, MULE)
+		defer physics.destroy(&y.w)
+		go(t, &y, {}, 120)
+		was := feel(&y.m, &y.w, &y.d, METRE)
+		r: Walked
+		early := false
+		for i := 0; i < 24 && !r.fell; i += 1 {
+			stood := !y.m.gait.walks
+			r = go(t, &y, {side = side}, 10)
+			early |= stood && y.m.gait.walks && y.m.shaft.speed < 0.7 * y.d.shaft.cruise
+		}
+		turned := linalg.dot(feel(&y.m, &y.w, &y.d, METRE).forward, was.left)
+		testing.expectf(t, !r.fell && !early, "%v: fell %v, stepped before the engine was ready %v", side, r.fell, early)
+		if side == 1 do testing.expectf(t, !y.m.gait.walks && y.m.shaft.speed > 1.1 * y.d.shaft.cruise, "both: walks %v, %.0f rad/s", y.m.gait.walks, y.m.shaft.speed)
+		else do testing.expectf(t, turned * (side.y - side.x) > 0.3, "%v: turned %.2f", side, turned)
+	}
 }

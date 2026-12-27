@@ -83,3 +83,45 @@ mule_answers_its_buttons :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, hurried > 1.05 * walked, "both triggers: %.2f instead of %.2f m/s", hurried / 8, walked / 8)
 }
+
+// Whatever the rider holds when the fuel ends, it stands before the engine dies. Dead, it stays up, and with fuel it walks again.
+@(test)
+mule_stands_when_the_tank_is_empty :: proc(t: ^testing.T) {
+	Case :: struct {starts, held: Wish, cargo: f64}
+	ahead := Wish{move = {1, 0}}
+	for way, k in ([?]Case{{ahead, {move = {1, 0}, side = 1}, 200}, {ahead, {move = {1, 0}, load = 1}, 200}, {{}, {load = 1}, 0}}) {
+		r: Ride
+		d := MULE
+		d.chassis[0].mass += way.cargo
+		bent_yard(t, &r.yard, d)
+		defer physics.destroy(&r.yard.w)
+		rides(t, &r, {}, 60)
+		rides(t, &r, way.starts, 200)
+		rides(t, &r, way.held, 60)
+		r.yard.m.shaft.fuel = 10 * d.shaft.watts
+		rides(t, &r, way.held, 600)
+		testing.expectf(t, !r.fell && !r.yard.m.gait.walks && r.yard.m.shaft.fuel > 0, "%d: fell %v, walks %v, %.0f J left", k, r.fell, r.yard.m.gait.walks, r.yard.m.shaft.fuel)
+		r.yard.m.shaft.fuel = 0
+		rides(t, &r, way.held, 120)
+		testing.expectf(t, !r.fell && r.yard.m.shaft.speed < 0.3 * d.shaft.idle, "%d: dead, fell %v, %.0f rad/s", k, r.fell, r.yard.m.shaft.speed)
+		r.yard.m.shaft.fuel = d.shaft.fuel
+		rides(t, &r, {}, 120)
+		rides(t, &r, ahead, 300)
+		testing.expectf(t, !r.fell && r.yard.m.gait.walks, "%d: with fuel again, fell %v, walks %v", k, r.fell, r.yard.m.gait.walks)
+	}
+}
+
+// Crouching at once as it sets off with cargo must not throw it, at whatever moment.
+@(test)
+mule_sets_off_crouched :: proc(t: ^testing.T) {
+	for start in 0 ..< 4 {
+		r: Ride
+		d := MULE
+		d.chassis[0].mass += 200
+		bent_yard(t, &r.yard, d)
+		defer physics.destroy(&r.yard.w)
+		rides(t, &r, {}, 60 + 10 * start)
+		rides(t, &r, {move = {1, 0}, load = 1}, 240)
+		testing.expectf(t, !r.fell && r.yard.m.gait.walks, "start %d: fell %v, walks %v", start, r.fell, r.yard.m.gait.walks)
+	}
+}

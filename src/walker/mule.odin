@@ -36,10 +36,10 @@ MULE :: Design {
 	shaft   = {
 		fuel = 10.8e6, watts = 12e3, idle = 94.2, rated = 314.2, fastest = 377, inertia = 0.05, drag = 4,
 		usable = 2, gears = {62, 50, 32}, shift = 0.25, train = 0.9, clutch = 2000, band = 3000, heavier = 10, cruise = 314.2,
-		levers = 0.85, dynamo = 2000, charges = 0.85,
+		paces = MULE_GEARS, levers = 0.85, dynamo = 4000, charges = 0.85,
 	},
 	cam     = {stiff = 4000, fastest = 25, calm = 0.4, gives = 0.85},
-	buttons = {boost = 0.12, bend = 0.5, crouched = 0.6, dip = 0.12, sinks = 0.45, push = 0.008, leap = 3, duration = 0.12, rises = 1.1, damping = 0.5, both = true},
+	buttons = {boost = 0.12, bend = 0.5, crouched = 0.6, dip = 0.12, sinks = 0.20, push = 0.008, leap = 3, duration = 0.12, rises = 1.1, damping = 0.5, both = true},
 	// The feet nearer to the middle than the hips: out there each step pushes sideways with a quarter of the weight, too much on wet ground.
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
 	gait    = {forward = 1.2, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.20, slides = 0.05},
@@ -48,4 +48,4 @@ MULE :: Design {
 // What changes with the gear: seconds for a step at 3000 turns a minute, and metres a second.
 // shortcut: third holds with motors at the joints only, the hip at 9 radians a second and the knee at 16. On the cranks it still
 // falls, more so in bends: `usable` leaves it out until then.
-MULE_GEARS :: [GEARS]struct {beat, forward: f64} {{0.62, 0.8}, {0.5, 1.2}, {0.32, 1.4}}
+MULE_GEARS :: [GEARS]Gear_Pace{{0.62, 0.8}, {0.5, 1.2}, {0.32, 1.4}}
