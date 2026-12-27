@@ -24,6 +24,10 @@ Foot :: struct {
 	hold:   V3,          // where `home` is, in the body it stands on
 	point:  V3,          // where it is in the own body, as drawn
 	speed:  V3,          // of that, in the air
+	ground: f64,         // its height where it stands or is going to
+	left:   f64,         // and where it stood last
+	aim:    V3,          // where it is going to, in the world
+	most:   f64,         // how high the ground under the trunk may be taken, or the leg doesn't reach down there
 	heel:   f64,         // radians a flat foot is tipped over its front edge
 	angles, spins: [TURNS]f64,
 	held:   [PULLS]f64,  // newton
@@ -61,7 +65,9 @@ Mover :: struct {
 	trim:    [2]f64,     // metres, learned: feet further back or to the side keep the speed
 	energy:  f64,
 	grip:    f64,        // of the ground. The caller says it
-	floor:   f64,
+	floor:   f64,        // the height of the ground under the trunk, of the plane through the feet
+	slope:   [2]f64,     // of that plane, along x and y of the world
+	climbs:  f64,        // metres a second, how fast that height changes for the trunk
 	fallen:  bool,
 	book:    Book,
 	stays, flies: f64,   // seconds, of the last step
@@ -159,6 +165,7 @@ start :: proc(m: ^Mover, w: ^physics.World, b: ^Body, first: u64, ground: V3, me
 		if off > 0.01 do return problem_of("%s: the leg can't stand, its foot stays %.0f mm away", b.bones[l.bones[l.links - 1]].name, off * 1000)
 		hit, found := physics.ray(w, units(t.at + foot.point + {0, 0, 0.2}, metre), units({0, 0, -1}, metre), t.body)
 		if !found do continue
+		foot.ground, foot.left = ground.z, ground.z
 		stand_on(w, &foot, hit.body, t.at + foot.point, metre)
 	}
 	return
@@ -322,6 +329,7 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 	t := trunk_of(m, w, metre)
 	if t.turn[2, 2] < 0.4 || t.at.z - m.floor < 0.45 * m.tall { m.fallen = true; return }
 	c := course_of(m, &t, wish, dt)
+	feel_ground(m, w, &t, &c, dt, metre)
 
 	at := math.atan2(c.ahead.y, c.ahead.x)
 	m.heading = at + clamp(math.remainder(m.heading + c.turns * dt - at, math.TAU), -0.4, 0.4)
@@ -489,11 +497,8 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	place := c.ahead * (l.home.x + c.from) + c.left * (l.home.y + clamp(c.beside, -0.6 * m.tall, 0.6 * m.tall))
 	place += linalg.cross(V3{0, 0, 1}, place) * (c.turns * until)
 	if c.walks > 0 do place = linalg.lerp(place, walk_to(m, w, t, c, i, until, metre), c.walks)
-	above := t.at + place + {0, 0, 0.3}
-	if hit, found := physics.ray(w, units({above.x, above.y, above.z}, metre), units({0, 0, -2 * m.tall - 0.5}, metre), t.body); found {
-		m.floor += (metres(hit.at, metre).z - m.floor) * 0.1
-	}
-	goal := place + {0, 0, (-c.high if c.flies > 0 else m.floor - t.at.z) + drop}
+	place = find_ground(m, w, t, c, i, place, until, metre)
+	goal := place + {0, 0, (foot.ground - m.floor - c.high if c.flies > 0 else foot.ground - t.at.z - m.climbs * until) + drop}
 	time := max(until, dt)
 	fall := t.speed.z - GRAVITY * min(time, max(c.flies, 0))
 	if c.flies <= 0 do goal.z += min(0.7 * max(until - 0.02, 0), 0.08 * m.tall)      // not along the ground
@@ -502,12 +507,12 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	whole := max(m.time[l.set] + time, dt)
 	if lifts := 0.55 * whole; time > lifts {
 		half := time - lifts
-		up := goal.z + min(0.3, 0.1 + 0.08 * abs(c.going)) * (m.tall + m.hips)
+		up := goal.z + max(foot.left - foot.ground, 0) + min(0.3, 0.1 + 0.08 * abs(c.going)) * (m.tall + m.hips)
 		drive_foot(m, b, l, foot, to_body * goal, to_body * pace, to_body * V3{0, 0, 1}, up, max(half, dt), time, power, dt)
 	} else do drive_foot(m, b, l, foot, to_body * goal, to_body * pace, {}, 0, 0, time, power, dt)
 
 	// Down?
-	under := c.flies <= 0 && until < 0.06 && t.at.z + (t.turn * foot.point).z < m.floor + drop - 0.005 && m.time[l.set] > 0.6 * whole && linalg.length((to_body * goal - foot.point).xy) < 0.1 * m.tall
+	under := c.flies <= 0 && until < 0.06 && t.at.z + (t.turn * foot.point).z < foot.ground + drop - 0.005 && m.time[l.set] > 0.6 * whole && linalg.length((to_body * goal - foot.point).xy) < 0.1 * m.tall
 	if until > 1.5 * dt && !under do return
 	world := t.at + t.turn * foot.point
 	hit, found := physics.ray(w, units(world + {0, 0, 0.3}, metre), units({0, 0, -0.3 - drop - 0.03 - (0.05 if c.flies <= 0 else 0)}, metre), t.body)
@@ -523,7 +528,7 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	stand_on(w, foot, hit.body, at, metre)
 	foot.heel = 0
 	foot.point = to_body * (at - t.at)
-	m.floor = metres(hit.at, metre).z
+	foot.ground, foot.left = at.z - drop, at.z - drop
 	if m.time[l.set] > 0.05 || m.lasts[l.set] == 0 do m.lasts[l.set] = c.stays
 	m.time[l.set] = 0
 	m.from[l.set] = linalg.dot(at - t.at, c.ahead) - l.home.x
@@ -674,7 +679,9 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 
 	// What the body should get: a push, and a torque around its centre.
 	push, torque: V3
-	up := linalg.normalize(V3{0, 0, GRAVITY} + c.left * c.gains.y + c.ahead * c.gains.x * 0.3 * (1 - c.walks))
+	// A broad body lies as the ground does, a narrow one stands upright on it.
+	lies := linalg.normalize(V3{-m.slope.x, -m.slope.y, 1}) if m.broad else V3{0, 0, 1}
+	up := linalg.normalize(lies * GRAVITY + c.left * c.gains.y + c.ahead * c.gains.x * 0.3 * (1 - c.walks))
 	lean := linalg.cross(t.turn * V3{0, 0, 1}, up)
 	quick := 0.5 / math.sqrt(hip / GRAVITY)
 	stiff, damps := 20 * quick * quick * 4, 5.5 * quick * 2
@@ -690,7 +697,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 	if !m.goes || still && both || c.flies <= 0 {
 		rise := m.floor + c.high - t.at.z
 		if !m.goes do rise = middle.z - drop_mean(m) + m.tall - t.at.z
-		push.z = m.mass * clamp(GRAVITY + 16 * quick * quick * 4 * rise - 5 * quick * 2 * t.speed.z, 1, 2 * GRAVITY)
+		push.z = m.mass * clamp(GRAVITY + 16 * quick * quick * 4 * rise - 5 * quick * 2 * (t.speed.z - (m.climbs if m.goes else 0)), 1, 2 * GRAVITY)
 		if m.goes {
 			gain := c.gains
 			push += (c.ahead * gain.x + c.left * (0.5 / c.stays * (m.speed.y - c.sideways) + gain.y)) * m.mass
@@ -839,7 +846,7 @@ drop_mean :: proc(m: ^Mover) -> (z: f64) {
 cross_with :: proc "contextless" (r: V3) -> M3 {return {0, -r.z, r.y, r.z, 0, -r.x, -r.y, r.x, 0}}
 
 // The matrix is the same across its diagonal and has no direction with nothing in it.
-@(private = "file")
+@(private)
 solve :: proc "contextless" (m: [$N][N]f64, y: [N]f64, n: int) -> (x: [N]f64) {
 	m, y := m, y
 	for i in 0 ..< n do for j in i + 1 ..< n {
