@@ -5,24 +5,24 @@ import "core:math"
 import "core:math/linalg"
 import "../lib/physics"
 
-// A leap out of the walk, from one foot to the other. Late in a step the standing leg pushes the machine off, through the middle of
-// all mass, so that nothing turns in the air. There its speed ahead stays as it is, and only the legs can be moved: the other foot
-// goes where the walk would want it for that speed, and comes down as the next standing one.
+// A leap out of the walk. As a step begins both feet are on the ground, one ahead and one behind: both legs push then, through the
+// middle of all mass, so that nothing turns in the air and nothing is thrown aside. In the air the speed ahead stays as it is, and
+// only the legs can be moved: both feet go where they would be as a step begins, for that speed. So the walk goes on from there.
 Hop_Def :: struct {
 	push:  f64,      // the force, times the weight. 0: it can't leap
-	rise:  f64,      // metres a second upwards: so fast the foot lets go. The height it leaps comes from this, however low it was before
-	off:   f64,      // from hip to ankle: at this length it lets go in any case. Before the knee is at its end, or that turns the machine
-	lands: f64,      // and this long is the leg that comes down
+	rise:  f64,      // metres a second upwards: so fast the feet let go. The height it leaps comes from this, however low it was before
+	off:   f64,      // from hip to ankle: at this length they let go in any case. Before the knee is at its end, or that turns the machine
+	lands: f64,      // metres from the ankles up to the hips as they come down
 }
 Hop :: struct {
 	wants: f64,      // 0 to 1: it will leap as soon as the step allows it
 	now:   enum u8 {Walks, Pushes, Flies, Lands},
 	time:  f64,      // since then
-	floor: f64,      // height of the ankle where it will land
+	floor: f64,      // height of the ankles where they will land
 	stood: [2]f64,   // how high the ankle is over the ground it stands on, and whether that is known
 	below: f64,      // metres the hips stay under their usual height: as low as it was when asked, and after it landed less and less
-	long:  f64,      // how far the ankle was below the hip as it let go
-	trails: [3]f64,  // where the foot that pushed was under its hip as it let go
+	long:  f64,      // how far the ankles were below the hips as they let go
+	from:  [LEGS][3]f64,   // and where each was from its hip
 }
 
 // Ask for one, 1 is as high as it can. Does nothing for a machine that isn't walking.
@@ -30,121 +30,115 @@ leap_off :: proc "contextless" (m: ^Machine, d: ^Design, how: f64) {
 	if d.hop.push > 0 && m.gait.walks && !m.gait.last && m.hop.now == .Walks do m.hop.wants = clamp(how, 0, 1)
 }
 
-// `beyond` is how far ahead and left of a foot that comes down the point should be where the machine would come to rest.
+// `beyond` is how far ahead and left of the foot in front the point should be where the machine would come to rest, and `behind` how
+// far behind and right of that the other foot is.
 @(private)
-leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2][3]f64, catch: [3]f64, beyond: [2]f64, rest, both, dt: f64, metre: f32) -> (poses: [LEGS]Pose, leaps: bool) {
-	EARLY :: 0.12          // seconds before the other foot would come down
+leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2][3]f64, catch: [3]f64, beyond, behind: [2]f64, dt: f64, metre: f32) -> (poses: [LEGS]Pose, leaps: bool) {
 	LONGEST :: 0.4         // seconds it may push
 	AWAY :: 0.05           // seconds a foot may still touch after it let go
-	LANDING :: 0.15        // seconds until the walk itself carries it again
-	CLEAR :: 0.08          // metres
-	RISES :: 0.15          // metres a second. Faster, the leg that landed throws it up again and the next one finds nothing to carry
+	LANDING := KNOB[0]     // seconds both legs carry, until the walk goes on
+	TUCK := KNOB[5]        // metres the feet are drawn up in the middle of the flight
+	LAG :: 0.03            // seconds a joint is behind where it is sent
 	WIDE :: 0.55           // metres from under the hip a foot may come down
+	RISES :: 0.15          // metres a second. Faster, the legs throw it up again and the next step finds nothing to carry
+	STIFF := KNOB[1]       // metres a second squared for each metre below its height
+	CALM := KNOB[2]        // and for each metre a second
 	l, g := &m.hop, &m.gait
 	if l.now != .Walks do l.time += dt
 	if l.wants == 0 do l.below = max(l.below - RISES * dt, 0)
 	other := 1 - g.stance
+	hips: [LEGS][3]f64
+	for &hip, i in hips do hip = f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
+	low := hips[g.stance].z - f.ankles[g.stance].z
 	if l.now == .Lands {
-		if l.time <= LANDING do return
+		if l.time <= LANDING {
+			g.time, g.off = 0, false
+			up := GRAVITY + STIFF * (d.gait.tall - l.below - low) - CALM * f.speed.z
+			return both_push(m, w, d, f, f.mass * clamp(up, 0.3 * GRAVITY, 3 * GRAVITY), metre), true
+		}
+		g.time = l.time * KNOB[3]
 		l^ = {below = l.below}
 	}
 	if l.wants == 0 do return
-	hips: [LEGS][3]f64
-	for &hip, i in hips do hip = f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
-	foot := f.ankles[g.stance]
 	if l.now == .Walks {
-		if l.below == 0 do l.below = max(d.gait.tall - (hips[g.stance].z - foot.z), 0)
-		if !g.off || g.leans || g.last || rest > EARLY || !m.record.stands[g.stance] do return
+		if l.below == 0 do l.below = max(d.gait.tall - low, 0)
+		if g.off || g.leans || g.last || !m.record.stands[0] || !m.record.stands[1] do return
 		l.now, l.time, l.floor = .Pushes, 0, f.ankles[g.stance].z
 	}
+	own := [2]u64{m.first, m.first + BODIES}
 	if l.now == .Pushes {
 		if l.time > LONGEST {
 			l^ = {below = l.below}
 			return
 		}
-		if !m.record.stands[g.stance] || f.speed.z > d.hop.rise * l.wants || linalg.length(hips[g.stance] - foot) > d.hop.off {
-			l.now, l.time, l.trails, l.long = .Flies, 0, foot - hips[g.stance], hips[g.stance].z - foot.z
+		if _, under, stood := surface_under(m, w, f.ankles[g.stance], 0, metre, group = own); stood do l.stood = {f.ankles[g.stance].z - under, 1}
+		long: f64
+		for hip, i in hips do long = max(long, linalg.length(hip - f.ankles[i]))
+		if f.speed.z < d.hop.rise * l.wants && long < d.hop.off && (m.record.stands[0] || m.record.stands[1]) {
+			g.time = 0
+			return both_push(m, w, d, f, f.mass * GRAVITY * d.hop.push, metre), true
 		}
+		l.now, l.time, l.long = .Flies, 0, low
+		for hip, i in hips do l.from[i] = f.ankles[i] - hip
 	}
-	if l.now == .Flies && l.time > AWAY {
-		if m.record.stands[other] {
-			// The next step has begun: this foot stands, the one that pushed swings.
-			g.stance, g.time, g.began, g.from = other, both, both, foot
-			g.off, g.down, g.slides, g.was = true, false, 0, {}
-			l.now, l.time, l.wants = .Lands, 0, 0
-			poses[other] = lands(m, w, d, f, d.gait.tall - l.below, metre)
-			poses[1 - other] = drawn_up(d, f, 1 - other, l.trails)
-			return poses, true
-		}
-		if m.record.stands[g.stance] {
-			l^ = {below = l.below}
-			return
-		}
+	if l.time > AWAY && (m.record.stands[0] || m.record.stands[1]) {
+		// The next step begins, on the same foot.
+		g.time, g.began, g.off, g.down, g.slides, g.was = 0, 0, false, false, 0, {}
+		l.now, l.time, l.wants, l.below = .Lands, 0, 0, max(d.gait.tall - low, 0)
+		return both_push(m, w, d, f, f.mass * GRAVITY, metre), true
 	}
 
-	// Low as it lets go, it lands on a leg that is as short.
-	long := min(d.hop.lands, l.long) if l.now == .Flies else d.hop.lands
+	// Low as it let go, it lands as low.
+	long := min(d.hop.lands, l.long)
 	falls := f.middle.z - l.floor - long
 	air := (f.speed.z + math.sqrt(max(f.speed.z * f.speed.z + 2 * GRAVITY * falls, 0))) / GRAVITY
-	to := catch + f.speed * air - level[0] * beyond.x - level[1] * beyond.y
-	m.record.foothold[other] = {to.x, to.y, l.floor}
-	// As much higher or lower as the ground is there. Seen in the last step already, as it was there as well.
-	own := [2]u64{m.first, m.first + BODIES}
-	_, under, stood := surface_under(m, w, foot, 0, metre, group = own)
-	if l.now == .Pushes && stood do l.stood = {foot.z - under, 1}
-	if _, there, found := surface_under(m, w, {to.x, to.y, foot.z}, air, metre, group = own); found && l.stood[1] > 0 {
+	// Evenly, a foot that hurries costs more than the leap.
+	part := clamp((l.time + LAG) / max(l.time + air, 0.05), 0, 1)
+	smooth := part * part * (3 - 2 * part)
+	feet: [LEGS][3]f64
+	feet[g.stance] = catch + f.speed * air - level[0] * beyond.x - level[1] * beyond.y
+	feet[other] = feet[g.stance] - level[0] * behind.x - level[1] * behind.y
+	// As much higher or lower as the ground is there.
+	if _, there, found := surface_under(m, w, {feet[g.stance].x, feet[g.stance].y, l.floor}, air, metre, group = own); found && l.stood[1] > 0 {
 		l.floor = there + l.stood[0]
 	}
-	// As it will hang under the hip then.
-	hangs := to - f.speed * air - hips[other]
-	hangs.z = 0
-	if far := linalg.length(hangs); far > WIDE do hangs *= WIDE / far
-	// Off the ground until the machine comes down: a foot that touches while the other one pushes trips it.
-	lowest := l.floor + (CLEAR if l.now == .Pushes || f.speed.z > 0 else 0)
-	hangs.z = max(hips[other].z - long, lowest) - hips[other].z
-	poses[other].speed = 3 if l.now == .Pushes else 12
-	poses[other].at = reaching(d, f, other, hips[other] + hangs, 0)
-	pose := &poses[g.stance]
-	if l.now == .Flies {
-		pose^ = drawn_up(d, f, g.stance, l.trails)
-		return poses, true
+	for &pose, i in poses {
+		m.record.foothold[i] = {feet[i].x, feet[i].y, l.floor}
+		// As it will hang under the hip then.
+		hangs := feet[i] - f.speed * air - hips[i]
+		hangs.z = 0
+		if far := linalg.length(hangs); far > WIDE do hangs *= WIDE / far
+		hangs.z = -long
+		hangs = l.from[i] + (hangs - l.from[i]) * smooth
+		hangs.z += 4 * TUCK * part * (1 - part)
+		pose.speed = 8
+		pose.at = reaching(d, f, i, hips[i] + hangs, 0)
 	}
-	pose^ = through_the_middle(m, w, d, f, g.stance, f.mass * GRAVITY * d.hop.push, metre)
 	return poses, true
 }
 
-// The leg that pushed stays behind: swung ahead in the air it would tip the machine on its nose.
+// Both legs push, together with this force upwards, and ahead and aside so that it goes through the middle of all mass. Past it by
+// what still turns and by what the chassis leans. The foot that is nearer to under the middle carries more.
 @(private = "file")
-drawn_up :: proc(d: ^Design, f: ^Feel, leg: int, trails: [3]f64) -> (pose: Pose) {
-	TUCK :: 0.15           // metres it is drawn up
-	hip := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart)
-	pose.speed = 6
-	pose.at = reaching(d, f, leg, hip + trails + {0, 0, TUCK}, 0)
-	return
-}
-
-// The leg takes the machine up again. What the ground pushes with jumps from step to step then, so it is planned and not measured.
-@(private)
-lands :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, tall: f64, metre: f32) -> Pose {
-	STIFF, CALM :: 60, 12     // metres a second squared for each metre, and for each metre a second
-	leg := m.gait.stance
-	hip := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart)
-	up := GRAVITY + STIFF * (tall - (hip.z - f.ankles[leg].z)) - CALM * f.speed.z
-	return through_the_middle(m, w, d, f, leg, f.mass * clamp(up, 0.3 * GRAVITY, 2.5 * GRAVITY), metre)
-}
-
-// One leg pushes with this force upwards, and ahead and aside so that it goes through the middle of all mass. Past it by what still
-// turns and by what the chassis leans.
-@(private = "file")
-through_the_middle :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, leg: int, up: f64, metre: f32) -> (pose: Pose) {
-	RIGHTS :: 300          // kg m² each second for each radian the chassis leans
+both_push :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, up: f64, metre: f32) -> (poses: [LEGS]Pose) {
+	RIGHTS := KNOB[4]      // kg m² each second for each radian the chassis leans
 	SOON :: 0.05           // seconds until nothing should turn
-	from := f.ankles[leg] - {0, 0, underside(d)} + f.forward * d.parts[.Foot].middle.x
+	LEAST :: 0.1           // of the force, on a foot that stands
+	at: [LEGS][3]f64
+	for &p, i in at do p = f.ankles[i] - {0, 0, underside(d)} + f.forward * d.parts[.Foot].middle.x
+	across := at[1] - at[0]
+	part := clamp(linalg.dot((f.at - at[0]).xy, across.xy) / max(linalg.dot(across.xy, across.xy), 1e-6), LEAST, 1 - LEAST)
+	if !m.record.stands[0] && m.record.stands[1] do part = 1
+	if !m.record.stands[1] && m.record.stands[0] do part = 0
+	from := at[0] + across * part
 	high := max(f.at.z - from.z, 0.5)
-	upright := (f.forward * (linalg.dot(f.spins, f.left) + RIGHTS * f.pitch) - f.left * (linalg.dot(f.spins, f.forward) + RIGHTS * f.roll)) / (SOON * high)
-	pose.speed, pose.free, pose.pushing = 3, m.has, true
 	force := [3]f64{0, 0, up}
 	force.xy = (f.at - from).xy * (up / high)
-	pose.torque = carrying(m, w, d, leg, from, force + upright, {}, metre)
+	force += (f.forward * (linalg.dot(f.spins, f.left) + RIGHTS * f.pitch) - f.left * (linalg.dot(f.spins, f.forward) + RIGHTS * f.roll)) / (SOON * high)
+	for &pose, i in poses {
+		pose.speed, pose.free, pose.pushing = 3, m.has, true
+		pose.torque = carrying(m, w, d, i, at[i], force * (part if i == 1 else 1 - part), {}, metre)
+	}
 	return
 }
+KNOB := [6]f64{.12, 60, 12, 1, 300, .06}

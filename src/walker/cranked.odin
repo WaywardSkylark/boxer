@@ -116,7 +116,12 @@ walks_cranked :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, i
 	most += (d.shaft.fastest - most) * hurry
 	o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
 	o.clutch, o.band = 0, 0
-	if g.walks && !g.leans && !g.last {
+	if m.hop.now != .Walks {
+		// The step has just begun. The cranks wait there until the feet are down again, and the engine can recover.
+		o.band = 1
+		most = d.shaft.fastest
+		o.throttle = clamp((most - m.shaft.speed) / 10, 0, 1)
+	} else if g.walks && !g.leans && !g.last {
 		// One leg's crank is half a turn behind the other's. The one ahead has to wait.
 		o.clutch = 1
 		ahead := round(m.cranks[g.stance].turn - m.cranks[1 - g.stance].turn - math.PI)
