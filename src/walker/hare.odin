@@ -65,7 +65,7 @@ HARE :: Design {
 		tuck_speed = 0.4, tuck_at = 0.46, tuck_to = 0.44,
 		forward = 0.14, dry_scale = 0.4, brake = 2100,
 	},
-	gait	= {forward = 2, back = 0.45, aside = 0.4, turning = 0.6, pull = 0.5, gaining = 0.33,
+	gait    = {forward = 2, back = 0.45, aside = 0.4, turning = 0.6, pull = 0.5, gaining = 0.33,
 		// Gravel holds about 0.67 times the load, wet earth 0.47. Neither
 		// reliably holds a braking step at 1.25 m/s².
 		braking = 0.5, firm_braking = 1.25, brake_from = 1.5, brake_ease = 0.75, brake_end = 0.25, brake_grip = 0.75,

@@ -7,17 +7,17 @@ import "../lib/physics"
 
 // Pressures include atmosphere. All times in seconds.
 Load_Def :: struct {
-	catch_force:				f64, // N per leg
-	min_pressure:			   f64, // Pa needed for the cylinder to help the motors
-	compression:				f64, // m of spring travel to aim for
-	valve:					  f64, // fraction open
+	catch_force:                f64, // N per leg
+	min_pressure:               f64, // Pa needed for the cylinder to help the motors
+	compression:                f64, // m of spring travel to aim for
+	valve:                      f64, // fraction open
 	catch_at, fill_at, stop_at: f64, // close catch, start filling, stop filling since press
-	vent, ease:				 f64, // vent under full grip, then ease off
-	push, landing:			  f64, // successive durations after release
-	tuck_speed:				 f64, // minimum upward speed in m/s
-	tuck_at, tuck_to:		   f64, // retract above this length, target length in m
-	forward, dry_scale:		 f64, // forward lean in m and its fraction without air
-	brake:					  f64, // slider damping on landing in N per m/s
+	vent, ease:                 f64, // vent under full grip, then ease off
+	push, landing:              f64, // successive durations after release
+	tuck_speed:                 f64, // minimum upward speed in m/s
+	tuck_at, tuck_to:           f64, // retract above this length, target length in m
+	forward, dry_scale:         f64, // forward lean in m and its fraction without air
+	brake:                      f64, // slider damping on landing in N per m/s
 }
 
 // Only the controller's memory. The actual charge is the work in the springs.
