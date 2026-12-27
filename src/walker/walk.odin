@@ -31,6 +31,7 @@ Gait_Def :: struct {
 	brake_grip:     f64,       // shear / normal load demonstrated on the ground
 	step_speed:     f64,       // approach speeds in metres a second
 	uphill, downhill: f64,
+	step_grade:      f64,      // maximum absolute rise per metre on either tread
 	step_min, step_max: f64,   // range of riser heights in metres
 	up_grade, down_grade: f64, // slow above this rise or fall per metre
 	fill_grade:     f64,       // above this grade help a short leg with air
@@ -122,23 +123,29 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	// descent needs an extra stride in reserve for the longer drop.
 	if want.x > min(d.gait.step_speed, d.gait.uphill, d.gait.downhill) {
 		foot := f.ankles[g.stance]
-		base, level := ledge(m, w, foot, 0, metre)
+		low, base, found_base := surface_under(m, w, foot, 0, metre)
+		on_tread := found_base && tread(d, low)
 		for distance in ([5]f64{0.5, 1.6, 2.8, 3.6, 4.0}) {
 			sample := foot + f.forward * distance
 			sample.z += 0.25
 			grade, z, found := surface_under(m, w, sample, 0, metre, 1.5)
 			if !found do continue
-			// Keep the heel above the lip through the swing. Shorten the
-			// approach as on a descent, letting the late extension land.
-			if level && grade == 0 && base - z > d.gait.step_min && base - z < d.gait.step_max {
-				want.x = min(want.x, d.gait.downhill)
-				break
-			}
-			if level && grade == 0 && distance <= 3.6 && z - base > d.gait.step_min && z - base < d.gait.step_max {
-				want.x = min(want.x, d.gait.step_speed)
-				break
-			}
+			// Use the downhill stride when descending towards a step.
+			// On a rising or crosswise approach shorten the step down.
 			rise := linalg.dot(grade, f.forward)
+			if on_tread && tread(d, grade) {
+				delta := step_height(m, w, foot, sample, low, grade, base, z, metre)
+				if -delta > d.gait.step_min && -delta < d.gait.step_max {
+					down := min(linalg.dot(low, f.forward), rise) < -abs(linalg.dot(low + grade, f.left)) / 2
+					want.x = min(want.x, d.gait.downhill if low == 0 && grade == 0 || down else d.gait.step_speed)
+					break
+				}
+				if distance <= 3.6 && delta > d.gait.step_min && delta < d.gait.step_max {
+					down := linalg.dot(low, f.forward) < -abs(linalg.dot(low, f.left))
+					want.x = min(want.x, d.gait.downhill if down else d.gait.step_speed)
+					break
+				}
+			}
 			if rise < -max(d.gait.down_grade, abs(linalg.dot(grade, f.left))) do want.x = min(want.x, d.gait.downhill)
 			if distance <= 2.8 && rise > d.gait.up_grade do want.x = min(want.x, d.gait.uphill)
 		}
@@ -282,12 +289,16 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 	// On a descent keep the swing level until the heel has cleared
 	// the crest. The usual late extension then finds the lower ground.
 	if linalg.dot(grade, ahead) < -abs(linalg.dot(grade, left)) do grade = {}
-	if grade != 0 do g.to.z = height + d.parts[.Foot].half.z - d.parts[.Foot].middle.z - d.ankle
+	if grade != 0 {
+		z := height + d.parts[.Foot].half.z - d.parts[.Foot].middle.z - d.ankle
+		// Don't pull the toe down early when the far tread is lower.
+		if !tread(d, grade) || z > foot.z - d.gait.step_max / 2 do g.to.z = z
+	}
 	slow := still && abs(linalg.dot(b.speed, ahead)) < SLOW
 	g.calm = min(g.calm + dt / CALMS, 1) if slow else 0
 	sway := side * math.lerp(sways(d, g.speed.x), QUIET, g.calm)
 	g.to = foothold(d, b, stands, LATE, g.to, on, over, {OVER * g.speed.x, g.speed.y + sway}, -side * BESIDE, grade)
-	riser := grade == 0 && step_around_edge(m, w, d, &g.to, foot, ahead, rest, metre)
+	riser := tread(d, grade) && step_around_edge(m, w, d, &g.to, foot, ahead, rest, metre)
 	to := g.to - ahead * middle
 	to.z -= middle * linalg.dot(grade, ahead)
 	// It can stand when the weight comes to rest in the middle between both feet, about as far apart as the hips are. Until
@@ -316,7 +327,7 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 			// Too early on the ground is a step too short, too late one that falls: then it reaches down.
 			// Raise the leading foot before reaching the step. The trailing
 			// toe starts next to the wall and must clear it even sooner.
-			trailing := g.step_up && grade == 0 && foot.z - g.from.z > 0.04
+			trailing := g.step_up && tread(d, grade) && foot.z - g.from.z > 0.04
 			if riser do at.z += 0.05 * (1 - half * half) + (to.z - foot.z) * (1 - smooth) * min(part * 3, 1)
 			if trailing do at.z += (foot.z - g.from.z) * (1 - smooth) * min(part * 4, 1)
 			at.z -= g.late * 2
@@ -434,12 +445,6 @@ incline :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f3
 }
 
 @(private)
-ledge :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32) -> (f64, bool) {
-	grade, height, found := surface_under(m, w, at, rest, metre)
-	return height, found && grade == 0
-}
-
-@(private)
 surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32, depth: f32 = 1) -> (grade: [3]f64, height: f64, ok: bool) {
 	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
 	skip: physics.Handle
@@ -462,23 +467,49 @@ surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, met
 	return
 }
 
+@(private)
+tread :: proc "contextless" (d: ^Design, grade: [3]f64) -> bool {
+	return linalg.dot(grade, grade) <= d.gait.step_grade * d.gait.step_grade
+}
+
+// Compare the two planes at the edge. For parallel treads the difference
+// is the same everywhere. If they tilt differently, narrow the interval
+// so a continuous change of slope cannot look like a step.
+@(private)
+step_height :: proc(m: ^Machine, w: ^physics.World, from, to, low, high: [3]f64, base, top: f64, metre: f32) -> f64 {
+	a, b := from, to
+	for _ in 0 ..< 4 {
+		if abs(linalg.dot(high - low, b - a)) < 0.02 do break
+		mid := (a + b) / 2
+		_, z, found := surface_under(m, w, mid, 0, metre)
+		if !found do return 0
+		if abs(z - base - linalg.dot(low, mid - from)) < 0.005 do a = mid
+		else do b = mid
+	}
+	edge := (a + b) / 2
+	return top - base - linalg.dot(low, edge - from) - linalg.dot(high, to - edge)
+}
+
 // Try the predicted centre first. When one end hangs over a riser,
 // try nearer places on either side, preserving the lateral balance.
 @(private)
 step_around_edge :: proc(m: ^Machine, w: ^physics.World, d: ^Design, target: ^[3]f64, foot, ahead: [3]f64, rest: f64, metre: f32) -> bool {
-	base, level := ledge(m, w, foot, 0, metre)
-	if !level do return false
+	low, base, found := surface_under(m, w, foot, 0, metre)
+	if !found || !tread(d, low) do return false
 	margin := d.parts[.Foot].half.x * 1.1 // leave a tenth beyond each end
 	for offset in ([9]f64{0, -0.09, 0.09, -0.18, 0.18, -0.27, 0.27, -0.36, 0.36}) {
 		at := target^ + ahead * offset
-		back, heel := ledge(m, w, at - ahead * margin, rest, metre)
-		front, toe := ledge(m, w, at + ahead * margin, rest, metre)
-		if !heel || !toe do return false
-		if front < base - d.gait.step_min do return false
+		rear, back, heel := surface_under(m, w, at - ahead * margin, rest, metre)
+		high, front, toe := surface_under(m, w, at + ahead * margin, rest, metre)
+		if !heel || !toe || !tread(d, rear) || !tread(d, high) do return false
+		front -= margin * linalg.dot(high, ahead)
+		back += margin * linalg.dot(rear, ahead)
+		delta := step_height(m, w, foot, at, low, high, base, front, metre)
+		if delta < -d.gait.step_min do return false
 		if abs(front - back) >= 0.005 do continue
-		if front - base >= d.gait.step_max do return false
+		if delta >= d.gait.step_max do return false
 		target.xy = at.xy
-		if front - base <= d.gait.step_min do return false
+		if delta <= d.gait.step_min do return false
 		target.z = foot.z + front - base
 		return true
 	}
