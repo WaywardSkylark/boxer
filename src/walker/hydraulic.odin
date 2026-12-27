@@ -31,7 +31,8 @@ Hydraulic :: struct {
 
 // Reserve BODIES + 1 numbers including the optional pallet. Its joint
 // uses the same number as the pallet in the separate joint table.
-build_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, first: u64, place: physics.Place, metre: f32) -> (err: physics.Error) {
+build_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, first: u64, place: physics.Place, metre: f32,
+	chassis: []physics.Shape = nil, payload: []physics.Shape = nil) -> (err: physics.Error) {
 	h^ = {oil = {shaft = d.energy}, target = oil_volume(&d.supply, d.pressure)}
 	frame := &d.frame
 	if .Knee not_in frame.has || .Slide in frame.has do return .Bad_Value
@@ -39,7 +40,7 @@ build_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, fir
 		if d.displacement[j] <= 0 do return .Bad_Value
 	}
 	if d.cargo.mass != 0 && d.ram <= 0 do return .Bad_Value
-	build(&h.body, w, frame, first, place, metre, frame.stands - frame.ankle) or_return
+	build(&h.body, w, frame, first, place, metre, frame.stands - frame.ankle, chassis) or_return
 	if d.cargo.mass == 0 do return
 	made: [BODIES+1]physics.Handle
 	n := bodies(&h.body)
@@ -52,7 +53,7 @@ build_hydraulic :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, fir
 	cargo := place
 	cargo.at += linalg.quaternion128_mul_vector3(place.turn, at)
 	h.lift = first + BODIES
-	made[n] = physics.create(w, {number = h.lift, kind = .Free, gravity = 1, place = cargo, shapes = shape[:]}) or_return
+	made[n] = physics.create(w, {number = h.lift, kind = .Free, gravity = 1, place = cargo, shapes = payload if len(payload) > 0 else shape[:]}) or_return
 	n += 1
 	physics.join(w, {number = h.lift, kind = .Slider, a = made[0], b = made[n-1], axis = {0,0,1}, on_a = at,
 		drive = {limited = true, high = f32(d.stroke)*metre}}) or_return
