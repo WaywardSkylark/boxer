@@ -635,12 +635,11 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 	power^ -= max(pay(m, b, l, foot, forces, shortens, dt), 0)
 }
 
-@(private = "file")
+@(private)
 Point :: struct {
 	leg:   int,
 	at:    V3,           // world
 	from:  V3,           // the centre
-	soft:  M3,           // how much push there an effort of the leg makes
 	push:  V3,
 	off:   bool,
 }
@@ -685,16 +684,6 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			p.leg = i
 			p.at = at + (c.ahead * s.x + c.left * s.y + {0, 0, s.z} if l.flat else 0)
 			p.from = p.at - t.centre
-			local := to_body * (p.at - t.at)
-			j := ways(l, &shapes[i], local)
-			hard := M3(0.02 / (weight * weight))
-			for k in 0 ..< l.count {
-				strong := l.strong[k][1 if linalg.dot(j[k], to_body * V3{0, 0, 1}) < 0 else 0]
-				strong = max(strong, 0.15 * max(l.strong[k][0], l.strong[k][1]))
-				v := t.turn * j[k] / strong
-				hard += linalg.outer_product(v, v)
-			}
-			p.soft = linalg.inverse(hard)
 		}
 	}
 	if legs == 0 do return
@@ -714,8 +703,8 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 	torque.z = m.inertia.z * (30 * quick * quick * math.remainder(m.heading - math.atan2(c.ahead.y, c.ahead.x), math.TAU) + 9 * quick * (c.turns - t.spin.z))
 	// More than legs can turn it with would only cost the push that carries it.
 	if size, most := linalg.length(torque), 0.25 * weight * hip; size > most do torque *= most / size
-	soft_push, soft_turn := V3{0.3, 0.3, 0.03} * weight, 0.04 * weight * hip
-	if m.broad do soft_push.xy = 0.03 * weight      // enough feet to push without tipping
+	soft_push, soft_turn := V3{0.3, 0.3, 0.08} * weight, 0.007 * weight * hip      // upright before high: who tips falls
+	if m.broad do soft_push.xy = 0.01 * weight      // enough feet to push without tipping
 
 	both := stand[0] && stand[1]
 	if !m.goes || still && both || c.flies <= 0 {
@@ -772,51 +761,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		if !m.broad do torque += c.left * (from.z * even - (x - gains) * push.z)
 	}
 
-	// Shared among the points so that all legs together strain least.
-	wanted := [6]f64{push.x, push.y, push.z, torque.x, torque.y, torque.z}
-	for round in 0 ..< 12 {
-		sum: [6][6]f64
-		for i in 0 ..< 3 {
-			sum[i][i] = soft_push[i] * soft_push[i]
-			sum[3 + i][3 + i] = soft_turn * soft_turn * 1
-		}
-		for &p in points[:count] do if !p.off {
-			r := cross_with(p.from)
-			a, b_, d := p.soft, r * p.soft, r * p.soft * linalg.transpose(r)
-			for i in 0 ..< 3 do for j in 0 ..< 3 {
-				sum[i][j] += a[i, j]
-				sum[3 + i][j] += b_[i, j]
-				sum[i][3 + j] += b_[j, i]
-				sum[3 + i][3 + j] += d[i, j]
-			}
-		}
-		x := solve(sum, wanted, 6)
-		again := false
-		for &p in points[:count] do if !p.off {
-			p.push = p.soft * (V3{x[0], x[1], x[2]} + linalg.cross(V3{x[3], x[4], x[5]}, p.from))
-			if p.push.z < 0 {
-				p.off, p.push = true, 0
-				again = true
-			}
-		}
-		if round == 0 && m.broad {
-			// Now it shows which way each joint has to turn: a leg weak that way gets less to do, the others more.
-			for &p in points[:count] do if !p.off {
-				l := &m.legs[p.leg]
-				j := ways(l, &shapes[p.leg], to_body * (p.at - t.at))
-				hard := M3(0.02 / (weight * weight))
-				for k in 0 ..< l.count {
-					v := t.turn * j[k]
-					strong := l.strong[k][1 if linalg.dot(v, p.push) < 0 else 0]
-					v /= max(strong, 0.02 * max(l.strong[k][0], l.strong[k][1]))
-					hard += linalg.outer_product(v, v)
-				}
-				p.soft = linalg.inverse(hard)
-			}
-			again = true
-		}
-		if !again do break
-	}
+	share_out(m, t, shapes[:], points[:count], push, torque, soft_push, soft_turn, dt)
 
 	budget := power
 	for &foot, i in m.feet do if foot.stands {
