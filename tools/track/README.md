@@ -38,10 +38,12 @@ build/track course hare only=4 starts=20 # the steps alone; 0 to 9 as in the tab
 Level, 15 degrees up, down and across, 30 cm steps (three up, three down, 3 m apart), 1 m gaps (1 m deep, 5 m between), loose stones up to 20 cm, wet,
 a bend, and shoves from the side (0.5 m/s of its whole weight within 0.2 s, every 2.5 s). Each has a world of its own and is entered at speed from the level.
 
-- `target=` sets only the lengths: the run-up is 0.8 x target² metres, at least 10, a section 6 s long, 20 to 90 m, the bend a third of the weight to the side. How fast
-  it really was is in the table.
+- `target=` sets only the lengths, up to 80 m/s: the run-up is 0.2 x target² metres, at least 10 (2.5 m/s more each second), the level 20 s long, the bend 12 s
+  or half a circle with a third of the weight to the side (1.5 km radius at 70), the others 6 s, 20 m at least. How fast it really was is in the table: **m/s** is the mean, **top** the fastest moment.
+- After the level the rider lets go; how far the worst start rolls on is in the line below. A fall there counts too.
+- **wide**: more than 12 m beside the way.
 - **falls a km** is over all metres in the section. A machine that falls at its beginning gets a huge number: it can't do it. **stuck**: 12 s without getting 2 m
-  further. **before**: it fell on the run-up already. Its last 1.5 m belong to the section, because the front legs are there first.
-- The judge reads only what is in `Seen`: place, speed, energy left, fallen. Another way of walking is one more `Judged`, as `ready` in course.odin makes one
-  for today's machines.
+  further. **before**: it fell on the run-up already. As far as its feet reach ahead (`front`) counts to the section already.
+- The judge reads only what is in `Seen`: place, speed, energy left, fallen; how many legs a body has is not its business. Another way of walking is one more `Judged`, as
+  `ready` in course.odin makes one for today's machines. More steps a second: `hz=240`.
 - The corners of the ground are sharp and nothing leads round them. The rider holds the stick ahead and steers along the line, it doesn't slow down.

@@ -16,6 +16,7 @@ import "../../src/walker"
 Seen :: struct { at,speed:[3]f64, energy:f64, fallen:bool }
 Judged :: struct {
     data:rawptr,
+    front:f64, // metres from its middle to its foremost foot as it stands: that far ahead it is on the new ground
     step:proc(data:rawptr,w:^physics.World,line:Course,stick,dt:f64)->bool, // it steers itself along the line, which begins at 0
     see:proc(data:rawptr,w:^physics.World)->Seen,
     shove:proc(data:rawptr,w:^physics.World,faster:[3]f64), // by so many metres a second, all at once
@@ -31,9 +32,11 @@ DRY,SLIPPERY :: 0.8,0.17
 SHOVE :: 0.5 // metres a second to the side, within a fifth of a second, every 2.5 seconds
 
 Tried :: struct {
-    end:enum { Through, Stuck, Fell, Before }, // Before: on the run-up already
+    end:enum { Through, Stuck, Fell, Before, Wide }, // Before: on the run-up already. Wide: it left the way
     metres,seconds,joules:f64, // in the section
-    at:f64, // how far into it, when it fell or stuck
+    top:f64, // metres a second at its fastest, along the ground
+    at:f64, // how far into it, when it didn't get through
+    stop:f64, // metres from letting go of the stick until it stands, on the level only. 0: it didn't
 }
 
 // The ground is boxes whose upper faces join, so its corners are sharp.
@@ -49,19 +52,25 @@ piece :: proc(g:^Ground,long:f64,pitch:=0.0,roll:=0.0,grip:=DRY) {
     g.z+=s*long
 }
 
+// Metres to get fast in, or to stop: 2.5 m/s each second.
+run_in :: proc(target:f64)->f64 { return max(0.2*target*target,10) }
+
 // Where the section begins and ends along the line.
-lay :: proc(w:^physics.World,kind:Section,before,long:f64,start:int)->(line:Course,from,to:f64) {
+lay :: proc(w:^physics.World,kind:Section,target:f64,start:int)->(line:Course,from,to:f64) {
+    before:=run_in(target)
+    long:=clamp(6*target,20,420)
     g:=Ground{x=-6}
     defer delete(g.shapes)
     from=before
     if kind==.Bend {
-        // As tight as a third of its weight to the side allows, at the speed the run-up is made for.
-        line={radius=max(before/2.6,8),run_up=before}
-        half:=f32(before+2*line.radius+50)*M
+        // A third of its weight to the side, at the speed the run-up is made for. Half a circle, or 12 seconds of it.
+        line={radius=max(target*target/3.27,8),run_up=before}
+        way:=min(math.PI*line.radius,max(12*target,30))
+        half:=f32(before+min(2*line.radius,way)+100)*M
         big:=[?]physics.Shape{{solid=physics.Box{{half,half,M}},place={at={0,0,-M},turn=1},friction=DRY}}
         _,err:=physics.create(w,{number=1,kind=.Fixed,place=physics.HERE,shapes=big[:]})
         check(err==.None,"ground",err)
-        return line,from,from+math.PI*line.radius
+        return line,from,from+way
     }
     piece(&g,before+6)
     #partial switch kind {
@@ -88,10 +97,11 @@ lay :: proc(w:^physics.World,kind:Section,before,long:f64,start:int)->(line:Cour
             piece(&g,5)
         }
     case .Wet: piece(&g,long,grip=SLIPPERY)
+    case .Level: piece(&g,clamp(20*target,20,1400))
     case: piece(&g,long)
     }
     to=g.x
-    piece(&g,40)
+    piece(&g,before+40)
     _,err:=physics.create(w,{number=1,kind=.Fixed,place=physics.HERE,shapes=g.shapes[:]})
     check(err==.None,"ground",err)
     if kind==.Stones {
@@ -112,9 +122,6 @@ lay :: proc(w:^physics.World,kind:Section,before,long:f64,start:int)->(line:Cour
     return
 }
 
-// A machine's legs are on the new ground before its middle is, so what falls that near counts there.
-FRONT :: 1.5 // metres
-
 judge :: proc(j:^Judged,w:^physics.World,kind:Section,line:Course,from,to,stick,dt:f64)->(r:Tried) {
     PATIENCE :: 12.0 // seconds for two metres
     seen:=j.see(j.data,w)
@@ -122,17 +129,19 @@ judge :: proc(j:^Judged,w:^physics.World,kind:Section,line:Course,from,to,stick,
     had,entered,moved,best:=0.0,0.0,0.0,0.0
     for n:=0;;n+=1 {
         s:=f64(n)*dt
-        _,along:=where_on(line,seen.at.xy)
+        left,along:=where_on(line,seen.at.xy)
         if !inside && along>=from do inside,entered,had=true,s,seen.energy
         if inside {
             r.metres,r.seconds,r.joules=clamp(along-from,0,to-from),s-entered,had-seen.energy
             r.at=r.metres
+            r.top=max(r.top,linalg.length(seen.speed))
         }
-        fell:=type_of(r.end).Fell if along>=from-FRONT else .Before
+        fell:=type_of(r.end).Fell if along>=from-j.front else .Before
         if seen.fallen { r.end=fell; return }
-        if along>=to do return
+        if abs(left)>WIDTH/2 { r.end=.Wide; return }
+        if along>=to do break
         if along>best+2 do best,moved=along,s
-        if s-moved>PATIENCE { r.end=.Stuck if along>=from-FRONT else .Before; return }
+        if s-moved>PATIENCE { r.end=.Stuck if along>=from-j.front else .Before; return }
         if kind==.Shoves && inside {
             EVERY,LASTS :: 2.5,0.2
             if t:=math.mod(s-entered,EVERY);t<LASTS-dt/2 {
@@ -143,6 +152,16 @@ judge :: proc(j:^Judged,w:^physics.World,kind:Section,line:Course,from,to,stick,
         if !j.step(j.data,w,line,stick,dt) { r.end=fell; return }
         seen=j.see(j.data,w)
     }
+    if kind!=.Level do return
+    let_go:=seen.at
+    for still,n:=0,0;f64(n)*dt<30;n+=1 {
+        if !j.step(j.data,w,line,0,dt) { r.end=.Fell; return }
+        seen=j.see(j.data,w)
+        if seen.fallen { r.end=.Fell; return }
+        still=still+1 if linalg.length(seen.speed)<0.3 else 0
+        if f64(still)*dt>=1 { r.stop=linalg.length(seen.at.xy-let_go.xy); return }
+    }
+    return
 }
 
 // ---- Today's machines
@@ -165,11 +184,13 @@ ready :: proc(k:^Walker_Ride,w:^physics.World,name:string,start:int,dt:f64)->Jud
     }
     return {
         data=k,
+        front=1.5,
         step=proc(data:rawptr,w:^physics.World,line:Course,stick,dt:f64)->bool {
             k:=cast(^Walker_Ride)data
             d:=design(&k.a)
             f:=walker.feel(body(&k.a),w,d,M)
             _,along:=where_on(line,f.at.xy)
+            if stick<=0 do return step(&k.a,w,{},dt,true)
             return step(&k.a,w,drives(body(&k.a),d,{course=line,stick=stick},&k.rider,&f,along,f.at.xy),dt,true)
         },
         see=proc(data:rawptr,w:^physics.World)->Seen {
@@ -192,7 +213,7 @@ COURSE_USAGE :: "usage: track course MACHINE [target=3] [starts=4] [stick=1] [on
 
 run_course :: proc(args:[]string) {
     check(len(args)>0,COURSE_USAGE)
-    Job :: struct { name:string, target,stick,long,dt:f64, sub:int, rides:[]Tried, kinds:[]Section, starts,next:int }
+    Job :: struct { name:string, target,stick,dt:f64, sub:int, rides:[]Tried, kinds:[]Section, starts,next:int }
     job:=Job{name=args[0],target=3,stick=1,sub=4,starts=4}
     count,only,hz:=2,-1,60.0
     for s in args[1:] {
@@ -210,8 +231,8 @@ run_course :: proc(args:[]string) {
         case: check(false,COURSE_USAGE)
         }
     }
-    check(job.target>0 && job.target<=40 && job.starts>0 && job.starts<=100 && job.stick>0 && job.stick<=1 && only<len(Section) && hz>=20 && hz<=960 && job.sub>0 && job.sub<=64 && count>0 && count<=64,COURSE_USAGE)
-    job.dt,job.long=1/hz,clamp(6*job.target,20,90)
+    check(job.target>0 && job.target<=80 && job.starts>0 && job.starts<=100 && job.stick>0 && job.stick<=1 && only<len(Section) && hz>=20 && hz<=960 && job.sub>0 && job.sub<=64 && count>0 && count<=64,COURSE_USAGE)
+    job.dt=1/hz
     kinds:[dynamic]Section
     for k in Section do if only<0 || int(k)==only do append(&kinds,k)
     job.kinds=kinds[:]
@@ -226,7 +247,7 @@ run_course :: proc(args:[]string) {
             w:physics.World
             check(physics.init(&w,{gravity={0,0,-9.8*M},metre=M,sub_steps=j.sub})==.None,"world")
             defer physics.destroy(&w)
-            line,from,to:=lay(&w,kind,run_up(j.target),j.long,start)
+            line,from,to:=lay(&w,kind,j.target,start)
             k:=new(Walker_Ride)
             defer free(k)
             machine:=ready(k,&w,j.name,start,j.dt)
@@ -236,23 +257,25 @@ run_course :: proc(args:[]string) {
     })
     for t in threads do thread.destroy(t)
 
-    fmt.printf("%s, stick %.1f, run-up %.0f m, %d starts\n",job.name,job.stick,run_up(job.target),job.starts)
-    fmt.println("section                through stuck fell before | metres | m/s  |  kW  | falls a km | fell or stuck at m")
+    fmt.printf("%s, stick %.1f, run-up %.0f m, %d starts\n",job.name,job.stick,run_in(job.target),job.starts)
+    fmt.println("section                through stuck fell before wide | metres | m/s   |  top  |  kW  | falls a km | ended at m")
     names:=NAMES
     all_metres,all_seconds:=0.0,0.0
     all_falls:=0
     for kind,i in kinds {
-        ends:[4]int
-        metres,seconds,joules:=0.0,0.0,0.0
+        ends:[5]int
+        metres,seconds,joules,top,stop:=0.0,0.0,0.0,0.0,0.0
         where_:=strings.builder_make(context.temp_allocator)
         for r in job.rides[i*job.starts:][:job.starts] {
             ends[int(r.end)]+=1
             metres,seconds,joules=metres+r.metres,seconds+r.seconds,joules+r.joules
-            if r.end==.Fell || r.end==.Stuck do fmt.sbprintf(&where_," %.0f",r.at)
+            top,stop=max(top,r.top),max(stop,r.stop)
+            if r.end!=.Through && r.end!=.Before do fmt.sbprintf(&where_," %.0f",r.at)
         }
-        fmt.printf("%-22s %6d %6d %4d %6d | %6.0f | %4.2f | %4.1f | %10.0f |%s\n",names[kind],ends[0],ends[1],ends[2],ends[3],metres,
-            metres/max(seconds,1e-9),joules/max(seconds,1e-9)/1e3,1000*f64(ends[2])/max(metres,1),strings.to_string(where_))
+        fmt.printf("%-22s %6d %6d %4d %6d %4d | %6.0f | %5.2f | %5.2f | %4.1f | %10.0f |%s\n",names[kind],ends[0],ends[1],ends[2],ends[3],ends[4],metres,
+            metres/max(seconds,1e-9),top,joules/max(seconds,1e-9)/1e3,1000*f64(ends[2])/max(metres,1),strings.to_string(where_))
+        if stop>0 do fmt.printf("%-22s it stops within %.1f m\n","",stop)
         all_metres,all_seconds,all_falls=all_metres+metres,all_seconds+seconds,all_falls+ends[2]
     }
-    fmt.printf("%-22s %27s | %6.0f | %4.2f |      | %10.0f |\n","all of it","",all_metres,all_metres/max(all_seconds,1e-9),1000*f64(all_falls)/max(all_metres,1))
+    fmt.printf("%-22s %32s | %6.0f | %5.2f |       |      | %10.0f |\n","all of it","",all_metres,all_metres/max(all_seconds,1e-9),1000*f64(all_falls)/max(all_metres,1))
 }
