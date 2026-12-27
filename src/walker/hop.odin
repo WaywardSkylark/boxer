@@ -23,7 +23,8 @@ Hop :: struct {
 	trails: [3]f64,  // where the foot that pushed was under its hip as it let go
 }
 
-// Ask for one, 1 is as high as it can. Does nothing for a machine that isn't walking.
+// Ask for one, 1 is as high as it can. Does nothing for a machine that isn't walking. It should have gone low and slower for a few
+// steps before, as with the button held: out of full stride it falls.
 leap_off :: proc "contextless" (m: ^Machine, d: ^Design, how: f64) {
 	if d.hop.push > 0 && m.gait.walks && !m.gait.last && m.hop.now == .Walks do m.hop.wants = clamp(how, 0, 1)
 }
@@ -31,23 +32,16 @@ leap_off :: proc "contextless" (m: ^Machine, d: ^Design, how: f64) {
 // `beyond` is how far ahead and left of a foot that comes down the point should be where the machine would come to rest.
 @(private)
 leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2][3]f64, catch: [3]f64, beyond: [2]f64, rest, both, dt: f64, metre: f32) -> (poses: [LEGS]Pose, leaps: bool) {
-	EARLY := HOPK[2]           // seconds before the other foot would come down
+	EARLY :: 0.12          // seconds before the other foot would come down
 	LONGEST :: 0.4         // seconds it may push
 	AWAY :: 0.05           // seconds a foot may still touch after it let go
-	LANDING := HOPK[5]     // seconds until the walk itself carries it again
+	LANDING :: 0.15        // seconds until the walk itself carries it again
 	WIDE :: 0.55           // metres from under the hip a foot may come down
 	l, g := &m.hop, &m.gait
-	l.time += dt
+	if l.now != .Walks do l.time += dt
 	other := 1 - g.stance
 	if l.now == .Lands {
-		if l.time <= LANDING && HOPK2[2] == 0 do return
-		if l.time <= LANDING {
-			// The other foot waits. Swinging at once it would tip the machine, or scrape along the ground.
-			g.began, g.from, g.off = g.time, f.ankles[other], true
-			poses[g.stance] = lands(m, w, d, f, d.gait.tall, metre)
-			poses[other] = drawn_up(d, f, other, l.trails)
-			return poses, true
-		}
+		if l.time <= LANDING do return
 		l^ = {}
 	}
 	if l.wants == 0 do return
@@ -90,19 +84,14 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	// As much higher or lower as the ground is there. Seen in the last step already, as it was there as well.
 	_, under, stood := surface_under(m, w, foot, 0, metre)
 	if l.now == .Pushes && stood do l.stood = {foot.z - under, 1}
-	if grade, there, found := surface_under(m, w, {to.x, to.y, foot.z}, air, metre); found && l.stood[1] > 0 {
-		_ = grade
+	if _, there, found := surface_under(m, w, {to.x, to.y, foot.z}, air, metre); found && l.stood[1] > 0 {
 		l.floor = there + l.stood[0]
 	}
 	// As it will hang under the hip then.
 	hangs := to - f.speed * air - hips[other]
 	hangs.z = 0
-	if l.now == .Pushes && HOPK2[3] > 0 {
-		// Moved aside while the other one pushes, it would tip the machine.
-		hangs += level[1] * linalg.dot(f.ankles[other] - hips[other] - hangs, level[1])
-	}
 	if long := linalg.length(hangs); long > WIDE do hangs *= WIDE / long
-	poses[other].speed = HOPK[1] if l.now == .Pushes else 12
+	poses[other].speed = 3 if l.now == .Pushes else 12
 	poses[other].at = reaching(d, f, other, hips[other] + hangs - {0, 0, d.hop.lands}, 0)
 	pose := &poses[g.stance]
 	if l.now == .Flies {
@@ -116,9 +105,10 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 // The leg that pushed stays behind: swung ahead in the air it would tip the machine on its nose.
 @(private = "file")
 drawn_up :: proc(d: ^Design, f: ^Feel, leg: int, trails: [3]f64) -> (pose: Pose) {
+	TUCK :: 0.15           // metres it is drawn up
 	hip := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart)
-	pose.speed = HOPK[4]
-	pose.at = reaching(d, f, leg, hip + trails + {0, 0, HOPK2[1]}, 0)
+	pose.speed = 6
+	pose.at = reaching(d, f, leg, hip + trails + {0, 0, TUCK}, 0)
 	return
 }
 
@@ -136,22 +126,14 @@ lands :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, tall: f64, m
 // turns and by what the chassis leans.
 @(private = "file")
 through_the_middle :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, leg: int, up: f64, metre: f32) -> (pose: Pose) {
-	SOON := HOPK[3]        // seconds until nothing should turn
-	MOST := HOPK2[0]       // of what the sideways motor has. The chassis hangs beside the leg: pushing harder, it would tip off it
+	RIGHTS :: 300          // kg m² each second for each radian the chassis leans
+	SOON :: 0.05           // seconds until nothing should turn
 	from := f.ankles[leg] - {0, 0, underside(d)} + f.forward * d.parts[.Foot].middle.x
 	high := max(f.at.z - from.z, 0.5)
-	upright := (f.forward * (linalg.dot(f.spins, f.left) + HOPK[0] * f.pitch) - f.left * (linalg.dot(f.spins, f.forward) + HOPK[0] * f.roll)) / (SOON * high)
+	upright := (f.forward * (linalg.dot(f.spins, f.left) + RIGHTS * f.pitch) - f.left * (linalg.dot(f.spins, f.forward) + RIGHTS * f.roll)) / (SOON * high)
 	pose.speed, pose.free, pose.pushing = 3, m.has, true
-	up := up
-	for _ in 0 ..< 2 {
-		force := [3]f64{0, 0, up}
-		force.xy = (f.at - from).xy * (up / high)
-		pose.torque = carrying(m, w, d, leg, from, force + upright, {}, metre)
-		most := MOST * d.joints[.Sideways].motor.torque
-		if abs(pose.torque[.Sideways]) <= most do break
-		up *= max(most / abs(pose.torque[.Sideways]), 0.5)
-	}
+	force := [3]f64{0, 0, up}
+	force.xy = (f.at - from).xy * (up / high)
+	pose.torque = carrying(m, w, d, leg, from, force + upright, {}, metre)
 	return
 }
-HOPK := [6]f64{300, 3, .12, .05, 6, .15}
-HOPK2 := [4]f64{.8, .15, 0, 0}

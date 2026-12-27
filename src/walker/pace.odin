@@ -105,7 +105,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		soon := growth(rate * max(rest, 0.1))
 		edge = clamp((step.y + before.y - side * (2 * d.apart - comes) - linalg.dot(catch - foot, left) * soon) / (1 - soon), -0.8 * d.toes[1].y, 0.8 * d.toes[1].y)
 	}
-	if poses, leaps := leaping(m, w, d, f, {ahead, left}, catch, {before.x + middle, before.y + g.leaves + side * comes}, rest, both, dt, metre); leaps do return poses
+	if legs, leaping := leaping(m, w, d, f, {ahead, left}, catch, {before.x + middle, before.y + g.leaves + side * comes}, rest, both, dt, metre); leaping do return legs
 	aside := edge + (linalg.dot(catch - foot, left) - edge) * grows
 	to := [2]f64{end - before.x - middle, aside - before.y - g.leaves - side * comes}
 	if to.y * -side < least do to.y = -side * least
