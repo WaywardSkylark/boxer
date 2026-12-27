@@ -27,10 +27,10 @@ walk_oil :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, wish: Wish
 
 	// Shorten the stride as the reserve falls from 85% to 35%.
 	// A moving lift needs its share even before the pressure drops.
-	height := clamp(height, 0, d.stroke)
+	target := clamp(height, 0, d.stroke)
 	command := wish
 	command.move *= 0.55 + 0.45 * clamp((h.oil.oil / h.target - 0.35) * 2, 0, 1)
-	if height > h.height + 0.01 do command.move *= 0.6
+	if target > h.height + 0.01 do command.move *= 0.6
 	poses := pace(m, w, &d.frame, &f, command, dt, metre)
 	n := 0
 	for pose, leg in poses {
@@ -59,7 +59,7 @@ walk_oil :: proc(h: ^Hydraulic, w: ^physics.World, d: ^Hydraulic_Def, wish: Wish
 		h.start[n] = f64(s.position / metre)
 		a := &h.asks[n]
 		a^ = {cylinder = {d.ram}, rail = .High}
-		a.speed = clamp(8 * (height - h.start[n]), -d.lift, d.lift)
+		a.speed = clamp(8 * (target - h.start[n]), -d.lift, d.lift)
 		a.urgency = abs(a.speed) * d.ram
 		n += 1
 	}
