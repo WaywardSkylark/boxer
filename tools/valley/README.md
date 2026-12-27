@@ -71,6 +71,7 @@ invisible (src/own/things_draw.odin). For physics the ground, the walls of house
 and the roofs are solid: the second model of a cell. A roof is the walk's own block, flat below, from its eaves up. Trunks are
 entries in the text (`cedar`, `broad_tree`, `fruit_tree`), boxes as large as what stops the walk; src/things hangs them on
 the ground's body, all copies share one shape, and they are no objects. Leaves and chimneys stop neither the player nor things.
+Where two pieces of the aqueduct's deck meet, the hidden faces between them are left out: a machine's foot stumbled on them.
 The counts `ground` (the whole
 second model), `rim` and `things` at the end of a line of the list say how much memory they need. A list without them has no things.
 

@@ -149,7 +149,7 @@ obstacle :: proc(v:^Valley,b:Block,tree:=false) {
     insert(v,id,lo,hi)
     if tree do return
     mesh:=&v.walls[cell_at(v,(lo+hi)/2)]
-    if b.slope==0 { box(mesh,.Wall,lo,hi,GREY,true); return }
+    if b.slope==0 { box(mesh,.Wall,lo,hi,GREY,true,b.joined); return }
     // The same solid as the walk's, flat below: its two gables and the five sides between them.
     y:=(lo.y+hi.y)/2
     eave:=hi.z-b.slope*(hi.y-y)
@@ -502,7 +502,7 @@ main :: proc() {
         if i<taken || (i>=posts && len(separate)<objects) { append(&separate,t); continue }
         half,height:=model(&mesh,t.kind,t.at)
         if t.kind<3 do append(&v.trees[cell_at(v,t.at)],t)
-        obstacle(v,{t.at+{-half,-half,-16},t.at+{half,half,height},0},t.kind<3)
+        obstacle(v,{lo=t.at+{-half,-half,-16},hi=t.at+{half,half,height}},t.kind<3)
         place(v,&mesh,t.at)
         far_tree(far_at(v,t.at),t.kind,t.at)
     }
@@ -528,9 +528,9 @@ main :: proc() {
     sky,_:=flush(v,&mesh)
     for &b in v.blocks do append(&b.surfaces,sky)
     clip:=i32(len(v.brushes))
-    for b in ([5]Block{{{-e-64,-e-64,a},{-e,e+64,c},0},{{e,-e-64,a},{e+64,e+64,c},0},{{-e,-e-64,a},{e,-e,c},0},
-        {{-e,e,a},{e,e+64,c},0},{{-e-64,-e-64,c},{e+64,e+64,c+64},0}}) {
-        insert(v,brush(v,b.lo,b.hi,.Clip),b.lo,b.hi)
+    for b in ([5][2]Point{{{-e-64,-e-64,a},{-e,e+64,c}},{{e,-e-64,a},{e+64,e+64,c}},{{-e,-e-64,a},{e,-e,c}},
+        {{-e,e,a},{e,e+64,c}},{{-e-64,-e-64,c},{e+64,e+64,c+64}}}) {
+        insert(v,brush(v,b[0],b[1],.Clip),b[0],b[1])
     }
     tree_nodes(v,{v.blocks,v.side,BLOCK*CELL,{-l.half,-l.half}},0,0,v.side,v.side)
     append(&v.models,bsp.Model{bounds={{f32(-e),f32(-e),f32(a)},{f32(e),f32(e),f32(c)}},
@@ -542,7 +542,7 @@ main :: proc() {
     for kind in 0..<KINDS {
         half,height:=model(&mesh,kind,{})
         first:=i32(len(v.brushes))
-        _,_,_=solid(v,{{-half,-half,-16},{half,half,height},0})
+        _,_,_=solid(v,{lo={-half,-half,-16},hi={half,half,height}})
         surface,count:=flush(v,&mesh)
         lo,hi:=extent(v,surface,count)
         append(&v.models,bsp.Model{{{f32(lo.x),f32(lo.y),f32(lo.z)},{f32(hi.x),f32(hi.y),f32(hi.z)}},surface,count,first,1})

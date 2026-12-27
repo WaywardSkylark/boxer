@@ -48,15 +48,15 @@ draw_ride :: proc(s:^Session,r:^api.Calls,inside:bool)->core.Kind {
         return r.add_entity(r.data,&e)
     }
     m:=o.ride
-    for i in 0..<walker.BODIES {
+    for i in 0..<walker.bodies(&m.machine) {
         p:=between(m,i,o.left)
-        if part:=walker.Part((i-1)%len(walker.Part)); i>0 && part==.Lower {
+        if i>0 && walker.part_of(&m.machine,i)==.Lower {
             // The rod that slides out of the upper leg.
             above:=between(m,i-1,o.left).at
             way:=above-p.at
             box(r,crate,{(above+p.at)/2,p.turn},{half={0.025,0.025,f64(move.length(way)/2/METRE)}},false) or_return
         }
-        if i>0 { box(r,crate,p,m.design.parts[walker.Part((i-1)%len(walker.Part))],false) or_return; continue }
+        if i>0 { box(r,crate,p,m.design.parts[walker.part_of(&m.machine,i)],false) or_return; continue }
         box(r,crate,p,m.design.chassis[0],true) or_return
         if !inside do box(r,crate,p,m.design.chassis[1],true) or_return // the rider
     }

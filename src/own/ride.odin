@@ -239,7 +239,8 @@ set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
     alone:=s.space
     alone.things=nil
     // Where it lies it isn't in its own way.
-    parts:[walker.BODIES]physics.Handle
+    has:[walker.BODIES]physics.Handle
+    parts:=has[:walker.bodies(&r.machine)]
     if r.here do for &p,i in parts do p,_=physics.find(&o.world.bodies,MACHINE+u64(i))
     room :: proc(s:^Session,alone:^Space,own:[]physics.Handle,at:move.Vec)->(ground:move.Vec,ok:bool) {
         t:=trace(alone,at+{0,0,METRE},at-{0,0,6*METRE},{-16,-16,0},{16,16,8})
@@ -257,11 +258,11 @@ set_up :: proc(s:^Session,r:^Ride,at:move.Vec)->bool {
     found:=false
     search: for far in ([4]f32{0,1.5,3,5}) do for k in 0..<8 {
         axis:=move.axes(f32(k)*45,0)
-        where_to,found=room(s,&alone,parts[:],at+axis[0]*(far*METRE))
+        where_to,found=room(s,&alone,parts,at+axis[0]*(far*METRE))
         if found do break search
     }
     if !found { r.refused=2000; return false }
-    if old.here do physics.remove_part(&o.world.bodies,parts[:])
+    if old.here do physics.remove_part(&o.world.bodies,parts)
     delete(old.kept) // when it was called from far off
     r^={design=old.design,home=old.home,yaw=old.yaw}
     up:=f32(walker.height_over_ground(&r.design,RODS))*METRE
@@ -286,14 +287,15 @@ there_or_not :: proc(s:^Session,r:^Ride) {
         far:=length2(middle_of(r)-s.player.pos)
         lost:=r.now[0].at.z<o.world.def.floor
         if far<FAR_OFF*1.2 && !lost do return
-        parts:[walker.BODIES]physics.Handle
+        has:[walker.BODIES]physics.Handle
+        parts:=has[:walker.bodies(&r.machine)]
         for &p,i in parts do p,_=physics.find(bodies,MACHINE+u64(i))
         if !lost {
-            data,err:=physics.save_part(bodies,parts[:])
+            data,err:=physics.save_part(bodies,parts)
             if err!=.None do return
             r.kept=data
         }
-        physics.remove_part(bodies,parts[:])
+        physics.remove_part(bodies,parts)
         r.here=false
         return
     }
@@ -384,7 +386,7 @@ in_machine :: proc(o:^Things,at:move.Vec)->bool {
 
 @(private="file")
 places :: proc(o:^Things,r:^Ride,out:^[walker.BODIES]physics.Place) {
-    for &p,i in out {
+    for &p,i in out[:walker.bodies(&r.machine)] {
         body,_:=physics.find(&o.world.bodies,MACHINE+u64(i))
         p,_=physics.place_of(&o.world.bodies,body)
     }

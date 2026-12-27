@@ -40,12 +40,13 @@ HARE_LEG_LIFT     :: Motor_Def{torque = 3000, fastest = 1.2, heat = 1200}
 HARE_LEG_SWING    :: Motor_Def{torque = 600, fastest = 3, heat = 1200}
 
 HARE :: Design {
+	has     = {.Sideways, .Turn, .Forward, .Slide, .Ankle},
 	power   = HARE_POWER,
 	chassis = {
 		{mass = 300, middle = {0, 0, 0.65}, half = {1.20, 0.25, 0.30}},
 		{mass = 80, middle = {0, 0, 1.12}, half = {0.25, 0.20, 0.17}},
 	},
-	parts   = {
+	parts   = #partial {
 		.Hip   = {mass = 25, middle = {0, 0, 0.35}, half = {0.12, 0.08, 0.08}},
 		.Yoke  = {mass = 25, middle = {0, 0, 0.12}, half = {0.08, 0.08, 0.12}},
 		.Upper = {mass = 30, middle = {0, 0, -0.35}, half = {0.06, 0.06, 0.32}},
@@ -55,7 +56,7 @@ HARE :: Design {
 	apart   = 0.35,          // as close as the chassis lets them: each step has to throw the weight from foot to foot
 	hip     = 0.35,
 	ankle   = 1.08,
-	joints  = {
+	joints  = #partial {
 		.Sideways = {HARE_HIP_SIDEWAYS, -0.35, 0.6},
 		.Turn     = {HARE_HIP_TURN, -0.6, 0.6},
 		.Forward  = {HARE_HIP_FORWARD, -1.2, 1.2},
@@ -76,7 +77,7 @@ HARE :: Design {
 		// reliably holds a braking step at 1.25 m/s².
 		braking = 0.5, firm_braking = 1.25, brake_from = 1.5, brake_ease = 0.75, brake_end = 0.25, brake_grip = 0.75, brake_grade = 0.05241,
 		step_grade = 0.05241, step_speed = 1.1, uphill = 1.4, downhill = 1.35, step_min = 0.03, step_max = 0.19,
-		up_grade = 0.07, down_grade = 0.05, fill_grade = 0.10, fill_rod = 0.57, refill_rod = 0.52,
+		up_grade = 0.04, down_grade = 0.05, fill_grade = 0.04, fill_rod = 0.57, refill_rod = 0.52,
 		lift = 0.11, rod = 0.555, strides = 0.065, sway = 0.47, slim = 0.35, carries = 0.61, lifts = 11.4},
 	run     = {forward = HARE_RUN_FORWARD, sideways = HARE_RUN_SIDEWAYS, pull = 0.5, fastest = 4, gaining = 1, braking = 1, from = 1.6, until = 1.2, walks = 1.5, over = {0.3, 0.8}, softly = 1.2,
 		air = {0.11, 0.18}, out = 0.25, rod = 0.53, lift = 0.15, changes = 0.3, slows = 0.13, enough = 0.45, rises = 1.5, steep = {0.055, 0.08}, looks = {7, 5}, slips = {0.15, 5}, shaky = {0.15, 0.8}, calms = 1.5, sees = 1.5, slower = {15, 20}, lean = {0, 0.03},

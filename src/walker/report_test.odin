@@ -7,6 +7,22 @@ import "core:slice"
 import "core:testing"
 import "../lib/physics"
 
+// Of all its bytes but those of joints that the machine doesn't have. So it stays the same when there are more kinds of joint.
+@(private = "file")
+checksum :: proc(r: ^Report, m: ^Machine) -> u64 {
+	all := slice.bytes_from_ptr(r, size_of(Report))
+	list := make([dynamic]u8, 0, len(all), context.temp_allocator)
+	from := 0
+	for &leg in r.legs do for &j, joint in leg.joints {
+		if joint in m.has do continue
+		at := int(uintptr(&j) - uintptr(r))
+		append(&list, ..all[from:at])
+		from = at + size_of(j)
+	}
+	append(&list, ..all[from:])
+	return hash.crc64_xz(list[:])
+}
+
 // Reads the machine while it walks on each ground, stops and falls over. The numbers have to agree with each other and with the
 // machine's own book, and looking changes nothing.
 @(test)
@@ -51,7 +67,7 @@ report_says_what_happens :: proc(t: ^testing.T) {
 		testing.expect(t, abs(out - (full - y.m.power.battery)) < 1e-3 * out)
 		testing.expect(t, slice.equal(slice.bytes_from_ptr(&y.m, size_of(Machine)), slice.bytes_from_ptr(&blind.m, size_of(Machine))))
 		if ground > 0.3 do testing.expectf(t, r.stands && !r.fallen, "stands %v, fallen %v", r.stands, r.fallen)
-		log.infof("ground %.2f: %d landings, up to %.2f m/s, slip up to %.2f m/s, checksum %x", ground, landings, hit, slips[i], hash.crc64_xz(slice.bytes_from_ptr(&r, size_of(Report))))
+		log.infof("ground %.2f: %d landings, up to %.2f m/s, slip up to %.2f m/s, checksum %x", ground, landings, hit, slips[i], checksum(&r, &y.m))
 	}
 	testing.expect(t, slips[2] > slips[0])
 

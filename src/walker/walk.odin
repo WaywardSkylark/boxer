@@ -124,6 +124,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
+	requested := want.x
 	// Share the look ahead between climbs, descents and risers. A
 	// descent needs an extra stride in reserve for the longer drop.
 	if want.x > min(d.gait.step_speed, d.gait.uphill, d.gait.downhill) {
@@ -172,6 +173,18 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	}
 	for &v, i in g.speed {
 		most := (d.gait.braking if v * (want[i] - v) < 0 else d.gait.gaining) * dt
+		// A shorter stride also shortens the rod the leg aims for.
+		// On a partial slowdown ease that change so the spring can
+		// keep lifting the weight into the next step. Leave the full
+		// braking rate available for a stop or an obstacle ahead.
+		if i == 0 && want.x == requested && requested > 0 && requested < v {
+			rate := d.gait.braking
+			// In a bend the outside leg also has to turn the weight.
+			// Change pace no faster than when gaining speed there.
+			if g.turning != 0 do rate = min(rate, d.gait.gaining)
+			floor := d.gait.brake_from if g.turning != 0 else d.gait.brake_ease
+			most = min(most, rate * max(v / d.gait.forward, floor / d.gait.forward) * dt)
+		}
 		if i == 0 && g.braking {
 			part := (v - d.gait.brake_end) / max(d.gait.brake_ease - d.gait.brake_end, 0.001)
 			most = math.lerp(d.gait.braking, d.gait.firm_braking, clamp(part, 0, 1)) * dt
@@ -432,6 +445,7 @@ reaching :: proc(d: ^Design, f: ^Feel, leg: int, to: [3]f64, turn: f64) -> (at: 
 	at[.Forward] = math.atan2(back, down - d.hip)
 	at[.Slide] = clamp(math.sqrt(back * back + (down - d.hip) * (down - d.hip)) - d.ankle, 0, d.power.stroke)
 	at[.Ankle] = -(f.pitch + at[.Forward])
+	if .Knee in d.has do bend(d, math.sqrt(back * back + (down - d.hip) * (down - d.hip)), f.pitch, &at)
 	return
 }
 

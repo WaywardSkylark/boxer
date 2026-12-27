@@ -23,7 +23,7 @@ Feel :: struct {
 }
 
 feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel) {
-	for i in 0 ..< BODIES {
+	for i in 0 ..< bodies(m) {
 		body, _ := physics.find(w, m.first + u64(i))
 		mass, centre, _ := physics.mass_of(w, body)
 		speed, spin, _ := physics.motion_of(w, body)
@@ -58,13 +58,13 @@ feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel
 	}
 	// All that turns, around the centre: the parts going around it, and each around itself.
 	spins: [3]f64
-	for i in 0 ..< BODIES {
+	for i in 0 ..< bodies(m) {
 		body, _ := physics.find(w, m.first + u64(i))
 		mass, centre, _ := physics.mass_of(w, body)
 		speed, spin, _ := physics.motion_of(w, body)
 		place, _ := physics.place_of(w, body)
 		spins += linalg.cross(in_metres(centre, metre) - f.at, in_metres(speed, metre) - f.speed) * f64(mass)
-		heavy := d.chassis[0] if i == 0 else d.parts[Part((i - 1) % len(Part))]
+		heavy := d.chassis[0] if i == 0 else d.parts[part_of(m, i)]
 		h := heavy.half * heavy.half
 		around := [3]f64{h.y + h.z, h.x + h.z, h.x + h.y} * (f64(mass) / 3)      // of a box. The rider is counted into the frame
 		for k in 0 ..< 3 {
@@ -93,7 +93,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 	// Where the machine would come to rest if it stood on that point, from the ankles. The feet have to press beyond it.
 	high := max(f.at.z - ankles.z, 0.5)
 	going := linalg.dot(f.at - ankles, f.forward) + linalg.dot(f.speed, f.forward) * math.sqrt(high / GRAVITY)
-	reach := foot.half.x - foot.half.z
+	reach := foot.half.x if d.flat else foot.half.x - foot.half.z
 	press := clamp(going + BACK * (going - foot.middle.x), foot.middle.x - reach, foot.middle.x + reach)
 	// The feet roll sideways, so there the legs lean against it.
 	aside := linalg.dot(f.at - ankles, f.left) + linalg.dot(f.speed, f.left) * math.sqrt(high / GRAVITY)
@@ -109,7 +109,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 	}
 	for &pose, i in poses {
 		leg := m.power.legs[i]
-		load := d.power.spring * (leg.rod - leg.length)
+		load := d.power.spring * (leg.rod - leg.length) if .Knee not_in m.has else on_foot(m, w, i, metre)
 		pose.at[.Sideways] = is[i][.Sideways] - mean[.Sideways] + clamp(ASIDE * (aside - over) - over / high, -0.3, 0.3)
 		pose.at[.Turn] = is[i][.Turn] - mean[.Turn]
 		pose.speed = 3
@@ -119,6 +119,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 			pose.at[.Forward] = -lean - f.pitch
 			pose.at[.Ankle] = lean
 			pose.at[.Sideways], pose.at[.Turn] = 0, 0
+			if .Knee in m.has do bend(d, d.stands, f.pitch, &pose.at)
 			continue
 		}
 		pose.free = {.Forward, .Ankle, .Slide}
@@ -127,6 +128,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 		lift := UPRIGHT * f.roll + UPRIGHT_SLOW * f.rolling
 		pose.torque[.Slide] = -lift if i == 0 else lift
 		pose.torque[.Ankle] = press * load
+		if .Knee in m.has do hold_up(m, w, d, i, f.mass * GRAVITY, pose.torque[.Slide], metre, &pose)
 	}
 	return
 }

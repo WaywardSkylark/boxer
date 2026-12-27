@@ -28,7 +28,8 @@ side_trials :: proc(t: ^testing.T) {
 // change of momentum of the whole leg, its weight and the foot load.
 leg_motion :: proc(y: ^Yard) -> (momentum, mass: [LEGS]f64) {
 	for i in 0 ..< LEGS {
-		for part in Part {
+		for joint in y.m.has {
+			part := Part(joint)
 			body, _ := physics.find(&y.w, body_number(&y.m, i, part))
 			kg, _, _ := physics.mass_of(&y.w, body)
 			speed, _, _ := physics.motion_of(&y.w, body)

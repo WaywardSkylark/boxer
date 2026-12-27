@@ -43,7 +43,7 @@ hold :: proc(t: ^testing.T, y: ^Yard, steps: int, seen: ^Seen) {
 		testing.expect_value(t, before(&y.m, &y.w, &y.d, &poses, DT, METRE), physics.Error.None)
 		testing.expect_value(t, physics.step(&y.w, DT), physics.Error.None)
 		after(&y.m, &y.w, &y.d, DT, METRE)
-		for i in 0 ..< JOINTS {
+		for i in 0 ..< joints(&y.m) {
 			state, _ := physics.state_of(&y.w, y.m.first + u64(i))
 			if f64(state.apart) / METRE > seen.open do seen.open, seen.joint = f64(state.apart) / METRE, u64(i)
 		}
@@ -64,7 +64,7 @@ size_and_mass_are_the_table :: proc(t: ^testing.T) {
 	yard(t, &y, 0.5)
 	defer physics.destroy(&y.w)
 	mass := f32(0)
-	for i in 0 ..< BODIES {
+	for i in 0 ..< bodies(&y.m) {
 		body, ok := physics.find(&y.w, y.m.first + u64(i))
 		m, _, _ := physics.mass_of(&y.w, body)
 		testing.expect(t, ok && m > 0)
