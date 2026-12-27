@@ -11,10 +11,17 @@ Charge :: struct {
 	recovery: f64, // time left for takeoff and landing
 	ahead:    f64, // forward stick at release
 	dry:      bool,
+	bleeding: bool,
+	vented:   f64,
 }
 
 loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, metre: f32, f: ^Feel, poses: ^[LEGS]Pose) -> bool {
 	c := &m.charge
+	if c.bleeding {
+		poses^ = stand(m, w, d, metre)
+		let_down(m, dt, poses)
+		return true
+	}
 	if wish.load <= 0 && c.held > 0 {
 		c^ = {recovery = 1.1, ahead = clamp(wish.move.x, 0, 1)}
 	}
@@ -65,14 +72,31 @@ loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64,
 		leg := m.power.legs[i]
 		// Motors squat against the locked rods. The catches then hold
 		// the sliders while the rods advance inside them under pressure.
-		pose.order = {lock = true, catch = c.held >= 0.18}
-		if !pose.order.catch do pose.torque[.Slide] -= d.joints[.Slide].motor.torque
+		pose.order = {lock = true, catch = 1 if c.held >= 0.18 else 0}
+		if pose.order.catch == 0 do pose.torque[.Slide] -= d.joints[.Slide].motor.torque
 		pose.torque[.Ankle] = press * max(0, m.record.load[i])
 		if !c.dry && c.held >= 0.06 && c.held < 0.95 && leg.rod - leg.length < 0.24 {
 			pose.order.fill = 0.85
 			// Do not unlock until the air can hold the rod where it is.
-			if pose.order.catch && rod_at(&d.power, Leg{air = leg.air}, leg.length) >= leg.rod do pose.order.lock = false
+			if pose.order.catch > 0 && rod_at(&d.power, Leg{air = leg.air}, leg.length) >= leg.rod do pose.order.lock = false
 		}
 	}
 	return true
+}
+
+// A missing rider is different from a rider releasing the button. Keep the
+// sliders braked while air and spring pressure fall together. Relock the rods
+// at the shorter length before easing off the brakes.
+cancel_load :: proc(m: ^Machine) {
+	if m.charge.held > 0 do m.charge = {bleeding = true}
+}
+
+let_down :: proc(m: ^Machine, dt: f64, poses: ^[LEGS]Pose) {
+	c := &m.charge
+	if !c.bleeding do return
+	c.vented += dt
+	for &pose in poses {
+		pose.order = {empty = 1, lock = c.vented > 0.1, catch = clamp((0.35 - c.vented) / 0.25, 0, 1)}
+	}
+	if c.vented >= 0.35 do c^ = {}
 }

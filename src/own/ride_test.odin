@@ -232,3 +232,36 @@ hold_moveup_then_land :: proc(t:^testing.T) {
     play_on(t,s,h,400,forward=127)
     testing.expect(t,m.on && !m.down && m.machine.gait.walks)
 }
+
+@(test)
+leave_loaded_ride :: proc(t:^testing.T) {
+    for thrown in ([2]bool{false,true}) {
+        r,h:=begin(t)
+        defer end(r,h)
+        s:=&r.s
+        m:=s.space.things.ride
+        s.player.pos=m.now[0].at+{0,-70,0}
+        s.player.pos.z=24.125
+        play_on(t,s,h,30,button=true)
+        for _ in 0..<65 {
+            m.count=0
+            testing.expect(t,ride(s,h,{upmove=127},16))
+        }
+        testing.expect(t,m.on && m.report.legs[0].caught && m.report.load>0.5)
+        // Keep the machine upright to isolate the ejection from the impact.
+        if thrown { m.down=true; m.lying=THROWN+1 }
+        floor:=m.report.feet[0].at.z
+        peak:=0.0
+        for i in 0..<120 {
+            play_on(t,s,h,1,button=i==0 && !thrown)
+            peak=max(peak,min(m.report.feet[0].at.z,m.report.feet[1].at.z)-floor)
+        }
+        testing.expectf(t,!m.on && peak<0.02,"thrown %v, feet rose %.3f m",thrown,peak)
+        for leg in m.report.legs do testing.expect(t,!leg.caught && leg.pressure<1.01e5)
+        if thrown {
+            play_on(t,s,h,1,button=true)
+            play_on(t,s,h,120)
+            testing.expect(t,!m.on && !m.down && m.report.stands && m.report.load==0)
+        } else do testing.expect(t,m.report.stands)
+    }
+}

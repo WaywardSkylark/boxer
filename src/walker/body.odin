@@ -133,7 +133,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		if joint == .Slide {
 			speeds[i] /= f64(metre)
 			m.fast[leg] = poses[leg].lift
-			if poses[leg].order.catch do continue
+			if poses[leg].order.catch > 0 do continue
 			if m.fast[leg] do motors[i] = d.swings
 			if .Slide in poses[leg].free do asked[i] = poses[leg].torque[.Slide]
 			if poses[leg].lift do asked[i] = math.copy_sign(motors[i].torque, poses[leg].at[joint] - f64(state.position / metre))
@@ -170,8 +170,8 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 				drive.motor = {mode = .Position, wish = f32(poses[leg].at[joint]) * metre, fastest = f32(motors[i].fastest) * metre, most = f32(most[i]) * metre}
 			}
 			// A friction brake asks for zero speed up to its rated force.
-			if orders[leg].catch {
-				drive.motor = {mode = .Speed, most = CATCH_FORCE * metre}
+			if orders[leg].catch > 0 {
+				drive.motor = {mode = .Speed, most = f32(min(1, orders[leg].catch) * CATCH_FORCE) * metre}
 			}
 		} else {
 			pose := &poses[leg]
