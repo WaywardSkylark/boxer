@@ -45,29 +45,36 @@ bird_goes :: proc(t: ^testing.T, ways: []Bird_Way) {
 bird_walks :: proc(t: ^testing.T) {
 	bird_goes(t, {{"full", {move = {1, 0}}, 0}, {"half", {move = {0.5, 0}}, 0}, {"backwards", {move = {-1, 0}}, 0}, {"left", {move = {0, 1}}, 0}, {"on the spot", {look = {1, 0}}, 0}, {"full, turning", {move = {1, 0}, look = {-1, 0}}, 0}})
 }
-// Not here, as it still falls about once in five: full speed, pushed back.
 @(test)
 bird_walks_on_when_pushed :: proc(t: ^testing.T) {
-	bird_goes(t, {{"full, pushed left", {move = {1, 0}}, {0, 40, 0}}, {"full, pushed right", {move = {1, 0}}, {0, -40, 0}}, {"backwards, pushed on", {move = {-1, 0}}, {-40, 0, 0}}, {"slanting, pushed ahead", {move = {0.7, -0.7}}, {40, 0, 0}}, {"turning, pushed left", {move = {1, 0}, look = {-1, 0}}, {0, 40, 0}}})
+	bird_goes(t, {{"full, pushed ahead", {move = {1, 0}}, {40, 0, 0}}, {"full, pushed back", {move = {1, 0}}, {-40, 0, 0}}, {"full, pushed left", {move = {1, 0}}, {0, 40, 0}}, {"full, pushed right", {move = {1, 0}}, {0, -40, 0}}, {"backwards, pushed on", {move = {-1, 0}}, {-40, 0, 0}}, {"slanting, pushed ahead", {move = {0.7, -0.7}}, {40, 0, 0}}, {"turning, pushed left", {move = {1, 0}, look = {-1, 0}}, {0, 40, 0}}})
 }
 
-// From walking to rest, and from there everything else goes as before.
+// Off at once where it was set down or has just landed, to rest, and from there everything else goes as before.
 @(test)
-bird_leaps_after_walking :: proc(t: ^testing.T) {
-	y: Yard
-	bent_yard(t, &y, FINCH)
-	defer physics.destroy(&y.w)
-	go(t, &y, {move = {1, 0.3}}, 200)
-	halt(t, &y)
-	go(t, &y, {load = 0.6}, 60)       // deeper, and `go` takes it for a fall
-	testing.expect(t, y.m.placed.deep > 0.5)
-	flew := false
-	for _ in 0 ..< 90 {
-		go(t, &y, {}, 1)
-		flew |= y.m.placed.does == .Flies
+bird_walks_and_leaps_in_turn :: proc(t: ^testing.T) {
+	for late in ([]int{0, 10}) {
+		y: Yard
+		bent_yard(t, &y, FINCH)
+		defer physics.destroy(&y.w)
+		go(t, &y, {}, late)
+		for leap in 0 ..< 2 {
+			r := go(t, &y, {move = {1, 0.3}}, 240)
+			testing.expectf(t, !r.fell && y.m.gait.walks, "it fell on walk %d", leap + 1)
+			if r.fell do break
+			halt(t, &y)
+			go(t, &y, {load = 1}, 60)
+			testing.expect(t, y.m.placed.deep > 0.8)
+			flew := false
+			for _ in 0 ..< 45 {
+				go(t, &y, {}, 1)
+				flew |= y.m.placed.does == .Flies
+			}
+			testing.expect(t, flew)
+		}
+		r := go(t, &y, {}, 270)              // after a crooked landing it needs a few steps
+		testing.expect(t, !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
 	}
-	r := go(t, &y, {}, 120)
-	testing.expect(t, flew && !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
 }
 
 // Hot motors can't hold the deepest crouch. It comes up again and doesn't tip over.
