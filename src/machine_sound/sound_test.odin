@@ -6,6 +6,7 @@ import "core:log"
 import "core:math"
 import "core:slice"
 import "core:testing"
+import "../walker"
 
 RATE :: 22050
 STEP_LONG :: 367          // samples
@@ -158,5 +159,27 @@ quiet_when_it_stands_and_never_clips :: proc(t: ^testing.T) {
 		step(&s, h)
 		render(&s, out)
 		for &p in pcm do for x in p do testing.expect(t, abs(int(x)) <= 32000)
+	}
+}
+
+@(test)
+non_air_drives :: proc(t: ^testing.T) {
+	d:walker.Design
+	r:walker.Report
+	for i in 0..<3 {
+		s:=make(RATE)
+		if i==1 do r.flow.used=0.0005
+		if i==2 {
+			d.joints[.Hock].motor.fastest=14
+			r.flow={}
+			r.legs[0].joints[.Hock].speed=5
+		}
+		h:=hear(&r,&d)
+		testing.expect(t,h.no_air && h.compressor==0)
+		step(&s,h)
+		pcm:[Place][STEP_LONG]i16
+		render(&s,{.Left=pcm[.Left][:],.Right=pcm[.Right][:],.Body=pcm[.Body][:]})
+		testing.expect(t,(pcm[.Body]!={}) == (i==1))
+		testing.expect(t,(pcm[.Left]!={}) == (i==2))
 	}
 }
