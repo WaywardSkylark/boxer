@@ -532,3 +532,34 @@ off_and_struck :: proc(t:^testing.T) {
         if beside do testing.expect(t,got>0.3*METRE && most<=MOST_FROM_BLOWS+1)
     }
 }
+
+// The view follows the leg's share of the turn, including the time it
+// takes to straighten. Looking with the stick stays independent.
+@(test)
+steer_with_a_foot :: proc(t:^testing.T) {
+    r,h:=ride_begin(t)
+    defer ride_end(r,h)
+    s:=&r.s
+    m:=s.space.things.ride
+    s.player.pos=m.now[0].at-{64,0,0}
+    s.player.pos.z=24.125
+    ride_on(t,s,h,1,button=true)
+    testing.expect(t,m.on)
+    from:=s.yaw
+    ride_on(t,s,h,360,forward=76)
+    testing.expect_value(t,s.yaw,from)
+    testing.expect_value(t,m.machine.assist.turn,0)
+    h.triggers={0,1}
+    a:=h.angles.y
+    ride_on(t,s,h,150,forward=76)
+    testing.expect(t,s.yaw-from>25 && abs(h.angles.y-a-(s.yaw-from))<0.01)
+    h.triggers={}
+    ride_on(t,s,h,150,forward=76)
+    bent:=s.yaw
+    ride_on(t,s,h,120,forward=76)
+    testing.expect(t,m.on && !m.down && abs(s.yaw-bent)<0.01)
+    nose:=math.to_degrees(math.atan2(m.machine.gait.heading.y,m.machine.gait.heading.x))
+    testing.expectf(t,abs(nose-f64(bent))<1,"view %.3f, heading %.3f",bent,nose)
+    ride_on(t,s,h,60,forward=76,turn=-0.25)
+    testing.expect(t,abs(s.yaw-bent+15)<0.01)
+}

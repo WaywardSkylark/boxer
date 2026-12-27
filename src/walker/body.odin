@@ -35,6 +35,7 @@ Design :: struct {
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
 	run:                     Run_Def,
+	assist:                  Assist_Def,
 	load:                    Load_Def,
 	damping:                 f64,                // of the slider: newton for each metre a second
 	grip:                    f64,
@@ -45,6 +46,7 @@ Machine :: struct {
 	power: Power,
 	gait:  Gait,
 	run:   Run,
+	assist: Assist,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
 	charge: Charge,
