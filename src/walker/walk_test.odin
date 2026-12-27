@@ -553,3 +553,28 @@ settles_downhill :: proc(t: ^testing.T) {
 		testing.expectf(t, quiet == 60 && peak < 12, "release at %d: %d quiet ticks, peak tilt %.2f", release, quiet, peak)
 	}
 }
+
+// Two phases of the stride that lost the next landing after speeding up
+// from half stick. Keep steering through the first second of acceleration.
+@(test)
+changes_walking_speed :: proc(t: ^testing.T) {
+	for ticks, i in ([2]int{713, 768}) {
+		y: Yard
+		yard(t, &y, 0.5, 0, 0.8)
+		defer physics.destroy(&y.w)
+		first := stored(&y.m.power, &y.d.power)
+		full := Wish{move = {1, 0}}
+		wish := full
+		if i == 0 do wish.look.x = 1
+		testing.expect(t, !go(t, &y, full, ticks).fell)
+		testing.expect(t, !go(t, &y, wish, 60).fell)
+		wish.move.x = 0.5
+		slow := go(t, &y, wish, 120)
+		testing.expect(t, !slow.fell && slow.last < 1.7)
+		wish.move.x = 1
+		testing.expect(t, !go(t, &y, wish, 60).fell)
+		back := go(t, &y, full, 180)
+		testing.expectf(t, !back.fell && back.last > 1.8, "after %d ticks: %v", ticks, back)
+		testing.expect(t, missing(&y.m.power, &y.d.power, first) < 1e-9)
+	}
+}
