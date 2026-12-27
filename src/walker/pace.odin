@@ -26,6 +26,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	SLOWER, SLOWEST :: 0.7, 0.2            // where a foot slides it goes on with this part of its speed, but no slower than so many metres a second
 	TRIES :: 0.02                          // and gains so much of it a second
 	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
+	BEARS :: 0.4                           // under this part of its share a foot gets less of the hip's torque: just come down it would be thrown aside, and the machine falls
 	LEVELS :: 0.001                        // metres of difference in height that still are level ground
 	GAP :: 0.05                            // metres between two soles, at least
 	// In a step shorter than this the foot goes on evenly and starts sooner: its fastest moment would be too much for the hip.
@@ -153,6 +154,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		pose.speed = 3
 		pose.free = {.Forward, .Ankle, .Sideways, .Turn}
 		share, load := carries[leg], m.record.load[leg]
+		level := f.mass * share * clamp(load / max(BEARS * share * f.mass * GRAVITY, CARRIES), 0, 1)
 		hip := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart) + f.axes[2] * d.hip
 		knee := f.middle + f.axes[1] * (d.apart if leg == 0 else -d.apart)
 		ankle := f.ankles[leg]
@@ -162,9 +164,9 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		lever := linalg.dot(hip - ankle, f.left) - on - (linalg.dot(f.at - ankle, f.left) - on) * above
 		under := ankle + ahead * press
 		tips := linalg.dot(f.middle - under, f.forward) - linalg.dot(f.at - under, f.forward) * (f.middle.z - ankle.z) / max(f.at.z - ankle.z, 0.5)
-		pose.torque[.Forward] = (LEVEL * f.pitch + STEADY * f.pitching) * f.mass * share - tips * load
-		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * f.mass * share + lever * load
-		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * f.mass * share
+		pose.torque[.Forward] = (LEVEL * f.pitch + STEADY * f.pitching) * level - tips * load
+		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * level + lever * load
+		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * level
 		if leg == g.stance {
 			pose.torque[.Sideways] *= eases
 			pose.torque[.Turn] *= eases
