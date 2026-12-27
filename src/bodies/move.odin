@@ -538,6 +538,9 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 @(private = "file")
 drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up: V3, high, half, time: f64, power: ^f64, dt: f64) {
 	wants: V3
+	// Never to where only a stretched leg would reach: that has no way of its own to bend back. The trunk comes down to it.
+	goal := goal
+	if out := goal - l.root; linalg.length(out) > 0.98 * l.reach do goal = l.root + out * (0.98 * l.reach / linalg.length(out))
 	// Where the leg really has it: a stretched one doesn't quite reach the place it stood on.
 	at := shape_of(b, l, foot.angles)
 	foot.point = at.home
