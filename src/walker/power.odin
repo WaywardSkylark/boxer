@@ -64,6 +64,7 @@ Leg :: struct {
 	rod:    f64,           // how far it is out
 	length: f64,           // of the slider: the rod, less what the spring is pressed
 	locked: bool,
+	caught: bool,
 }
 
 Loss :: enum u8 {
@@ -76,17 +77,19 @@ Loss :: enum u8 {
 	Lock,                  // it slips when the spring is at its end
 	Damping,               // in the legs' sliders
 	Stops,                 // joints that came to their end
+	Catch,                 // friction while the catch slips
 	Give,                  // joints and ground give some millimetres while the load changes, and physics moves the bodies there
 	                       // without counting it as speed. Goes with the square of that way, finer sub-steps change nothing
 }
 Book :: struct {
 	motors, legs: f64,          // given to the bodies, less what those gave back
 	lost:         [Loss]f64,    // each only grows, but .Stops, where a motor that presses gets back what it gives, and .Give within a landing
-	rounding:     f64,          // the leg's force is a straight line within a step, the air's isn't
+	rounding:     f64,          // air and catch work within a solver step
 }
 
 Leg_Order :: struct {
 	lock:        bool,
+	catch:       bool,
 	fill, empty: f64,      // how far the valves are open, 0 to 1
 }
 
@@ -150,7 +153,7 @@ force_at :: proc "contextless" (d: ^Power_Def, leg: Leg, length: f64) -> f64 {
 before_step :: proc "contextless" (p: ^Power, d: ^Power_Def, orders: [LEGS]Leg_Order, speeds: [LEGS]f64, dt: f64) -> (pushes: [LEGS]Push) {
 	PARTS :: 8      // the rod moves while the air flows
 	h := dt / PARTS
-	for order, i in orders do p.legs[i].locked = order.lock
+	for order, i in orders do p.legs[i].locked, p.legs[i].caught = order.lock, order.catch
 	for _ in 0 ..< PARTS do for order, i in orders {
 		leg := &p.legs[i]
 		if order.fill > 0 {
@@ -219,6 +222,14 @@ after_step :: proc "contextless" (p: ^Power, d: ^Power_Def, lengths, work: [LEGS
 		if leg.locked && !slips do p.book.lost[.Give] += gave - work[i]
 		else do p.book.rounding += gave - work[i]
 	}
+}
+
+// The catch borrows the slider motor constraint. Work against it becomes
+// heat. Small positive work from the solver cannot cool a slipping catch.
+catch_work :: proc "contextless" (p: ^Power, work: f64) {
+	p.book.legs += work
+	p.book.lost[.Catch] -= min(0, work)
+	p.book.rounding -= max(0, work)
 }
 
 // ---- Electricity

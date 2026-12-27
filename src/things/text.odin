@@ -8,7 +8,7 @@ import ms "../render/mapscene"
 
 // An object as its cell's text has it.
 Start :: struct {
-	number, what: u32,          // what: place in CATALOGUE, or in ROOTED
+	number, what: u32,          // what: place in the list of things, or of what is rooted
 	rooted:       bool,         // stands in the ground for good, and only its place counts
 	place:        Place,
 	mover:        Mover,        // of a lift
@@ -24,8 +24,8 @@ Start :: struct {
 // A lift also has "to" (its other end), "travel" (seconds from end to end) and maybe "loops" "1".
 // A tree ("cedar", "broad_tree", "fruit_tree") is part of the ground: it takes a number but never becomes an object, and "angles" may only turn it.
 // Other classes are left alone. Only reads its arguments: for the loading thread. The caller frees the list.
-// `at` is the entry with the error, from 0.
-parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.allocator) -> (starts: []Start, at: int, err: Error) {
+// `at` is the entry with the error, from 0. `lists` as in the world's Def.
+parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.allocator, lists: ^Lists = nil) -> (starts: []Start, at: int, err: Error) {
 	list := make([dynamic]Start, allocator)
 	defer if err != .None do delete(list)
 	src := text
@@ -74,13 +74,13 @@ parse :: proc(text: string, cell: cells.Cell, size: f32, allocator := context.al
 		if !fine || !placed do return nil, at, .Bad_Text
 		if s.number == 0 do return nil, at, .No_Number
 		known: bool
-		s.what, known = find_entry(what)
+		s.what, known = find_entry(what, lists)
 		if !known {
-			s.what, s.rooted = find_rooted(what)
+			s.what, s.rooted = find_rooted(what, lists)
 			if !s.rooted do return nil, at, .Unknown_Thing
 		}
 		if cells.from_world({}, s.place.at, size).cell != cell do return nil, at, .Outside
-		if !s.rooted && CATALOGUE[s.what].kind == .Driven {
+		if !s.rooted && or_boxer(lists).things[s.what].kind == .Driven {
 			if !goes || !(seconds >= STEP && seconds <= 86400) do return nil, at, .Bad_Text
 			s.mover.from, s.mover.travel = s.place.at, u32(seconds * STEPS_A_SECOND + 0.5)
 		}

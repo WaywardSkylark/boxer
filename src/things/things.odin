@@ -36,7 +36,7 @@ METRE :: 32                // units
 
 // ---- Parts of an object
 
-// Place in CATALOGUE.
+// Place in the list of things.
 Thing :: struct {number: u32}
 
 // In the world's units, so good for about 2 km: 32-bit numbers have steps of 0.1 mm there.
@@ -72,7 +72,7 @@ Error :: enum {
 	Bad_Text,
 	No_Number,       // an object without a number
 	Number_Twice,
-	Unknown_Thing,   // not in the catalogue
+	Unknown_Thing,   // not in the lists
 	Outside,         // an object that isn't in the cell it is listed in
 	Damaged,         // a record that isn't one, or doesn't fit this world
 	Out_Of_Memory,
@@ -84,6 +84,7 @@ Def :: struct {
 	floor:     f32,          // what falls below this has left the world
 	room:      int,          // objects in loaded cells to have memory for from the start. More may come, but then a cell takes
 	                         // milliseconds now and then, while lists are copied to a larger place
+	lists:     ^Lists,       // only read, and there as long as the world. Nil: Boxer's own
 }
 
 World :: struct {
@@ -112,12 +113,16 @@ Cell :: struct {
 
 init :: proc(w: ^World, def: Def) -> Error {
 	if !(def.size > 0) || def.low.x > def.high.x || def.low.y > def.high.y do return .Bad_Value
+	lists := or_boxer(def.lists)
+	if len(lists.things) == 0 || len(lists.things) > MOST do return .Bad_Value
+	for e in lists.things do if e.count < 1 || e.count > len(e.shapes) do return .Bad_Value
 	w^ = {def = def}
+	w.def.lists = lists
 	ready := false
 	defer if !ready do destroy(w)
 	add_kinds(w) or_return
 	if physics.init(&w.bodies, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}) != .None do return .Out_Of_Memory
-	if add_solids(&w.bodies) != .None do return .Out_Of_Memory
+	if lists.solids != nil && lists.solids(&w.bodies) != .None do return .Out_Of_Memory
 	make_room(w, def.room) or_return
 	ready = true
 	return .None
@@ -133,7 +138,7 @@ add_kinds :: proc(w: ^World) -> Error {
 		return abs(l - 1) < 1e-3
 	}
 	oops: [5]ecs.Error
-	w.thing, oops[0] = ecs.register(&w.objects, Thing, "thing", 1, check = proc(v: ^Thing) -> bool {return int(v.number) < len(CATALOGUE)})
+	w.thing, oops[0] = ecs.register(&w.objects, Thing, "thing", 1)      // add_body checks the number
 	w.place, oops[1] = ecs.register(&w.objects, Place, "place", 1, check = proc(v: ^Place) -> bool {return fine(v^)})
 	w.loose, oops[2] = ecs.register(&w.objects, Loose, "loose", 1, check = proc(v: ^Loose) -> bool {return fine(v.home)})
 	w.mover, oops[3] = ecs.register(&w.objects, Mover, "mover", 1, check = proc(v: ^Mover) -> bool {
@@ -147,13 +152,14 @@ add_kinds :: proc(w: ^World) -> Error {
 // The packages have no call for it, but what they have grown to they keep: so many objects come and go once.
 @(private)
 make_room :: proc(w: ^World, count: int) -> Error {
-	shapes := CATALOGUE[0].shapes
+	// Of its own, because a game's first thing may be one that can't be loose.
+	shapes := [1]physics.Shape{{solid = physics.Box{{16, 16, 16}}, place = {turn = 1}, density = WOOD, friction = 0.6}}
 	for i in 0 ..< count {
 		object, err := ecs.create(&w.objects, {0, u32(i + 1)})
 		if err != .None do return .Out_Of_Memory
 		kind := physics.Kind.Free if i % 2 == 0 else .Fixed
 		at := [3]f32{f32(i % 256), f32(i / 256), 0} * 2 * METRE
-		body, oops := physics.create(&w.bodies, {number = u64(i + 1), kind = kind, place = {at, 1}, asleep = true, shapes = shapes[:1]})
+		body, oops := physics.create(&w.bodies, {number = u64(i + 1), kind = kind, place = {at, 1}, asleep = true, shapes = shapes[:]})
 		if oops != .None do return .Out_Of_Memory
 		append(&w.near, body)
 		if ecs.add(&w.objects, object, w.thing, Thing{}) != .None do return .Out_Of_Memory
@@ -265,7 +271,7 @@ move_slow :: proc(w: ^World, object: ecs.Handle) {
 	above := place^
 	above.at.z += METRE / 4        // also what hops
 	found: [64]physics.Handle
-	d := &CATALOGUE[thing.number]
+	d := &w.def.lists.things[thing.number]
 	for i in 0 ..< d.count {
 		count := physics.overlap(&w.bodies, d.shapes[i].solid, above, found[:], body.handle)
 		for h in found[:min(count, len(found))] {
@@ -333,8 +339,8 @@ enter :: proc(w: ^World, cell: cells.Cell, ground: physics.Ground, starts: []Sta
 	clear(&w.shapes)
 	if _, e := append(&w.shapes, physics.Shape{solid = physics.Mesh{number}, place = physics.HERE, friction = friction}); e != nil do return .Out_Of_Memory
 	for s in starts do if s.rooted {
-		if s.what >= len(ROOTED) do return .Unknown_Thing
-		shape := ROOTED[s.what].shape
+		if int(s.what) >= len(w.def.lists.rooted) do return .Unknown_Thing
+		shape := w.def.lists.rooted[s.what].shape
 		shape.place = {s.place.at + linalg.quaternion128_mul_vector3(s.place.turn, shape.place.at), s.place.turn}
 		if _, e := append(&w.shapes, shape); e != nil do return .Out_Of_Memory
 	}
@@ -461,7 +467,7 @@ create :: proc(w: ^World, room: u32, s: Start) -> Error {
 	oops: [3]ecs.Error
 	oops[0] = ecs.add(&w.objects, object, w.thing, Thing{s.what})
 	oops[1] = ecs.add(&w.objects, object, w.place, s.place)
-	#partial switch CATALOGUE[s.what].kind {
+	#partial switch w.def.lists.things[s.what].kind {
 	case .Free:   oops[2] = ecs.add(&w.objects, object, w.loose, Loose{home = s.place, settle = s.settle})
 	case .Driven: oops[2] = ecs.add(&w.objects, object, w.mover, s.mover)
 	}
@@ -474,8 +480,8 @@ create :: proc(w: ^World, room: u32, s: Start) -> Error {
 add_body :: proc(w: ^World, object: ecs.Handle) -> Error {
 	thing, has_thing := ecs.get(&w.objects, object, w.thing)
 	place, has_place := ecs.get(&w.objects, object, w.place)
-	if !has_thing || !has_place do return .Damaged
-	d := &CATALOGUE[thing.number]
+	if !has_thing || !has_place || int(thing.number) >= len(w.def.lists.things) do return .Damaged
+	d := &w.def.lists.things[thing.number]
 	_, loose := ecs.get(&w.objects, object, w.loose)
 	mover, moves := ecs.get(&w.objects, object, w.mover)
 	if loose != (d.kind == .Free) || moves != (d.kind == .Driven) do return .Damaged

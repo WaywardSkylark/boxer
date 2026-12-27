@@ -57,6 +57,11 @@ walk_controls :: proc(t:^testing.T) {
     testing.expect(t,h.bindings[e]=="ride" && h.bindings[x]=="ride" && h.bindings[f5]=="mine" && h.bindings['d']=="")
     sh.bind_key(h,e,"")
     testing.expect(t,new_bindings(p)==.None && h.bindings[e]=="")
+    // From one version to the next only what came between them.
+    y:=sh.key_number("PAD0_Y")
+    sh.bind_key(h,y,"")
+    c.set(con,"in_knownKeys","1",.Engine)
+    testing.expect(t,new_bindings(p)==.None && h.bindings[y]=="callride" && h.bindings[e]=="")
     s:=&p.own.session
     s.page,s.noclip=.Walk,true
     own_input(p)

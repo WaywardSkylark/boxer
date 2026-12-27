@@ -141,16 +141,6 @@ push :: proc(o:^Things,s:^move.State,input:move.Input) {
 // What a cell brings along for its things. All of it is in the block it was loaded to.
 Cell_Things :: struct { ground:physics.Ground, starts:[]things.Start, friction:f32 }
 
-// One fixed mesh shape per cell. The first surface of the solid model
-// names its contact material. Other maps keep the original coefficient.
-ground_friction :: proc(name:string)->f32 {
-    switch name {
-    case "textures/ground/gravel": return 0.5
-    case "textures/ground/wet_earth": return 0.25
-    }
-    return 0.8
-}
-
 // How many bytes things_load needs, from the counts in the cells' list: triangles of the second and the third model, and
 // things in the text.
 things_room :: proc(ground,rim,count:int)->int {
@@ -163,7 +153,7 @@ things_temp :: proc(ground,rim,count:int)->int {
 }
 
 // Everything of a cell that things.enter wants. Any thread. Nil with a reason when the cell can't be used.
-things_load :: proc(world:^w.World,cell:cells.Cell,size:f32,allocator:=context.allocator,temp:=context.temp_allocator)->(c:^Cell_Things,reason:string) {
+things_load :: proc(world:^w.World,cell:cells.Cell,size:f32,allocator:=context.allocator,temp:=context.temp_allocator,lists:^things.Lists=nil)->(c:^Cell_Things,reason:string) {
     context.temp_allocator=temp
     oops:mem.Allocator_Error
     c,oops=new(Cell_Things,allocator)
@@ -174,9 +164,9 @@ things_load :: proc(world:^w.World,cell:cells.Cell,size:f32,allocator:=context.a
     solid:=world.models[1]
     if solid.surfaces==0 do return nil,"empty ground"
     material:=&world.shaders[world.surfaces[solid.first_surface].shader]
-    c.friction=ground_friction(w.name(material.name[:]))
+    c.friction=things.friction_of(w.name(material.name[:]),lists)
     // First in temporary memory, because the list grows.
-    starts,_,wrong:=things.parse(world.entities,cell,size,temp)
+    starts,_,wrong:=things.parse(world.entities,cell,size,temp,lists)
     #partial switch wrong {
     case .None:
     case .No_Number:return nil,"a thing has no number"
