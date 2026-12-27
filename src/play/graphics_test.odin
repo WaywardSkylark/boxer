@@ -45,6 +45,10 @@ graphics_controls :: proc(t:^testing.T) {
     g.config.fullscreen=1
     restart(p)
     testing.expect(t,s.settings.overbright==1)
+    p.own.walking=true
+    level_settings(p)
+    testing.expect(t,s.settings.overbright==0)
+    p.own.walking=false
     c.set(con,"r_overBrightBits","3")
     testing.expect(t,number(p,"r_overBrightBits")==1)
     restart(p)

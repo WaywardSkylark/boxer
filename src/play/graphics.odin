@@ -58,7 +58,8 @@ level_settings :: proc(p:^Program) {
     // after a failed switch. Preserve the archived request in a window.
     cfg:=&d.scene.config
     o.overbright=0
-    if cfg.fullscreen!=0 && cfg.device_supports_gamma!=0 {
+    // Our own maps look the same in a window and in full screen. Only Quake's are made for its brighter full screen.
+    if !local_game(p) && cfg.fullscreen!=0 && cfg.device_supports_gamma!=0 {
         limit:=cfg.color_bits>16 ? 2 : 1
         o.overbright=uint(clamp(number(p,"r_overBrightBits"),0,limit))
     }
