@@ -43,6 +43,7 @@ Design :: struct {
 	placed:                  Placed_Def,
 	warm:                    Warm_Def,           // of each motor but the slider's
 	shaft:                   Shaft_Def,          // an engine that swings the hips by cranks. 0 watts: it has none
+	cam:                     Cam_Def,            // and winds the knees' springs. Without it they have motors
 	flat:                    bool,               // the foot is a board, not a bar on two round pads
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
@@ -69,6 +70,7 @@ Machine :: struct {
 	warm:   [LEGS][Joint]Warm,
 	shaft:  Shaft,
 	cranks: [LEGS]Crank,
+	cams:   [LEGS]Cam,
 	order:  Shaft_Order,  // of the shaft, for the next step. The gear is the rider's
 	swung:  f64,          // joules the cranks gave the hips, less what they got back
 	placed: Placed,
@@ -156,6 +158,7 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 			} else if part >= .Lower do at.z -= rod
 			shape, foot := [1]physics.Shape{box(b, d.grip, metre, 0)}, pads(b, d.grip, metre)
 			if joint == d.coil.joint && d.coil.stiff > 0 do m.coils[leg] = make_coil(&d.coil, abs(angles[joint]))
+			if joint == .Knee do m.cams[leg] = {rest = angles[joint], bend = angles[joint]}
 			tips := tips_of(d, metre)
 			lies := in_world(place, side + at, metre)
 			if .Knee in d.has do lies.turn *= hanging.turn
@@ -273,6 +276,12 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			if joint in pose.free do drive.motor = {mode = .Speed, wish = f32(math.copy_sign(motor_of(m, d, joint).fastest, pose.torque[joint]))}
 			drive.motor.most = f32(most[i]) * metre * metre
 			drive.damping = f32(pose.drags[joint]) * metre * metre
+			if joint == .Knee && d.cam.stiff > 0 {
+				state, _ := physics.state_of(w, joint_number(m, leg, joint))
+				turn_cam(m, d, leg, pose, f64(state.position), f64(state.speed), dt)
+				drive.motor = {}
+				drive.stiffness, drive.rest = f32(d.cam.stiff) * metre * metre, f32(m.cams[leg].rest)
+			}
 			if joint == d.coil.joint && d.coil.stiff > 0 {
 				state, _ := physics.state_of(w, joint_number(m, leg, joint))
 				side := math.sign(f64(state.position))
@@ -316,6 +325,10 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
 			if joint == d.coil.joint && d.coil.stiff > 0 do after_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), f64(state.work.spring) * joules)
+			if joint == .Knee && d.cam.stiff > 0 {
+				after_cam(&m.cams[leg], &d.cam, f64(state.position), f64(state.work.spring) * joules)
+				continue
+			}
 			// Crank and lever sit one behind the other: the same torque goes through both, and the lever does the rest of the work.
 			by_crank := cranked[leg] if joint == .Forward else 0
 			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules - by_crank, f64(state.motor) * joules, dt)

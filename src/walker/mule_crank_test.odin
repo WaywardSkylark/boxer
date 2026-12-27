@@ -13,6 +13,7 @@ engine_side :: proc(m: ^Machine, d: ^Design) -> (sum: f64) {
 	s := &m.shaft
 	sum = stored_in_shaft(s, &d.shaft) + in_cranks(m, d) + m.swung + s.book.rounding
 	for l in s.book.lost do sum += l
+	for &c in m.cams do sum += in_cam(&c, &d.cam) + c.given + c.rounding
 	return
 }
 
