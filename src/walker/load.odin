@@ -13,6 +13,7 @@ Load_Def :: struct {
 	valve:                      f64, // fraction open
 	catch_at, fill_at, stop_at: f64, // close catch, start filling, stop filling since press
 	push, landing:              f64, // successive durations after release
+	push_damping:               f64, // share of slider damping during push, zero opens the bypass
 	tuck_speed:                 f64, // minimum upward speed in m/s
 	tuck_at, tuck_to:           f64, // retract above this length, target length in m
 	forward, dry_scale:         f64, // forward lean in m and its fraction without air
@@ -39,6 +40,7 @@ loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64,
 			// Keep the rod locked as the spring extends. Let the spent air out.
 			pose.order.empty = 1
 			if c.recovery > l.landing {
+				pose.pushing = true
 				if m.record.stands[i] && touches(m, w, i, metre) {
 					pose.free += {.Slide}
 					pose.torque[.Slide] += d.joints[.Slide].motor.torque

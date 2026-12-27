@@ -42,6 +42,9 @@ leap :: proc(t: ^testing.T, steps: int, grip: f32, dry: bool, ahead: f64, start:
 		wish := Wish{load = 1 if k < 0 else 0}
 		if k < 12 do wish.move.x = ahead
 		poses := steer(m, &y.w, d, wish, DT, METRE)
+		if flying && !landed && feel(m, &y.w, d, METRE).speed.z <= 0 {
+			for pose in poses do testing.expect(t, !pose.pushing && !pose.lift)
+		}
 		testing.expect_value(t, before(m, &y.w, d, &poses, DT, METRE), physics.Error.None)
 		testing.expect_value(t, physics.step(&y.w, DT), physics.Error.None)
 		after(m, &y.w, d, DT, METRE)

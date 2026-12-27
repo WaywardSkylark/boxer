@@ -54,6 +54,7 @@ Pose :: struct {
 	torque: [Joint]f64,       // or, for those in `free`, it only turns with this much, whatever the place
 	free:   bit_set[Joint],
 	lift:   bool,
+	pushing: bool,
 	speed:  f64,              // no faster than this on the way to `at`, radians a second
 	order:  Leg_Order,
 }
@@ -161,6 +162,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			p := pushes[leg]
 			drive.stiffness, drive.rest = f32(p.stiffness), f32(p.rest) * metre
 			drive.damping = f32(d.damping)
+			if poses[leg].pushing do drive.damping *= f32(clamp(d.load.push_damping, 0, 1))
 			if .Slide in poses[leg].free {
 				i := leg * len(Joint) + int(joint)
 				drive.motor = {mode = .Speed, wish = f32(math.copy_sign(motors[i].fastest, asked[i])) * metre, most = f32(most[i]) * metre}
