@@ -50,6 +50,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 
 	tuned: Design
 	d, wish := knee_buttons(m, base, input, dt, &tuned)
+	wish = paced(m, w, d, f, wish, dt, metre)
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
 	turns := clamp(wish.look.x, -1, 1) * min(d.gait.turning, d.gait.pull / max(abs(g.speed.x), 0.1))
 	still := want == 0 && turns == 0
@@ -241,7 +242,7 @@ growth :: proc "contextless" (x: f64) -> f64 {
 }
 
 // How fast the sole slides over the ground, metres a second. Rolling isn't sliding. Less with less of the weight on it.
-@(private = "file")
+@(private)
 sliding :: proc(m: ^Machine, w: ^physics.World, leg: int, mass: f64, metre: f32) -> (speed: f64) {
 	foot, _ := physics.find(w, body_number(m, leg, .Foot))
 	found: [32]physics.Pressing

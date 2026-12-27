@@ -51,6 +51,7 @@ Design :: struct {
 	run:                     Run_Def,
 	assist:                  Assist_Def,
 	hop:                     Hop_Def,            // out of the walk, of a machine with knees
+	pace:                    Pace_Def,           // where the helper goes slower
 	bound:                   Bound_Def,
 	load:                    Load_Def,
 	damping:                 f64,                // of the slider or the bent leg: newton for each metre a second
@@ -66,6 +67,7 @@ Machine :: struct {
 	run:   Run,
 	assist: Assist,
 	hop:   Hop,
+	helper: Helper,
 	bound: Bound,
 	fast:  [LEGS]bool,    // the slider's motor is in its fast gear
 	record: Record,
@@ -131,7 +133,7 @@ height_over_ground :: proc "contextless" (d: ^Design, length: f64) -> f64 {
 // A compound chassis can replace the two default shapes. Its origin is still the hip midpoint.
 // After an error nothing of the machine is in the world.
 build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: physics.Place, metre: f32, rod: f64 = 0, chassis: []physics.Shape = nil) -> (err: physics.Error) {
-	m^ = {first = first, has = d.has, power = make_power(&d.power)}
+	m^ = {first = first, has = d.has, power = make_power(&d.power), helper = {allowed = NONE}}
 	for &leg in m.power.legs {
 		leg.rod, leg.length = rod, rod
 		leg.air = OUTSIDE * room_behind(&d.power, rod)

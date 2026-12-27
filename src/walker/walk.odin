@@ -140,8 +140,9 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 }
 
 @(private)
-stride :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
+stride :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, asked: Wish, dt: f64, metre: f32) -> [LEGS]Pose {
 	g := &m.gait
+	wish := paced(m, w, d, f, asked, dt, metre)
 	if m.run.runs || starts_to_run(m, w, d, f, wish, dt, metre) {
 		if running, runs := run(m, w, d, f, wish, dt, metre); runs do return running
 	}

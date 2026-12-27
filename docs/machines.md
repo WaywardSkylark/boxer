@@ -10,7 +10,7 @@ machine up: when it loses its footing, it falls.
 | Hare | Battery, electric hips, compressed air and springs in the legs | 600 kg | about 3 m/s, it runs | yes, off loaded air springs |
 | Mule | Engine, two clutches, gears, cranks and springs at the knees | 600 kg | 1.2 m/s, 0.8 in first gear | 7 to 10 cm |
 | Loader | Engine, one oil pump and a pressure store | 600 kg, and a 200 kg pallet | 0.4 m/s | no, it heaves itself up |
-| Finch | Battery and a motor at each joint, tiptoe legs | 300 kg | 0.8 m/s | 4 to 9 cm |
+| Finch | Battery and a motor at each joint, tiptoe legs | 321 kg | 0.8 m/s | 4 to 9 cm |
 
 ## Riding
 
@@ -42,6 +42,7 @@ They stand in maps made of cells, such as the
   full. `callride hare`, `callride loader`, `callride finch` and
   `callride mule` choose one.
 
+`cg_ridePace` lets a machine go slower where it can't hold its speed: 0 off, 1 only says so, 2 on.
 `cg_gauges` shows the gauges: 0 off, 1 simple, 2 full. `cg_rideRange` is the
 camera's distance in metres.
 
@@ -51,7 +52,7 @@ camera's distance in metres.
   the Mule and the Finch on 3. Leaps on wet ground, steps and gaps are not tested.
 - At full stick the Hare falls on some steep, rough or wet ways.
 - An empty Loader slips on wet, level ground, and a trigger can tip it over.
-- The Finch's joint motors get too hot after about three minutes of walking.
+- The Finch's battery is empty after about 14 minutes of walking at full speed, and then it falls over.
 - The Mule stops and stands when its tank is nearly empty.
 - A hard shove from the side can throw any of them.
 
