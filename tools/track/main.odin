@@ -40,6 +40,7 @@ Work :: struct { how:How, results:[]Result, next:int }
 main :: proc() {
     usage :: "usage: track hare|finch|mule|loader [straight|bend=METRES|slope=DEGREES|all] [target=13.5] [starts=12] [stick=1] [grip=0.8] [gear=N] [hz=60] [sub=4] [threads=2] [whole] [trace]"
     check(len(os.args)>1,usage)
+    if os.args[1]=="course" { run_course(os.args[2:]); return }
     how:=How{machine=os.args[1],target=13.5,stick=1,grip=0.8,hz=60,sub=4}
     starts,count:=12,2
     courses:[dynamic]Course
