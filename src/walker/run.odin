@@ -310,7 +310,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 			pose.torque[.Slide] = r.help * d.joints[.Slide].motor.torque * (1 if slides.speed > 0 else -1)
 			continue
 		}
-		// In the air. The foot goes along a curve that begins with the ground's speed and nearly ends with it.
+		// In the air. The foot goes along a curve that begins with the ground's speed and ends with it.
 		rest := touch.time
 		to := ahead * r.to[i].x + left * r.to[i].y
 		to.z = -lands if i == next else -height(d, f, i, r.to[i], d.run.rod)
@@ -338,9 +338,11 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 				h10 := s * (1 - s) * (1 - s)
 				h11 := -s * s * (1 - s)
 				at = r.from * (1 - h1) + to * h1 - speed * all * h10 - speed * d.run.matches * all * h11
-				// Up at once and over the ground, down only at the end.
-				b := clamp(s / 0.3, 0, 1)
-				e := clamp((s - 0.6) / 0.4, 0, 1)
+				// Clear the ground before the sole swings forward. A scuff
+				// here brakes the chassis through both hips at once.
+				lower := 0.8
+				b := clamp(s / 0.2, 0, 1)
+				e := clamp((s - lower) / (1 - lower), 0, 1)
 				over := level_at(r, f.at + at) - f.at.z + d.run.lift * b * (2 - b)
 				at.z = over + (max(to.z, over - d.run.lift) - over) * e * e * (3 - 2 * e)
 			}
