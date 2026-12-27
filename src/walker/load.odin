@@ -38,6 +38,7 @@ Charge :: struct {
 
 loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, metre: f32, f: ^Feel, poses: ^[LEGS]Pose) -> bool {
 	c, l := &m.charge, &d.load
+	if l.catch_force <= 0 do return false
 	for v, i in wish.side do if v <= 0 do c.spent[i] = false
 	if wish.load <= 0 && c.held > 0 {
 		c^ = {
@@ -78,7 +79,6 @@ loading :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64,
 		return true
 	}
 	if wish.load <= 0 do return standing_air(m, w, d, wish, metre, f, poses)
-	if l.catch_force <= 0 do return false
 	if c.held == 0 {
 		if m.gait.walks || !m.record.stands[0] || !m.record.stands[1] do return false
 		for i in 0 ..< LEGS do if !touches(m, w, i, metre) do return false
