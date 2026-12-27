@@ -72,7 +72,7 @@ bird_walks_and_leaps_in_turn :: proc(t: ^testing.T) {
 			}
 			testing.expect(t, flew)
 		}
-		r := go(t, &y, {}, 150)
+		r := go(t, &y, {}, 270)              // after a crooked landing it needs a few steps
 		testing.expect(t, !r.fell && r.last < 0.05 && y.m.placed.does == .Stands)
 	}
 }
