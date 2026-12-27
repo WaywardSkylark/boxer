@@ -15,7 +15,7 @@ GAUGE_ALERT :: api.Color{1,0.64,0.25,1}
 GAUGE_TRACK :: api.Color{0.19,0.39,0.39,1}
 
 // Only the bars lag behind the report. Numbers, targets and stops are live.
-draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electric:=false,shaft:^w.Shaft=nil)->core.Kind {
+draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electric:=false,shaft:^w.Shaft=nil,fuel_capacity:f64=0)->core.Kind {
     gauge_update(state,gauge_mode(&h.console),now)
     if state.step==0 || d.r==nil || d.r.draw_stretch_pic==nil || d.scale<=0 do return .None
     n,avg:=&state.current,&state.smoothed
@@ -30,16 +30,23 @@ draw_gauges :: proc(d:Canvas,h:^sh.Shell,now:^w.Report,state:^Gauge_State,electr
             }
         }
     }
-    // Make room for two columns between the battery and the feet.
-    extra:=f32(176) if shaft!=nil else f32(0)
+    // Make room for three columns between the battery and the feet.
+    extra:=f32(264) if shaft!=nil else f32(0)
     picture(d,d.s.white,288-extra,588,704+2*extra,108,GAUGE_INK) or_return
     if shaft!=nil {
+        fuel:=clamp(shaft.fuel/fuel_capacity,0,1) if fuel_capacity>0 else 0.0
+        low:=fuel<=0.10
+        tint:=GAUGE_ALERT if low else GAUGE_LIGHT
+        text(d,396,598,23,"FUEL",tint) or_return
+        text(d,396,627,34,fmt.tprintf("%.0f%%",100*fuel),GAUGE_ALERT if low else api.Color{1,1,1,1}) or_return
+        picture(d,d.s.white,396,672,136,9,GAUGE_TRACK) or_return
+        if fuel>0 do picture(d,d.s.white,396,672,136*f32(fuel),9,tint) or_return
         gears:=[w.GEARS]string{"1st","2nd","3rd"}
         gear:="-" if shaft.shifts>0 else gears[shaft.gear]
-        text(d,484,598,23,"GEAR",GAUGE_LIGHT) or_return
-        text(d,484,627,34,gear) or_return
-        text(d,660,598,23,"ENGINE RPM",GAUGE_LIGHT) or_return
-        text(d,660,627,34,fmt.tprintf("%.0f",shaft.speed*60/(2*math.PI))) or_return
+        text(d,572,598,23,"GEAR",GAUGE_LIGHT) or_return
+        text(d,572,627,34,gear) or_return
+        text(d,748,598,23,"ENGINE RPM",GAUGE_LIGHT) or_return
+        text(d,748,627,34,fmt.tprintf("%.0f",shaft.speed*60/(2*math.PI))) or_return
     }
     names:=[4]string{"AIR","BATTERY","LEFT","RIGHT"}
     if electric do names[0]="SPEED"
