@@ -52,7 +52,7 @@ fall :: proc(s: ^Drop, order: Leg_Order) {
 
 // What is missing in the books, as a part of everything that was ever in them.
 missing :: proc(p: ^Power, d: ^Power_Def, first: f64) -> f64 {
-	sum := stored(p, d) + p.book.motors + p.book.legs + p.book.rounding
+	sum := stored(p, d) + p.book.motors + p.book.legs + p.book.rounding - p.book.dynamo
 	for l in p.book.lost do sum += l
 	return abs(sum - first) / first
 }

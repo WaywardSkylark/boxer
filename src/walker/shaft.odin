@@ -36,10 +36,14 @@ Shaft_Def :: struct {
 	clutch:  f64,          // the most it holds, at the crank
 	band:    f64,          // the same for the brake
 	heavier: f64,          // kg m² at the crank
+	levers:  f64,          // the part of the work that gets through to the levers at the hips, either way
+	dynamo:  f64,          // watts for the battery, while it isn't full and the engine turns fast enough,
+	charges: f64,          // and the part of the shaft's work that gets there
+	cruise:  f64,          // radians a second: kept while it walks
 }
 GEARS :: 3
 
-Shaft_Loss :: enum u8 {Engine, Gears, Clutch, Band}
+Shaft_Loss :: enum u8 {Engine, Gears, Clutch, Band, Levers}
 
 // Plain values: a copy is a save.
 Shaft :: struct {
@@ -145,6 +149,19 @@ after_shaft :: proc "contextless" (s: ^Shaft, d: ^Shaft_Def, pushes, work: [LEGS
 	s.book.rounding += min(heat, 0)
 }
 
+// Takes this much work straight from the shaft, for something that moves by its own gear and gets the part `gives` of it. Below 0 the
+// work goes back into the shaft, with the same loss. What it could have at most, so that the engine doesn't die: `spare_in_shaft`.
+draw :: proc "contextless" (s: ^Shaft, d: ^Shaft_Def, work, gives: f64) {
+	had := in_flywheel(s, d)
+	pays := work / gives if work > 0 else work * gives
+	// Faster than it can turn it doesn't get, the rest is heat.
+	s.speed = math.sqrt(clamp(s.speed * s.speed - 2 * pays / d.inertia, 0, max(s.speed * s.speed, d.fastest * d.fastest)))
+	s.book.lost[.Levers] += had - in_flywheel(s, d) - work
+}
+spare_in_shaft :: proc "contextless" (s: ^Shaft, d: ^Shaft_Def, gives: f64) -> f64 {
+	return max(d.inertia * (s.speed * s.speed - d.idle * d.idle) / 2, 0) * gives
+}
+
 // ---- The crank and the lever
 
 // A crank swings a joint: angle = trim + stroke * sine(crank). `by` tells how much the joint turns for each radian of the crank, and for each
@@ -152,6 +169,7 @@ after_shaft :: proc "contextless" (s: ^Shaft, d: ^Shaft_Def, pushes, work: [LEGS
 // all of it. At the ends of its way the crank holds nothing, and the lever everything.
 Crank :: struct {
 	turn:         f64,     // radians, -pi to pi
+	speed:        f64,     // radians a second
 	stroke, trim: f64,     // radians of the joint. A stroke below 0 goes backwards
 }
 crank_joint :: proc "contextless" (c: Crank, sine, cosine: f64) -> (angle: f64, by: struct {turn, stroke: f64}) {
