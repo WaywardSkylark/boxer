@@ -15,7 +15,7 @@ Course :: struct {
 
 // Four seconds on the controls, then three to straighten. Start the
 // measurement one second in, after the first change of direction.
-course :: proc(t: ^testing.T, request: Wish, grip: f32, slope: [2]f32, start: int) -> (c: Course) {
+course :: proc(t: ^testing.T, request: Wish, grip: f32, slope: [2]f32, start: int, change := false) -> (c: Course) {
 	y: Yard
 	yard(t, &y, 0.5, 0, grip, slope)
 	defer physics.destroy(&y.w)
@@ -30,7 +30,9 @@ course :: proc(t: ^testing.T, request: Wish, grip: f32, slope: [2]f32, start: in
 	for k in 0 ..< 420 {
 		if c.fell do break
 		i := m.run.leg
-		poses := steer(m, w, d, request if k < 240 else approach, DT, METRE)
+		control := request
+		if change && k >= 60 && k < 180 do control.move.x = 0.5
+		poses := steer(m, w, d, control if k < 240 else approach, DT, METRE)
 		air := m.power.tank
 		testing.expect_value(t, before(m, w, d, &poses, DT, METRE), physics.Error.None)
 		c.litres += (air - m.power.tank) * 1000 / OUTSIDE
@@ -89,5 +91,46 @@ leg_controls_in_motion :: proc(t: ^testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// No hard cutoff at the pressure needed for a standing jump.
+// Read the inlet request, before the compressor or the tank can change it.
+@(test)
+moving_air_demand :: proc(t: ^testing.T) {
+	y: Yard
+	yard(t, &y, 0.5)
+	defer physics.destroy(&y.w)
+	m, w, d := &y.m, &y.w, &y.d
+	go(t, &y, {move = {1, 0}}, 420)
+	wish := Wish{move = {1, 0}, side = {1, 1}}
+	for _ in 0 ..< 100 {
+		saved := m^
+		full := steer(m, w, d, wish, DT, METRE)
+		i := m.gait.stance
+		m^ = saved
+		if full[i].order.fill != d.assist.walking {
+			go(t, &y, {move = {1, 0}}, 1)
+			continue
+		}
+		for share in ([5]f64{0, 0.1, 0.5, 0.9, 1}) {
+			m^ = saved
+			m.power.tank = math.lerp(d.assist.pressure.x, d.assist.pressure.y, share) * d.power.tank
+			got := steer(m, w, d, wish, DT, METRE)
+			testing.expect(t, abs(got[i].order.fill - share * d.assist.walking) < 1e-6)
+		}
+		return
+	}
+	testing.expect(t, false, "no powered stride")
+}
+
+// Keep the pull steady as the stick goes from full walk to half and
+// back again. Let go of both triggers with the stick still forward.
+@(test)
+change_speed_under_power :: proc(t: ^testing.T) {
+	for start in 0 ..< (24 if #config(ASSIST_TRIALS, false) else 2) {
+		wish := Wish{move = {1, 0}, side = {1, 1}}
+		c := course(t, wish, 0.8, {}, start, true)
+		testing.expectf(t, !c.fell && c.ran, "start %d: fell %v, ran %v", start, c.fell, c.ran)
 	}
 }
