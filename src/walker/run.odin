@@ -25,6 +25,8 @@ Run_Def :: struct {
 	lift:    f64,        // how much shorter a leg is while it swings
 	changes: f64,        // metres a second it gains in one step at most,
 	slows:   f64,        // and this part of its speed it loses
+	shaky:   [2]f64,     // leaning so far to a side in radians, or going sideways so many metres a second, it would rather walk
+	calms:   f64,        // for so many seconds
 	sees:    f64,        // seconds ahead it slows down for a slope
 	slower:  [2]f64,     // metres a second it wishes less for each metre it goes up, and down, in a metre
 	rises:   f64,        // how fast it wants to come back to its height: metres a second for each metre
@@ -60,6 +62,7 @@ Run :: struct {
 	short:   f64,        // metres a second it is too slow upwards when it leaves the ground
 	speed:   f64,        // the wished one, after `gaining`
 	ends:    bool,       // it slows down to walk
+	calms:   f64,        // seconds until it may run again
 	grade:   [3]f64,     // how much the ground rises for each metre
 	stood:   [3]f64,     // where the foot on the ground was a step ago,
 	slid:    f64,        // metres it has slid since it was pressed
@@ -130,9 +133,10 @@ turns_at_most :: proc "contextless" (m: ^Machine, d: ^Design) -> f64 {
 
 // Whether it should run now. It begins on one leg, when the other has just left the ground.
 @(private)
-starts_to_run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, metre: f32) -> bool {
+starts_to_run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> bool {
 	g := &m.gait
-	if wish.run <= 0 || !g.walks || !g.off || g.down || g.speed.x < d.run.from || g.time > 0.25 do return false
+	m.run.calms = max(m.run.calms - dt, 0)
+	if wish.run <= 0 || m.run.calms > 0 || !g.walks || !g.off || g.down || g.speed.x < d.run.from || g.time > 0.25 do return false
 	if walks, _ := uneven(m, w, d, f, metre); walks do return false
 	m.run = {runs = true, leg = g.stance, on = true, speed = g.speed.x, ground = f.ankles[g.stance].z, stood = f.ankles[g.stance], swung = g.time - g.began}
 	m.run.from = g.from - f.at + f.speed * m.run.swung
@@ -153,7 +157,10 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 	want := d.gait.forward + (d.run.fastest - d.gait.forward) * clamp(wish.run, 0, 1) if wish.run > 0 else clamp(wish.move.x, 0, 1) * d.gait.forward
 	walks, climbs := uneven(m, w, d, f, metre)
 	want -= d.run.slower[0 if climbs > 0 else 1] * abs(climbs)
-	ends_soon := wish.run <= 0 || walks
+	// It sways too much: walk for a while, before it is a fall.
+	if abs(f.roll) > d.run.shaky[0] || abs(linalg.dot(f.speed, left)) > d.run.shaky[1] do r.calms = d.run.calms
+	r.calms = max(r.calms - dt, 0)
+	ends_soon := wish.run <= 0 || walks || r.calms > 0
 	if ends_soon do want = d.run.until
 	// Feet that slide already can't brake much as well, nor run as fast.
 	holds := clamp((d.run.slides[1] - max(r.slides, r.slid)) / (d.run.slides[1] - d.run.slides[0]), 0, 1)
@@ -196,7 +203,7 @@ run :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt
 		if is := linalg.dot(f.speed, ahead); ends_soon && is < d.run.walks && over > d.run.over * (0.5 if is < d.run.until else 1) && f.speed.z > -d.run.softly {
 			// The other leg is in the air already, so this is the beginning of a step.
 			g^ = {started = true, walks = true, off = true, stance = r.leg, from = f.ankles[1 - r.leg], heading = g.heading, turning = g.turning, speed = {clamp(is, 0, d.gait.forward), 0}}
-			m.run = {}
+			m.run = {calms = r.calms}
 			return poses, false
 		}
 	}
