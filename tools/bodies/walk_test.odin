@@ -2,6 +2,8 @@
 // The bodies in assets/bodies walk: on the flat, and the spider over a step.
 package bodies_test
 
+import "core:fmt"
+import "core:strings"
 import "core:testing"
 import "../../src/bodies"
 import "../../src/lib/physics"
@@ -45,8 +47,91 @@ human_walks :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(went - 1) < 0.1, "%.2f m/s", went)
 }
 
+// Its ankle can't hold it on its toes: the push has to stay under the foot.
+@(test)
+weak_ankles_walk :: proc(t: ^testing.T) {
+	went := walks(t, #load("../../assets/bodies/finch.json5"), 0.8, 0)
+	testing.expectf(t, abs(went - 0.8) < 0.1, "%.2f m/s", went)
+}
+
+// Two feet at a time, and joints far weaker one way than the other.
+@(test)
+dog_trots :: proc(t: ^testing.T) {
+	went := walks(t, #load("../../assets/bodies/dog.json5"), 1.4, 0)
+	testing.expectf(t, abs(went - 1.4) < 0.14, "%.2f m/s", went)
+}
+
 @(test)
 spider_walks_up_a_step :: proc(t: ^testing.T) {
 	went := walks(t, #load("../../assets/bodies/spider.json5"), 1.4, 0.3)
 	testing.expectf(t, abs(went - 1.4) < 0.14, "%.2f m/s", went)
+}
+
+Trial :: struct {went, extra, work: f64, hooked: int, open: f64, fallen: bool}
+
+// Ten seconds after a start of its own. `extra` is what the body gained beyond what drives and springs gave: less than 0 is a loss that
+// isn't in the book, more is made from nothing.
+energy :: proc(t: ^testing.T, plan: string, speed: f64) -> (r: Trial) {
+	b: bodies.Body
+	problem := bodies.read(&b, transmute([]byte)plan)
+	defer bodies.destroy(&b)
+	testing.expect_value(t, problem.text, "")
+	w: physics.World
+	_ = physics.init(&w, {gravity = {0, 0, -9.8 * M}, metre = M, sub_steps = 2})
+	defer physics.destroy(&w)
+	ground := [?]physics.Shape{{solid = physics.Box{{150 * M, 20 * M, M}}, place = {at = {0, 0, -M}, turn = 1}, friction = 0.8}}
+	_, _ = physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+	m: bodies.Mover
+	problem = bodies.start(&m, &w, &b, 100, 0, M)
+	testing.expect_value(t, problem.text, "")
+	has :: proc(m: ^bodies.Mover, w: ^physics.World) -> f64 {
+		at := bodies.seen(m, w, M)
+		return m.mass * (at.speed.x * at.speed.x + at.speed.y * at.speed.y + at.speed.z * at.speed.z) / 2 + m.mass * bodies.GRAVITY * at.at.z
+	}
+	before := has(&m, &w)
+	for n in 0 ..< int(11 + speed) * 240 {
+		if m.fallen do break
+		// A metre a second more each second.
+		bodies.step(&m, &w, &b, {speed = {clamp(f64(n) / 240 - 1, 0, speed), 0}}, 1.0 / 240, M)
+		_ = physics.step(&w, 1.0 / 240)
+		bodies.after(&m, &w, M)
+		free_all(context.temp_allocator)
+	}
+	k := m.book
+	r = {went = bodies.seen(&m, &w, M).at.x, extra = has(&m, &w) - before - (k.work - k.taken + k.springs), work = k.work, fallen = m.fallen}
+	stored: f64
+	for &foot, i in m.feet do for s, j in m.legs[i].springs do if foot.hooked[j] {
+		r.hooked += 1
+		stored += s.stiff * foot.wound[j] * foot.wound[j] / 2
+	}
+	r.open = k.springs + k.clutches + stored
+	return
+}
+
+SPIDER := #load("../../assets/bodies/spider.json5", string)
+HUMAN := #load("../../assets/bodies/human.json5", string)
+
+// Nothing runs on energy it wasn't given.
+@(test)
+no_speed_from_nowhere :: proc(t: ^testing.T) {
+	for c in ([?]struct {name, plan: string, speed: f64}{{"spider", SPIDER, 1.4}, {"spider", SPIDER, 5}, {"human", HUMAN, 1.4}, {"human", HUMAN, 1.8}}) {
+		r := energy(t, c.plan, c.speed)
+		testing.expectf(t, !r.fallen, "%s at %.1f fell", c.name, c.speed)
+		testing.expectf(t, r.extra < 0.05 * r.work, "%s at %.1f m/s: %.0f J from nowhere, the drives worked %.0f", c.name, c.speed, r.extra, r.work)
+		when #config(SHOW, false) do fmt.printf("%s %.1f: went %.1f m, extra %.0f J, work %.0f, fallen %v\n", c.name, c.speed, r.went, r.extra, r.work, r.fallen)
+	}
+}
+
+// The spider walks with springs that throw its legs, and the body gets no more than drives and springs give.
+@(test)
+springs_throw_the_legs :: proc(t: ^testing.T) {
+	THROW :: `drives: [{name: "throw", kind: "spring", over: ["hip.turn"], torque: 183, rest: 0, wind: 35, clutch: true},`
+	with, _ := strings.replace(SPIDER, "drives: [", THROW, 1)
+	defer delete(with)
+	plain, sprung := energy(t, SPIDER, 1.4), energy(t, with, 1.4)
+	testing.expect(t, !plain.fallen && !sprung.fallen)
+	testing.expect_value(t, sprung.hooked, 8)
+	testing.expectf(t, abs(sprung.went - plain.went) < 0.5, "%.2f m, %.2f without springs", sprung.went, plain.went)
+	testing.expectf(t, abs(sprung.open) < 1e-6, "%.3f J not in the book", sprung.open)
+	testing.expectf(t, sprung.extra < plain.extra + 0.015 * plain.work, "%.0f J from nowhere, %.0f without springs, of %.0f", sprung.extra, plain.extra, plain.work)
 }

@@ -26,11 +26,15 @@ Foot :: struct {
 	speed:  V3,          // of that, in the air
 	ground: f64,         // its height where it stands or is going to
 	left:   f64,         // and where it stood last
+	over:   f64,         // the highest ground found on its way through the air
 	aim:    V3,          // where it is going to, in the world
 	most:   f64,         // how high the ground under the trunk may be taken, or the leg doesn't reach down there
 	heel:   f64,         // radians a flat foot is tipped over its front edge
 	angles, spins: [TURNS]f64,
 	held:   [PULLS]f64,  // newton
+	hooked: [TURNS]bool, // the springs with a clutch,
+	loose:  [TURNS]f64,  // the angle where each was loose when it was hooked in,
+	wound:  [TURNS]f64,  // and how far the joint was from there in the last step
 	push:   V3,          // newton on the body in the last step
 	weak:   f64,         // the part of the wanted push it could give
 }
@@ -40,6 +44,8 @@ Book :: struct {
 	cost:   f64,         // for holding
 	tendon: f64,         // lost in the tendons
 	knocks: f64,         // when feet came down
+	springs: f64,        // those with a clutch gave, less what they took up: what is in them and in `clutches` is missing here
+	clutches: f64,       // lost when a spring was let go
 	rounding: f64,
 }
 Mover :: struct {
@@ -268,8 +274,10 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 
 	going := abs(c.going)
 	// From walking to running, in parts of the speed at which a leg of this length would leave the ground.
-	WALKS, RUNS :: 0.40, 0.75
-	runs := clamp((going / math.sqrt(GRAVITY * hip) - WALKS) / (RUNS - WALKS), 0, 1)
+	// Two legs change over later, about where people do, and by what is wished: their speed swings too much within a step.
+	WALKS, RUNS := 0.40, 0.75
+	if !m.broad do WALKS, RUNS = 0.70, 0.90
+	runs := clamp(((going if m.broad else abs(m.speed.x)) / math.sqrt(GRAVITY * hip) - WALKS) / (RUNS - WALKS), 0, 1)
 	c.stays = min(math.lerp(f64(1.9), 0.7, runs) * beat, 2 * m.sweep / max(going, 0.01))
 	c.flies = max((math.lerp(f64(1.25), 0.85, runs) * beat - c.stays) / 2, -0.35 * c.stays)
 	step := c.stays + c.flies
@@ -286,7 +294,7 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	even := tips * math.tanh(c.stays / 2 / tips)         // the foot this many seconds ahead keeps the speed
 	turns_it := tips / math.sinh(step / tips) * step     // and a foot further by this for each m/s² changes it
 	c.tips, c.step, c.walks = tips, step, 0 if m.broad else 1 - clamp(runs * 2, 0, 1)
-	aside := 0 if m.broad else -c.gains.x * turns_it - m.trim.x
+	aside := 0 if m.broad && c.flies <= 0 else -c.gains.x * turns_it - m.trim.x
 	way := c.going * even
 	c.from, c.till = clamp(way + aside, -m.sweep, m.sweep), clamp(-way + aside, -m.sweep, m.sweep)
 	c.beside = c.sideways * c.stays / 2 if m.broad else c.sideways * even + KEEPS / step * turns_it * (c.sideways - m.speed.y) - c.gains.y * turns_it - m.trim.y
@@ -377,6 +385,11 @@ step :: proc(m: ^Mover, w: ^physics.World, b: ^Body, wish: Wish, dt: f64, metre:
 		until[1 - first] = until[first] + c.stays + c.flies
 	}
 	power := b.plan.source.power if m.energy > 0 else 0
+	for &foot, i in m.feet {
+		gave, lost := hook(&m.legs[i], &foot, c.stays + 2 * c.flies)
+		m.book.springs += gave
+		m.book.clutches += lost
+	}
 	for i in 0 ..< len(m.feet) do if !m.feet[i].stands do swing(m, w, b, &t, &c, i, until[m.legs[i].set], &power, dt, metre)
 	if still && m.goes {
 		all := true
@@ -398,6 +411,7 @@ lift :: proc(m: ^Mover, set: int) {
 	for &foot, i in m.feet do if m.legs[i].set == set && foot.stands {
 		foot.stands = false
 		foot.push = 0
+		foot.over = foot.left
 		// The leg goes on as it went.
 	}
 }
@@ -507,7 +521,12 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	whole := max(m.time[l.set] + time, dt)
 	if lifts := 0.55 * whole; time > lifts {
 		half := time - lifts
-		up := goal.z + max(foot.left - foot.ground, 0) + min(0.3, 0.1 + 0.08 * abs(c.going)) * (m.tall + m.hips)
+		// A walker lifts its feet just over what is there, a runner far. A step to an unusual place, aside or to other ground, goes with the
+		// knee well bent: such a leg is quicker and has room left.
+		odd := max(abs(linalg.dot(place, c.left) - l.home.y), abs(foot.left - foot.ground)) - 0.05 * m.tall
+		ahead := t.at + t.turn * foot.point + c.ahead * (0.15 * m.tall)
+		if hit, found := physics.ray(w, units({ahead.x, ahead.y, t.at.z}, metre), units({0, 0, -2 * m.tall}, metre), t.body); found do foot.over = max(foot.over, metres(hit.at, metre).z)
+		up := goal.z + max(foot.over - foot.ground, 0) + math.lerp(min(0.3, 0.1 + 0.08 * abs(c.going)), clamp(0.06 + 5 * odd / m.tall, 0.06, 0.2), c.walks) * (m.tall + m.hips)
 		drive_foot(m, b, l, foot, to_body * goal, to_body * pace, to_body * V3{0, 0, 1}, up, max(half, dt), time, power, dt)
 	} else do drive_foot(m, b, l, foot, to_body * goal, to_body * pace, {}, 0, 0, time, power, dt)
 
@@ -523,7 +542,8 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	past := speed_at(t, at) + t.turn * foot.speed - metres(moves, metre)
 	// Still on its way: rather a little late than hard, as long as others stand.
 	if !under && until > -0.1 && linalg.length(past.xy) > 1 + abs(c.going) && standing(m, 1 - l.set) do return
-	// The trunk isn't pushed: it wasn't either when the leg set off, and all the weight moves with the trunk. Only the energy is gone.
+	// The trunk stands for all the weight, the leg's too: what the ground takes along itself from a foot that comes late, it takes there.
+	_ = physics.push(w, t.body, units(V3{-past.x, -past.y, 0} * l.light, metre), units(t.centre, metre))
 	m.book.knocks += l.light * linalg.dot(past, past) / 2
 	stand_on(w, foot, hit.body, at, metre)
 	foot.heel = 0
@@ -567,6 +587,7 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 	}
 	torques, gains, fixed, got: [TURNS]f64
 	forces, shortens: [PULLS]f64
+	springs := springs_of(l, foot)
 	does: [TURNS]enum {As_Wished, What_It_Can, Stopped}
 	for k in 0 ..< l.count {
 		heavy[k][k] += 0.01
@@ -590,7 +611,7 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 		case .Stopped: torques[k] = 0
 		case .What_It_Can:
 		}
-		forces, shortens, got = pull(l, torques, foot.angles, foot.spins, foot.held, dt)
+		forces, shortens, got = pull(l, torques, springs, foot.spins, foot.held, dt)
 		again := false
 		for k in 0 ..< l.count {
 			to := foot.angles[k] + (foot.spins[k] + gains[k] * dt) * dt
@@ -614,12 +635,11 @@ drive_foot :: proc(m: ^Mover, b: ^Body, l: ^Leg_Def, foot: ^Foot, goal, pace, up
 	power^ -= max(pay(m, b, l, foot, forces, shortens, dt), 0)
 }
 
-@(private = "file")
+@(private)
 Point :: struct {
 	leg:   int,
 	at:    V3,           // world
 	from:  V3,           // the centre
-	soft:  M3,           // how much push there an effort of the leg makes
 	push:  V3,
 	off:   bool,
 }
@@ -664,16 +684,6 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			p.leg = i
 			p.at = at + (c.ahead * s.x + c.left * s.y + {0, 0, s.z} if l.flat else 0)
 			p.from = p.at - t.centre
-			local := to_body * (p.at - t.at)
-			j := ways(l, &shapes[i], local)
-			hard := M3(0.02 / (weight * weight))
-			for k in 0 ..< l.count {
-				strong := l.strong[k][1 if linalg.dot(j[k], to_body * V3{0, 0, 1}) < 0 else 0]
-				strong = max(strong, 0.15 * max(l.strong[k][0], l.strong[k][1]))
-				v := t.turn * j[k] / strong
-				hard += linalg.outer_product(v, v)
-			}
-			p.soft = linalg.inverse(hard)
 		}
 	}
 	if legs == 0 do return
@@ -693,8 +703,8 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 	torque.z = m.inertia.z * (30 * quick * quick * math.remainder(m.heading - math.atan2(c.ahead.y, c.ahead.x), math.TAU) + 9 * quick * (c.turns - t.spin.z))
 	// More than legs can turn it with would only cost the push that carries it.
 	if size, most := linalg.length(torque), 0.25 * weight * hip; size > most do torque *= most / size
-	soft_push, soft_turn := V3{0.3, 0.3, 0.03} * weight, 0.04 * weight * hip
-	if m.broad do soft_push.xy = 0.03 * weight      // enough feet to push without tipping
+	soft_push, soft_turn := V3{0.3, 0.3, 0.08} * weight, 0.007 * weight * hip      // upright before high: who tips falls
+	if m.broad do soft_push.xy = 0.01 * weight      // enough feet to push without tipping
 
 	both := stand[0] && stand[1]
 	if !m.goes || still && both || c.flies <= 0 {
@@ -751,51 +761,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		if !m.broad do torque += c.left * (from.z * even - (x - gains) * push.z)
 	}
 
-	// Shared among the points so that all legs together strain least.
-	wanted := [6]f64{push.x, push.y, push.z, torque.x, torque.y, torque.z}
-	for round in 0 ..< 4 {
-		sum: [6][6]f64
-		for i in 0 ..< 3 {
-			sum[i][i] = soft_push[i] * soft_push[i]
-			sum[3 + i][3 + i] = soft_turn * soft_turn * 1
-		}
-		for &p in points[:count] do if !p.off {
-			r := cross_with(p.from)
-			a, b_, d := p.soft, r * p.soft, r * p.soft * linalg.transpose(r)
-			for i in 0 ..< 3 do for j in 0 ..< 3 {
-				sum[i][j] += a[i, j]
-				sum[3 + i][j] += b_[i, j]
-				sum[i][3 + j] += b_[j, i]
-				sum[3 + i][3 + j] += d[i, j]
-			}
-		}
-		x := solve(sum, wanted, 6)
-		again := false
-		for &p in points[:count] do if !p.off {
-			p.push = p.soft * (V3{x[0], x[1], x[2]} + linalg.cross(V3{x[3], x[4], x[5]}, p.from))
-			if p.push.z < 0 {
-				p.off, p.push = true, 0
-				again = true
-			}
-		}
-		if round == 0 && m.broad {
-			// Now it shows which way each joint has to turn: a leg weak that way gets less to do, the others more.
-			for &p in points[:count] do if !p.off {
-				l := &m.legs[p.leg]
-				j := ways(l, &shapes[p.leg], to_body * (p.at - t.at))
-				hard := M3(0.02 / (weight * weight))
-				for k in 0 ..< l.count {
-					v := t.turn * j[k]
-					strong := l.strong[k][1 if linalg.dot(v, p.push) < 0 else 0]
-					v /= max(strong, 0.02 * max(l.strong[k][0], l.strong[k][1]))
-					hard += linalg.outer_product(v, v)
-				}
-				p.soft = linalg.inverse(hard)
-			}
-			again = true
-		}
-		if !again do break
-	}
+	share_out(m, t, shapes[:], points[:count], push, torque, soft_push, soft_turn, dt)
 
 	budget := power
 	for &foot, i in m.feet do if foot.stands {
@@ -810,7 +776,8 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			for k in 0 ..< l.count do torques[k] -= linalg.dot(t.turn * j[k], p.push)
 			sum += p.push
 		}
-		forces, shortens, got := pull(l, torques, foot.angles, foot.spins, foot.held, dt)
+		springs := springs_of(l, &foot)
+		forces, shortens, got := pull(l, torques, springs, foot.spins, foot.held, dt)
 		share := f64(1)
 		for k in 0 ..< l.count do if abs(torques[k]) > 0.04 * max(l.strong[k][0], l.strong[k][1]) {
 			part := clamp(got[k] / torques[k], 0, 1)
@@ -819,22 +786,47 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		}
 		if share < 0.98 {
 			for &x in torques do x *= share
-			forces, shortens, _ = pull(l, torques, foot.angles, foot.spins, foot.held, dt)
+			forces, shortens, _ = pull(l, torques, springs, foot.spins, foot.held, dt)
 		}
 		watts: f64
+		watt_part := f64(1)
 		for _, n in l.pulls[:l.drives] do watts += forces[n] * shortens[n]
 		if watts > max(budget, 0) {
 			part := clamp(max(budget, 0) / watts, 0, 1)
 			share *= part
+			watt_part = part
 			forces *= part
 			watts *= part
 		}
 		budget -= max(watts, 0)
 		foot.weak = share
 		foot.push = 0
+		// What a hooked spring turns with and the drives can't hold goes into the ground too.
+		besides: V3
+		hooks := false
+		for h in foot.hooked do hooks |= h
+		if hooks {
+			j := ways(l, &shapes[i], foot.point)
+			sum: V3
+			under := M3(1e-4)
+			for k in 0 ..< l.carries {
+				over := springs[k] - torques[k] * watt_part
+				for p, n in l.pulls[:l.drives] do over += p.levers[k] * forces[n]
+				sum -= j[k] * over
+				under += linalg.outer_product(j[k], j[k])
+			}
+			besides = t.turn * (linalg.inverse(under) * sum) / max(legs_points(points[:count], i), 1)
+		}
 		done: f64
 		for &p in points[:count] do if p.leg == i && !p.off {
-			blow := p.push * share * dt
+			push := p.push * share
+			if hooks {
+				push += besides
+				push.z = max(push.z, 0)
+				level := V3{push.x, push.y, 0}
+				if size, most := linalg.length(level), grip * push.z + l.claws / f64(l.soles); size > most do push = level * (most / size) + {0, 0, push.z}
+			}
+			blow := push * dt
 			was := speed_at(t, p.at) - moves[i]
 			_ = physics.push(w, t.body, units(blow, metre), units(p.at, metre))
 			spin: [3]f32
@@ -843,15 +835,21 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			t.speed, t.spin = metres(speed, metre), metres(spin, 1)
 			done += linalg.dot(blow, was + speed_at(t, p.at) - moves[i]) / 2
 			if kicked, _, free := physics.mass_of(w, foot.on); free && kicked > 0 do _ = physics.push(w, foot.on, units(-blow, metre), units(p.at, metre))
-			foot.push += p.push * share
+			foot.push += push
 		}
 		gave: f64
 		for _, n in l.pulls[:l.drives] do gave += forces[n] * shortens[n] * dt
+		for k in 0 ..< l.count do gave += springs[k] * foot.spins[k] * dt
 		m.book.rounding += done - gave
 		pay(m, b, l, &foot, forces, shortens, dt)
 	}
 }
 
+@(private = "file")
+legs_points :: proc "contextless" (points: []Point, leg: int) -> (n: f64) {
+	for p in points do if p.leg == leg && !p.off do n += 1
+	return
+}
 @(private = "file")
 drop_mean :: proc(m: ^Mover) -> (z: f64) {
 	n: f64

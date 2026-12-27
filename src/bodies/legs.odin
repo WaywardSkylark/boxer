@@ -47,8 +47,14 @@ Leg_Def :: struct {
 	quick:  f64,               // about the most its foot can gain, metres a second squared
 	set:    int,               // the legs of one set swing together
 	grip, claws: f64,
-	springs: [TURNS]struct {stiff, rest: f64},       // beside the drives: newton metres for each radian, loose at `rest`
+	springs: [TURNS]Spring,    // beside the drives
 	strong: [TURNS][2]f64,     // the most it turns with, to fewer and to more degrees
+}
+
+Spring :: struct {
+	stiff, rest: f64,        // newton metres for each radian, loose at `rest`
+	clutch: bool,            // else it is always hooked in
+	throws: f64,             // seconds: the leg's way from one side to the other by this spring alone
 }
 
 // A leg as it is: every part's joint and how it is turned from the drawing.
@@ -111,8 +117,7 @@ legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
 					part, which, _ := joint_named(b, name)
 					if part != on.part || which != axis do continue
 					if d.kind == .spring {
-						if d.clutch do return problem_of("%s: springs with a clutch aren't built yet", d.name)
-						l.springs[l.count] = {d.torque / abs(math.to_radians(d.wind)), math.to_radians(d.rest)}
+						l.springs[l.count] = {stiff = d.torque / abs(math.to_radians(d.wind)), rest = math.to_radians(d.rest), clutch = d.clutch}
 						continue
 					}
 					n := -1
@@ -139,6 +144,7 @@ legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
 				l.strong[i][0] += abs(t) if p.both else max(-t, 0)
 			}
 			spring := l.springs[i]
+			if spring.clutch do spring = {}      // not always there to count on
 			l.strong[i][1] += max(spring.stiff * (spring.rest - l.turns[i].limits[0]), 0)
 			l.strong[i][0] += max(spring.stiff * (l.turns[i].limits[1] - spring.rest), 0)
 			if l.strong[i] == 0 do return problem_of("%s: nothing drives the axis of %s", bone.name, b.bones[l.bones[l.turns[i].link]].name)
@@ -156,6 +162,15 @@ legs_of :: proc(b: ^Body, out: ^[dynamic]Leg_Def) -> Problem {
 		hip: f64
 		for i in 0 ..< l.count do if l.turns[i].link == 0 do hip = max(hip, min(l.strong[i][0], l.strong[i][1]))
 		l.quick = hip / (l.light * l.reach)
+		drawn := shape_of(b, &l, {})
+		for &spring, k in l.springs[:l.count] do if spring.clutch {
+			turning := 0.01
+			for bone, n in l.bones[:l.links] do if n >= l.turns[k].link {
+				way := linalg.cross(drawn.axis[k], b.bones[bone].middle - drawn.at[l.turns[k].link])
+				turning += b.bones[bone].mass * 1.1 * linalg.dot(way, way)
+			}
+			spring.throws = math.PI * math.sqrt(turning / spring.stiff)
+		}
 		append(out, l)
 	}
 	if len(out) == 0 do return problem_of("%s: nothing in it touches the ground", b.plan.name)
@@ -241,11 +256,40 @@ bring :: proc(b: ^Body, l: ^Leg_Def, angles: ^[TURNS]f64, to, level: V3, rounds 
 	return s, linalg.length(to - s.home)
 }
 
-// What the drives can do of these torques, and with which forces. `held` are the forces of the step before: a tendon takes up its part
+// What the springs turn with now.
+@(private)
+springs_of :: proc "contextless" (l: ^Leg_Def, foot: ^Foot) -> (torques: [TURNS]f64) {
+	for s, k in l.springs[:l.count] do if !s.clutch || foot.hooked[k] do torques[k] = s.stiff * ((foot.loose[k] if s.clutch else s.rest) - foot.angles[k])
+	return
+}
+
+// Hooks a leg's springs in and out. In: where the joint passes the spring's loose angle, and the spring is loose just there, so that it
+// brings no energy with it. Out: when it passes there again. What little is still in it then is given back, for the book.
+// `air` is how long the leg may take for its way forward: slower than the spring throws it, the drives would only have to hold it back.
+@(private)
+hook :: proc "contextless" (l: ^Leg_Def, foot: ^Foot, air: f64) -> (gave, lost: f64) {
+	for s, k in l.springs[:l.count] do if s.clutch {
+		wound := foot.angles[k] - (foot.loose[k] if foot.hooked[k] else s.rest)
+		passes := wound * foot.wound[k] <= 0
+		if foot.hooked[k] do gave += s.stiff * (foot.wound[k] * foot.wound[k] - wound * wound) / 2
+		foot.wound[k] = wound
+		if !passes do continue
+		if !foot.hooked[k] && air < 1.1 * s.throws {
+			foot.hooked[k], foot.loose[k], foot.wound[k] = true, foot.angles[k], 0
+		} else if foot.hooked[k] && air > 1.3 * s.throws {
+			lost += s.stiff * wound * wound / 2
+			foot.hooked[k] = false
+			foot.wound[k] = foot.angles[k] - s.rest
+		}
+	}
+	return
+}
+
+// What the drives can do of these torques beside the springs' own, and with which forces. `held` are the forces of the step before: a tendon takes up its part
 // of the way, the muscle itself only the rest.
-pull :: proc "contextless" (l: ^Leg_Def, asked, angles, speeds: [TURNS]f64, held: [PULLS]f64, dt: f64) -> (forces, shortens: [PULLS]f64, got: [TURNS]f64) {
+pull :: proc "contextless" (l: ^Leg_Def, asked, springs, speeds: [TURNS]f64, held: [PULLS]f64, dt: f64) -> (forces, shortens: [PULLS]f64, got: [TURNS]f64) {
 	wanted := asked
-	for i in 0 ..< l.count do wanted[i] -= l.springs[i].stiff * (l.springs[i].rest - angles[i])
+	for i in 0 ..< l.count do wanted[i] -= springs[i]
 	low, high: [PULLS]f64
 	size: [TURNS]f64
 	for i in 0 ..< l.count do size[i] = 1 / max(l.strong[i][0], l.strong[i][1])
