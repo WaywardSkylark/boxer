@@ -396,12 +396,17 @@ landing_on_a_lift :: proc(t: ^testing.T) {
 
 @(test)
 clears_a_riser :: proc(t: ^testing.T) {
+	cross_step(t, 0.15)
+	cross_step(t, -0.15)
+}
+
+cross_step :: proc(t: ^testing.T, height: f32) {
 	y := Yard{d = HARE}
 	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
 	defer physics.destroy(&y.w)
 	points: [8][3]f32
 	xs := [4]f32{-5, 6, 6, 18}
-	for &p, i in points do p = {xs[i/2], f32(i%2)*10 - 5, 0.15 if i >= 4 else 0} * METRE
+	for &p, i in points do p = {xs[i/2], f32(i%2)*10 - 5, height if i >= 4 else 0} * METRE
 	faces := [6][3]u32{{0,2,3}, {0,3,1}, {2,4,5}, {2,5,3}, {4,6,7}, {4,7,5}}
 	testing.expect_value(t, physics.add_mesh(&y.w, 1, points[:], faces[:]), physics.Error.None)
 	floor := [1]physics.Shape{{solid = physics.Mesh{1}, place = physics.HERE, friction = 0.8}}
@@ -415,5 +420,5 @@ clears_a_riser :: proc(t: ^testing.T) {
 		r := go(t, &y, {move = {1, 0}, look = {clamp(-f.at.y - 3*f.forward.y, -1, 1), 0}}, 1)
 		if r.tilt > 12 do break
 	}
-	testing.expectf(t, false, "did not clear the 15 cm step upright")
+	testing.expectf(t, false, "did not clear the %.2f m step upright", height)
 }

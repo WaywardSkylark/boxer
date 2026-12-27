@@ -127,6 +127,12 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 			sample.z += 0.25
 			grade, z, found := surface_under(m, w, sample, 0, metre, 1.5)
 			if !found do continue
+			// Keep the heel above the lip through the swing. Shorten the
+			// approach as on a descent, letting the late extension land.
+			if level && grade == 0 && base - z > d.gait.step_min && base - z < d.gait.step_max {
+				want.x = min(want.x, d.gait.downhill)
+				break
+			}
 			if level && grade == 0 && distance <= 3.6 && z - base > d.gait.step_min && z - base < d.gait.step_max {
 				want.x = min(want.x, d.gait.step_speed)
 				break
