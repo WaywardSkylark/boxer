@@ -432,6 +432,7 @@ reaching :: proc(d: ^Design, f: ^Feel, leg: int, to: [3]f64, turn: f64) -> (at: 
 	at[.Forward] = math.atan2(back, down - d.hip)
 	at[.Slide] = clamp(math.sqrt(back * back + (down - d.hip) * (down - d.hip)) - d.ankle, 0, d.power.stroke)
 	at[.Ankle] = -(f.pitch + at[.Forward])
+	if .Knee in d.has do bend(d, math.sqrt(back * back + (down - d.hip) * (down - d.hip)), f.pitch, &at)
 	return
 }
 

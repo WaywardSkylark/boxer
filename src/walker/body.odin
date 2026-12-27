@@ -35,11 +35,15 @@ Design :: struct {
 	knee, hock:              f64,                // depth of the knee and the hock below the forward axis, leg straight
 	ankle:                   f64,                // depth of the ankle below the forward axis, rod in or leg straight
 	joints:                  [Joint]Turning,     // the slider's comes from `power`
+	reach:                   [2]f64,             // shortest and longest from hip to ankle, for a leg with a knee,
+	stands:                  f64,                // the length it stands with,
+	stiff:                   f64,                // and how hard it holds that: newton for each metre
+	flat:                    bool,               // the foot is a board, not a bar on two round pads
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
 	run:                     Run_Def,
 	load:                    Load_Def,
-	damping:                 f64,                // of the slider: newton for each metre a second
+	damping:                 f64,                // of the slider or the bent leg: newton for each metre a second
 	grip:                    f64,
 }
 
@@ -96,7 +100,8 @@ height_over_ground :: proc "contextless" (d: ^Design, length: f64) -> f64 {
 	return length - foot.middle.z + foot.half.z
 }
 
-// `place` is the middle between the hips' forward axes, in the world's units. The rods are out by `rod`, and locked.
+// `place` is the middle between the hips' forward axes, in the world's units. The rods are out by `rod`, and locked. With knees
+// the legs are bent, and longer than straight by `rod`, which is below 0.
 // After an error nothing of the machine is in the world.
 build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: physics.Place, metre: f32, rod: f64 = 0) -> (err: physics.Error) {
 	m^ = {first = first, has = d.has, power = make_power(&d.power)}
@@ -117,13 +122,21 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 	count = 1
 	for leg in 0 ..< LEGS {
 		side := [3]f64{0, d.apart if leg == 0 else -d.apart, 0}
+		angles: [Joint]f64
+		if .Knee in d.has do bend(d, d.ankle + rod, 0, &angles)
+		hanging := Hanging{turn = 1}
 		for joint in d.has {
 			part := Part(joint)
 			b := d.parts[part]
 			at := b.middle
-			if part >= .Lower do at.z -= rod
+			if .Knee in d.has {
+				point, _ := axis_of(d, joint)
+				at = hang(&hanging, point, b.middle, angles[joint])
+			} else if part >= .Lower do at.z -= rod
 			shape, foot := [1]physics.Shape{box(b, d.grip, metre, 0)}, pads(b, d.grip, metre)
-			made[count] = physics.create(w, {number = body_number(m, leg, part), kind = .Free, place = in_world(place, side + at, metre), gravity = 1, shapes = shape[:] if part != .Foot else foot[:]}) or_return
+			lies := in_world(place, side + at, metre)
+			if .Knee in d.has do lies.turn *= hanging.turn
+			made[count] = physics.create(w, {number = body_number(m, leg, part), kind = .Free, place = lies, gravity = 1, shapes = shape[:] if part != .Foot || d.flat else foot[:]}) or_return
 			count += 1
 		}
 	}
@@ -135,17 +148,9 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 			b := made[1 + spot(d.has, leg, joint)]
 			to := -d.parts[Part(joint)].middle
 			def := physics.Joint_Def{number = joint_number(m, leg, joint), a = a, b = b}
-			// The point on the axis, from the leg's own axis.
 			point: [3]f64
-			switch joint {
-			case .Sideways: point, def.axis = {0, 0, d.hip}, {1, 0, 0}
-			case .Turn:     point, def.axis = {0, 0, d.hip}, {0, 0, 1}
-			case .Forward:  def.axis = {0, 1, 0}
-			case .Slide:    def.kind, def.axis = .Slider, {0, 0, -1}
-			case .Knee:     point, def.axis = {0, 0, -d.knee}, {0, 1, 0}
-			case .Hock:     point, def.axis = {0, 0, -d.hock}, {0, 1, 0}
-			case .Ankle:    point, def.axis = {0, 0, -d.ankle}, {0, 1, 0}
-			}
+			point, def.axis = axis_of(d, joint)
+			if joint == .Slide do def.kind = .Slider
 			def.on_a, def.on_b = vector(from + point, metre), vector(to + point, metre)
 			def.drive = limits_of(d, leg, joint, metre)
 			physics.join(w, def) or_return
@@ -153,6 +158,21 @@ build :: proc(m: ^Machine, w: ^physics.World, d: ^Design, first: u64, place: phy
 		}
 	}
 	return .None
+}
+
+// A point on the axis, from the leg's own axis, and the axis.
+@(private = "file")
+axis_of :: proc "contextless" (d: ^Design, joint: Joint) -> (point: [3]f64, axis: [3]f32) {
+	switch joint {
+	case .Sideways: return {0, 0, d.hip}, {1, 0, 0}
+	case .Turn:     return {0, 0, d.hip}, {0, 0, 1}
+	case .Forward:  return 0, {0, 1, 0}
+	case .Slide:    return 0, {0, 0, -1}
+	case .Knee:     return {0, 0, -d.knee}, {0, 1, 0}
+	case .Hock:     return {0, 0, -d.hock}, {0, 1, 0}
+	case .Ankle:    return {0, 0, -d.ankle}, {0, 1, 0}
+	}
+	return
 }
 
 @(private = "file")
@@ -196,7 +216,8 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		if .Slide in m.has do slides[leg] = speeds[spot(m.has, leg, .Slide)]
 		orders[leg] = poses[leg].order
 	}
-	pushes := before_step(&m.power, &d.power, orders, slides, dt)
+	pushes: [LEGS]Push
+	if .Slide in m.has do pushes = before_step(&m.power, &d.power, orders, slides, dt)
 
 	for leg in 0 ..< LEGS do for joint in m.has {
 		i := spot(m.has, leg, joint)
@@ -219,7 +240,7 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 			}
 		} else {
 			pose := &poses[leg]
-			drive.motor = {mode = .Position, wish = f32(pose.at[joint]), fastest = f32(pose.speed)}
+			drive.motor = {mode = .Position, wish = f32(pose.at[joint]), fastest = f32(pose.speed if joint != .Hock else motors[i].fastest)}      // it has to follow the knee
 			// A torque is a motor that wants to go faster than it can, and may not push harder than that.
 			if joint in pose.free do drive.motor = {mode = .Speed, wish = f32(math.copy_sign(motor_of(m, d, joint).fastest, pose.torque[joint]))}
 			drive.motor.most = f32(most[i]) * metre * metre
@@ -250,7 +271,7 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
 		}
 	}
-	after_step(&m.power, &d.power, lengths, work)
+	if .Slide in m.has do after_step(&m.power, &d.power, lengths, work)
 	compress(&m.power, &d.power, dt)
 }
 

@@ -106,7 +106,7 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 		leg.rod, leg.locked, leg.caught = has.rod, has.locked, has.caught
 		leg.pressure = pressure_in_leg(&d.power, has)
 		leg.flow = (has.air - was.power.legs[i].air) / dt
-		leg.pressed = (has.rod - has.length) / d.power.travel
+		leg.pressed = (has.rod - has.length) / d.power.travel if d.power.travel > 0 else 0
 		if m.charge.held > 0 {
 			r.load += clamp((leg.pressed - 0.2) / 0.8, 0, 1) / LEGS
 		}

@@ -93,7 +93,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 	// Where the machine would come to rest if it stood on that point, from the ankles. The feet have to press beyond it.
 	high := max(f.at.z - ankles.z, 0.5)
 	going := linalg.dot(f.at - ankles, f.forward) + linalg.dot(f.speed, f.forward) * math.sqrt(high / GRAVITY)
-	reach := foot.half.x - foot.half.z
+	reach := foot.half.x if d.flat else foot.half.x - foot.half.z
 	press := clamp(going + BACK * (going - foot.middle.x), foot.middle.x - reach, foot.middle.x + reach)
 	// The feet roll sideways, so there the legs lean against it.
 	aside := linalg.dot(f.at - ankles, f.left) + linalg.dot(f.speed, f.left) * math.sqrt(high / GRAVITY)
@@ -109,7 +109,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 	}
 	for &pose, i in poses {
 		leg := m.power.legs[i]
-		load := d.power.spring * (leg.rod - leg.length)
+		load := d.power.spring * (leg.rod - leg.length) if .Knee not_in m.has else on_foot(m, w, i, metre)
 		pose.at[.Sideways] = is[i][.Sideways] - mean[.Sideways] + clamp(ASIDE * (aside - over) - over / high, -0.3, 0.3)
 		pose.at[.Turn] = is[i][.Turn] - mean[.Turn]
 		pose.speed = 3
@@ -119,6 +119,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 			pose.at[.Forward] = -lean - f.pitch
 			pose.at[.Ankle] = lean
 			pose.at[.Sideways], pose.at[.Turn] = 0, 0
+			if .Knee in m.has do bend(d, d.stands, f.pitch, &pose.at)
 			continue
 		}
 		pose.free = {.Forward, .Ankle, .Slide}
@@ -127,6 +128,7 @@ stand :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32, over: f64 
 		lift := UPRIGHT * f.roll + UPRIGHT_SLOW * f.rolling
 		pose.torque[.Slide] = -lift if i == 0 else lift
 		pose.torque[.Ankle] = press * load
+		if .Knee in m.has do hold_up(m, w, d, i, f.mass * GRAVITY, pose.torque[.Slide], metre, &pose)
 	}
 	return
 }

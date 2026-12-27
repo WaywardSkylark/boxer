@@ -119,8 +119,8 @@ worth :: proc "contextless" (air, room: f64) -> f64 {
 	return air * math.ln(air / (OUTSIDE * room)) - air + OUTSIDE * room
 }
 
-pressure_in_tank :: proc "contextless" (p: ^Power, d: ^Power_Def) -> f64 {return p.tank / d.tank}
-pressure_in_leg :: proc "contextless" (d: ^Power_Def, leg: Leg) -> f64 {return leg.air / room_behind(d, leg.rod)}
+pressure_in_tank :: proc "contextless" (p: ^Power, d: ^Power_Def) -> f64 {return p.tank / d.tank if d.tank > 0 else OUTSIDE}
+pressure_in_leg :: proc "contextless" (d: ^Power_Def, leg: Leg) -> f64 {return leg.air / room_behind(d, leg.rod) if d.piston > 0 else OUTSIDE}
 
 in_tank :: proc "contextless" (p: ^Power, d: ^Power_Def) -> f64 {return worth(p.tank, d.tank)}
 in_cylinder :: proc "contextless" (d: ^Power_Def, leg: Leg) -> f64 {return worth(leg.air, room_behind(d, leg.rod))}
