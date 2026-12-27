@@ -110,7 +110,8 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 		if m.charge.held > 0 {
 			r.load += clamp((leg.pressed - 0.2) / 0.8, 0, 1) / LEGS
 		}
-		for &j, joint in leg.joints {
+		for joint in m.has {
+			j := &leg.joints[joint]
 			state, _ := physics.state_of(w, joint_number(m, i, joint))
 			motor, unit := d.joints[joint].motor, f64(metre) * f64(metre)
 			j.at, j.speed = f64(state.position), f64(state.speed)

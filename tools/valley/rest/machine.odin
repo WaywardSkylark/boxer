@@ -162,7 +162,8 @@ turn :: proc(world:^things.World,at:[3]f32) {
 }
 
 remove :: proc(d:^Drive) {
-    parts:[walker.BODIES]physics.Handle
+    has:[walker.BODIES]physics.Handle
+    parts:=has[:walker.bodies(&d.m)]
     for &p,i in parts do p,_=physics.find(&d.world.bodies,d.m.first+u64(i))
-    physics.remove_part(&d.world.bodies,parts[:])
+    physics.remove_part(&d.world.bodies,parts)
 }

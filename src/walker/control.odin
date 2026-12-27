@@ -23,7 +23,7 @@ Feel :: struct {
 }
 
 feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel) {
-	for i in 0 ..< BODIES {
+	for i in 0 ..< bodies(m) {
 		body, _ := physics.find(w, m.first + u64(i))
 		mass, centre, _ := physics.mass_of(w, body)
 		speed, spin, _ := physics.motion_of(w, body)
@@ -58,13 +58,13 @@ feel :: proc(m: ^Machine, w: ^physics.World, d: ^Design, metre: f32) -> (f: Feel
 	}
 	// All that turns, around the centre: the parts going around it, and each around itself.
 	spins: [3]f64
-	for i in 0 ..< BODIES {
+	for i in 0 ..< bodies(m) {
 		body, _ := physics.find(w, m.first + u64(i))
 		mass, centre, _ := physics.mass_of(w, body)
 		speed, spin, _ := physics.motion_of(w, body)
 		place, _ := physics.place_of(w, body)
 		spins += linalg.cross(in_metres(centre, metre) - f.at, in_metres(speed, metre) - f.speed) * f64(mass)
-		heavy := d.chassis[0] if i == 0 else d.parts[Part((i - 1) % len(Part))]
+		heavy := d.chassis[0] if i == 0 else d.parts[part_of(m, i)]
 		h := heavy.half * heavy.half
 		around := [3]f64{h.y + h.z, h.x + h.z, h.x + h.y} * (f64(mass) / 3)      // of a box. The rider is counted into the frame
 		for k in 0 ..< 3 {
