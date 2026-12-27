@@ -24,6 +24,9 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	BOTH :: 0.08                           // seconds on both feet
 	LATE :: 0.3                            // seconds a foot may look for the ground
 	LAG :: 0.045                           // seconds a joint's motor is behind where it is sent
+	SLOWER, SLOWEST :: 0.7, 0.2            // where a foot slides it goes on with this part of its speed, but no slower than so many metres a second
+	TRIES :: 0.02                          // and gains so much of it a second
+	SLIPS, EASES :: 0.2, 0.6               // at so many metres a second of sliding the hip gives up this part of its torque, or it throws the foot further out
 	GAP :: 0.05                            // metres between two soles, at least
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
@@ -49,6 +52,19 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	g.time += dt
 	g.turning += clamp(turns - g.turning, -d.gait.gaining * dt, d.gait.gaining * dt)
 	g.heading = turned(g.heading, g.turning * dt)
+	// Where a foot slides it was too fast. From there it tries again, a little at a time.
+	if g.careful > 0 {
+		g.careful += TRIES * dt
+		if asked := linalg.length(want); asked > g.careful do want *= g.careful / asked
+		if g.careful > max(d.gait.forward, d.gait.back, d.gait.aside) do g.careful = 0
+	}
+	eases := 1.0
+	if d.gait.slides > 0 {
+		was, slips := g.slides, sliding(m, w, g.stance, f.mass, metre)
+		g.slides += slips * dt
+		eases -= EASES * clamp(slips / SLIPS, 0, 1)
+		if was <= d.gait.slides && g.slides > d.gait.slides do g.careful = max(linalg.length(g.speed) * SLOWER, SLOWEST)
+	}
 	for &v, i in g.speed do v += clamp(want[i] - v, -d.gait.gaining * dt, d.gait.gaining * dt)
 
 	other := 1 - g.stance
@@ -73,7 +89,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 	end := press + (is - press) * grows
 	edge := -side * inner
 	if m.record.stands[g.stance] do edge = clamp(linalg.dot(pressed[g.stance] - foot, left), -d.parts[.Foot].half.y, d.parts[.Foot].half.y)
-	apart := 2 * (d.apart - inner)
+	apart := 2 * ((d.gait.apart if d.gait.apart > 0 else d.apart) - inner)
 	comes := apart * (1 / (1 + grown) + shares) + inner      // and this far beside it, on the inside
 	least := 2 * inner + GAP
 	if d.toes != {} {
@@ -135,6 +151,10 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		pose.torque[.Forward] = (LEVEL * f.pitch + STEADY * f.pitching) * f.mass * share - tips * load
 		pose.torque[.Sideways] = (LEVEL * f.roll + STEADY * f.rolling) * f.mass * share + lever * load
 		pose.torque[.Turn] = (TWIST * f.turning - TWIST_BACK * off) * f.mass * share
+		if leg == g.stance {
+			pose.torque[.Sideways] *= eases
+			pose.torque[.Turn] *= eases
+		}
 		pose.torque[.Ankle] = press * load
 		length := linalg.length(knee - ankle)
 		up := share * (f.mass * GRAVITY + LEGS * (d.stiff * (d.gait.tall - (knee.z - ankle.z)) - d.damping * f.speed.z))
@@ -147,6 +167,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		g.last = ends
 		g.stance = other
 		g.time, g.began, g.down, g.off = 0, 0, false, false
+		g.slides = 0
 	}
 	return
 }
@@ -158,4 +179,21 @@ growth :: proc "contextless" (x: f64) -> f64 {
 	e := 1 + y * (1 + y / 2 * (1 + y / 3 * (1 + y / 4 * (1 + y / 5 * (1 + y / 6)))))
 	for _ in 0 ..< 4 do e *= e
 	return e
+}
+
+// How fast the sole slides over the ground, metres a second. Rolling isn't sliding. Less with less of the weight on it.
+@(private = "file")
+sliding :: proc(m: ^Machine, w: ^physics.World, leg: int, mass: f64, metre: f32) -> (speed: f64) {
+	foot, _ := physics.find(w, body_number(m, leg, .Foot))
+	found: [32]physics.Pressing
+	count := physics.pressing(w, foot, found[:])
+	for p in found[:min(count, len(found))] {
+		number, _ := physics.number_of(w, p.other)
+		if number >= m.first && number < m.first + BODIES do continue
+		here, _ := physics.speed_at(w, foot, p.at)
+		there, _ := physics.speed_at(w, p.other, p.at)
+		over := (here - there).xy / metre
+		speed += f64(linalg.length(over)) * f64(p.push / metre) / (mass * GRAVITY)
+	}
+	return
 }

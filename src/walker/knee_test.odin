@@ -51,11 +51,11 @@ bird :: proc() -> (d: Design) {
 }
 
 @(private)
-bent_yard :: proc(t: ^testing.T, y: ^Yard, d: Design, above: f64 = 0) {
+bent_yard :: proc(t: ^testing.T, y: ^Yard, d: Design, above: f64 = 0, ground := 0.9) {
 	y.d = d
 	testing.expect_value(t, physics.init(&y.w, {gravity = {0, 0, -9.8 * METRE}, metre = METRE}), physics.Error.None)
-	ground := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = 0.9}}
-	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+	floor := [?]physics.Shape{{solid = physics.Box{{4096, 4096, 32}}, place = {at = {0, 0, -32}, turn = 1}, friction = f32(ground)}}
+	_, err := physics.create(&y.w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = floor[:]})
 	testing.expect_value(t, err, physics.Error.None)
 	rod := d.stands - d.ankle
 	testing.expect_value(t, build(&y.m, &y.w, &y.d, 100, {{0, 0, f32(height_over_ground(&y.d, rod) + above) * METRE}, 1}, METRE, rod), physics.Error.None)
