@@ -54,7 +54,6 @@ LEAD :: 60 // degrees the view may be ahead of the machine
 FAR_OFF :: 8192 // the ground is there for twice this
 SAFE :: 60 // steps from one stance to the next: a fall begins about a second before it shows
 BUMP :: 100*METRE // of momentum, in kg and units: a walking player gives the machine no more, and it stands that from every side
-APART :: 30 // steps after getting off in which it can't hit the player
 SEAT :: move.Vec{0,0,1.12*METRE} // from its hips
 MOVING :: 0.3*METRE // units a second: slower than this a seat only sways
 METRE :: things.METRE
@@ -220,7 +219,7 @@ get_off :: proc(s:^Session,r:^Ride) {
             s.player.velocity=speed
             s.player.knocked=loose_for(move.length(speed))
         }
-        o.struck.apart=APART
+        o.struck.apart=true
         r.on=false
         return
     }
@@ -367,6 +366,15 @@ grip_of :: proc(data:rawptr,on:u64)->f64 {
 @(private)
 machine_near :: proc(o:^Things,at:move.Vec)->f32 {
     return o.ride!=nil && o.ride.here && length2(at-middle_of(o.ride))<2.5*METRE ? BUMP : 0
+}
+
+// Whether a player there is inside it.
+@(private)
+in_machine :: proc(o:^Things,at:move.Vec)->bool {
+    found:[32]physics.Handle
+    n:=physics.overlap(&o.world.bodies,physics.Box{PLAYER_HALF},{at+PLAYER_RAISED,1},found[:],o.player)
+    for body in found[:min(n,len(found))] do if mine(o,body) do return true
+    return false
 }
 
 @(private="file")

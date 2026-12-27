@@ -77,14 +77,15 @@ after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
     bodies:=&o.world.bodies
     o.struck.blow={}
     gentle:=machine_near(o,s.pos)
-    if (input.noclip || o.struck.apart>0) && o.player!=0 {
+    o.struck.apart&&=in_machine(o,s.pos)
+    if (input.noclip || o.struck.apart) && o.player!=0 {
         physics.remove(bodies,o.player)
         o.player=0
     }
     if input.noclip {
         o.under=0
     } else {
-        if o.player==0 && o.struck.apart==0 do make_player(o,s) or_return
+        if o.player==0 && !o.struck.apart do make_player(o,s) or_return
         push(o,s,input)
     }
 
@@ -100,7 +101,6 @@ after :: proc(o:^Things,s:^move.State,input:move.Input)->things.Error {
         things.step(o.world) or_return
         ride_after(o)
         player_after(o,s,speed)
-        o.struck.apart=max(o.struck.apart-1,0)
     }
     player_done(o,s)
     return .None

@@ -485,3 +485,42 @@ struck_by_a_hop :: proc(t:^testing.T) {
     testing.expect(t,any)
     log.infof("checksum %x",sum)
 }
+
+// Off a machine at rest nothing moves. Off one with loaded legs, or thrown from it, whoever is beside a foot gets the hop.
+@(test)
+off_and_struck :: proc(t:^testing.T) {
+    for load in ([2]int{0,65}) do for thrown in ([2]bool{false,true}) do for beside in ([2]bool{false,true}) {
+        if load==0 && (thrown || beside) do continue
+        r,h:=ride_begin(t)
+        defer ride_end(r,h)
+        s:=&r.s
+        o:=s.space.things
+        m:=o.ride
+        s.player.pos=m.now[0].at+{0,-70,0}
+        s.player.pos.z=24.125
+        ride_on(t,s,h,120,button=true)
+        for _ in 0..<load { m.count=0; testing.expect(t,ride(s,h,{upmove=127},16)) }
+        testing.expect(t,m.on)
+        if thrown do m.down=true
+        got,most:=f32(0),f32(0)
+        first:= -1
+        from:=s.player.pos
+        for i in 0..<240 {
+            ride_on(t,s,h,1,button=i==0 && !thrown)
+            if i==0 {
+                testing.expect(t,!m.on && !o.struck.apart && o.player!=0) // in the world again at once
+                foot:=m.report.feet[0].at
+                if beside do s.player.pos,s.player.velocity=move.Vec{f32(foot.x),f32(foot.y),0}*METRE+{20,0,24.125},{}
+                from=s.player.pos
+            }
+            blow:=move.length(o.struck.blow)
+            if blow>0 && first<0 do first=i
+            got+=blow
+            most=max(most,move.length(s.player.velocity))
+            testing.expect(t,s.player.pos.z>23)
+        }
+        log.infof("off: loaded %v, thrown %v, 0.6 m beside a foot %v: blows %.2f m/s, the first in picture %v, fastest %.2f m/s, moved %.2f m, machine down %v",load>0,thrown,beside,got/METRE,first,most/METRE,move.length(s.player.pos-from)/METRE,m.down)
+        if load==0 do testing.expect(t,got==0 && s.player.pos==from && !m.down)
+        if beside do testing.expect(t,got>0.3*METRE && most<=MOST_FROM_BLOWS+1)
+    }
+}
