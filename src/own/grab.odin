@@ -57,8 +57,8 @@ take_hold :: proc(o:^Things,g:^Grab_State,eye,ahead:move.Vec) {
     if mass<=0 do return
     p,_:=physics.place_of(w,b)
     g.body,g.turn,g.distance=b,p.turn,3*METRE
-    if mine(o,b) && linalg.quaternion128_mul_vector3(p.turn,{0,0,1}).z<0.5 {
-        forward:=linalg.quaternion128_mul_vector3(p.turn,{1,0,0})
+    if mine(o,b) && linalg.quaternion128_mul_vector3(p.turn,move.Vec{0,0,1}).z<0.5 {
+        forward:=linalg.quaternion128_mul_vector3(p.turn,move.Vec{1,0,0})
         g.turn=linalg.quaternion_angle_axis_f32(math.atan2(forward.y,forward.x),{0,0,1})
     }
 }
