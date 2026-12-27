@@ -41,6 +41,7 @@ Design :: struct {
 	toes:                    [5][2]f64,          // where the foot's tips are, ahead and left of the ankle. All 0: it has none
 	coil:                    Coil_Def,
 	placed:                  Placed_Def,
+	warm:                    Warm_Def,           // of each motor but the slider's
 	flat:                    bool,               // the foot is a board, not a bar on two round pads
 	swings:                  Motor_Def,          // the slider's motor in its fast gear, for a leg that carries nothing
 	gait:                    Gait_Def,
@@ -60,6 +61,7 @@ Machine :: struct {
 	record: Record,
 	charge: Charge,
 	coils:  [LEGS]Coil,
+	warm:   [LEGS][Joint]Warm,
 	placed: Placed,
 }
 
@@ -217,6 +219,10 @@ before :: proc(m: ^Machine, w: ^physics.World, d: ^Design, poses: ^[LEGS]Pose, d
 		// A motor that holds a place may use all it has, and mostly needs about what it needed last.
 		likely[i] = poses[leg].torque[joint] if joint in poses[leg].free else f64(state.motor / (metre * metre))
 		asked[i] = poses[leg].torque[joint] if joint in poses[leg].free else math.copy_sign(poses[leg].torque[joint] if poses[leg].torque[joint] > 0 else motors[i].torque, poses[leg].at[joint] - f64(state.position))
+		if d.warm.winding > 0 {
+			has := motors[i].torque * warm_share(&d.warm, motors[i], m.warm[leg][joint])
+			asked[i] = clamp(asked[i], -has, has)
+		}
 	}
 	motor_limits(&m.power, &d.power, motors[:count], asked[:count], likely[:count], speeds[:count], most[:count], dt)
 
@@ -286,7 +292,8 @@ after :: proc(m: ^Machine, w: ^physics.World, d: ^Design, dt: f64, metre: f32) {
 			motor_step(&m.power, &d.power, d.swings if m.fast[leg] else d.joints[joint].motor, f64(state.work.motor) * joules, f64(state.motor / metre), dt)
 		} else {
 			if joint == d.coil.joint && d.coil.stiff > 0 do after_coil(&m.coils[leg], &d.coil, abs(f64(state.position)), f64(state.work.spring) * joules)
-			motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
+			heat := motor_step(&m.power, &d.power, motor_of(m, d, joint), f64(state.work.motor) * joules, f64(state.motor) * joules, dt)
+			warm_step(&d.warm, &m.warm[leg][joint], heat, dt)
 		}
 	}
 	if .Slide in m.has do after_step(&m.power, &d.power, lengths, work)
