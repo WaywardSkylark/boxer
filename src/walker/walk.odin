@@ -284,12 +284,16 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still, releas
 	// disappears. Finish the stride on time instead of lifting the foot
 	// again to chase a later crest. On gentle slopes the body can still
 	// outrun the feet after the speed request reaches zero. Keep the
-	// limit through the first half of settling there.
+	// limit through the first half of settling there. A slow release can
+	// cross the easing speed midway through this swing. Use the speed
+	// at normal touchdown so the foot never starts chasing a later crest.
 	limit := 1.5
-	if released && g.speed.x < d.gait.brake_ease && g.calm < 0.5 && g.speed.y == 0 && g.turning == 0 {
+	remaining := max(0, STEP - g.time)
+	slow_at_landing := g.speed.x - remaining * d.gait.braking < d.gait.brake_ease
+	if released && slow_at_landing && g.calm < 0.5 && g.speed.y == 0 && g.turning == 0 {
 		ground, _ := incline(m, w, foot, 0, metre)
 		shallow := linalg.dot(ground, ground) <= d.gait.brake_grade * d.gait.brake_grade
-		if shallow && (g.braking || ground != 0) do limit = max(0, STEP - g.time)
+		if shallow && (ground != 0 || g.braking && g.speed.x < d.gait.brake_ease) do limit = remaining
 	}
 	rest := bounce(d, &b, stands, before, 0 if g.off else LATE - g.time, g.rises, limit)
 	g.rest = rest
