@@ -41,5 +41,5 @@ MULE :: Design {
 	cam     = {stiff = 4000, fastest = 25, calm = 0.4, gives = 0.85},
 	// The feet nearer to the middle than the hips: out there each step pushes sideways with a quarter of the weight, too much on wet ground.
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
-	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.25, slides = 0.07},
+	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.20, slides = 0.05},
 }
