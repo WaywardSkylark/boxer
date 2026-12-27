@@ -428,7 +428,7 @@ same_bytes :: proc(t: ^testing.T) {
 }
 SAME :: u64(16952515436413666377)
 
-// A game's own things: another crate first, a stone in the ground, and mud. Nothing of Boxer's list is there.
+// A game's own things, a fixed one first, a stump in the ground, and mud. Nothing of Boxer's list is there.
 @(test)
 other_lists :: proc(t: ^testing.T) {
 	kinds := [?]Entry{

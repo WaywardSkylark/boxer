@@ -200,7 +200,7 @@ list_for_the_picture :: proc(t:^testing.T) {
     defer close(&y)
     l:Things_Look
     defer { delete(l.places); delete(l.groups) }
-    l.models={5,0,7,9} // the barrel has none
+    for id,i in ([4]i32{5,0,7,9}) do l.models[i]=id // the barrel has none
     for ms in ([?]int{16,17,16,7}) do tick(t,&y,{ms=ms})
     list_things(&y.o,&l)
     testing.expect(t,len(l.groups)==3 && len(l.places)==3)

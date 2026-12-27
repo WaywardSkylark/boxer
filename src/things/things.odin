@@ -152,13 +152,14 @@ add_kinds :: proc(w: ^World) -> Error {
 // The packages have no call for it, but what they have grown to they keep: so many objects come and go once.
 @(private)
 make_room :: proc(w: ^World, count: int) -> Error {
-	shapes := w.def.lists.things[0].shapes
+	// Of its own, because a game's first thing may be one that can't be loose.
+	shapes := [1]physics.Shape{{solid = physics.Box{{16, 16, 16}}, place = {turn = 1}, density = WOOD, friction = 0.6}}
 	for i in 0 ..< count {
 		object, err := ecs.create(&w.objects, {0, u32(i + 1)})
 		if err != .None do return .Out_Of_Memory
 		kind := physics.Kind.Free if i % 2 == 0 else .Fixed
 		at := [3]f32{f32(i % 256), f32(i / 256), 0} * 2 * METRE
-		body, oops := physics.create(&w.bodies, {number = u64(i + 1), kind = kind, place = {at, 1}, asleep = true, shapes = shapes[:1]})
+		body, oops := physics.create(&w.bodies, {number = u64(i + 1), kind = kind, place = {at, 1}, asleep = true, shapes = shapes[:]})
 		if oops != .None do return .Out_Of_Memory
 		append(&w.near, body)
 		if ecs.add(&w.objects, object, w.thing, Thing{}) != .None do return .Out_Of_Memory
