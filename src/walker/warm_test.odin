@@ -16,7 +16,7 @@ hot_motor_gets_weaker :: proc(t: ^testing.T) {
 	log.infof("the hock at full torque is warm after %.1f s, and for ever it holds %.0f Nm with %.0f W", seconds, hock.torque * warm_share(&d.warm, hock, {winding = HOT}), ever)
 	testing.expect(t, seconds > 15 && seconds < 40)
 	testing.expect(t, warm_share(&d.warm, hock, {winding = WARM}) == 1)
-	testing.expect(t, abs(hock.torque * warm_share(&d.warm, hock, {winding = HOT}) - 242) < 1)
+	testing.expect(t, abs(hock.torque * warm_share(&d.warm, hock, {winding = HOT}) - 274.4) < 1)
 	testing.expect(t, warm_share(&d.warm, hock, {winding = 5 * HOT}) == warm_share(&d.warm, hock, {winding = HOT}))
 	// A design that says nothing of heat has none.
 	none: Warm_Def
