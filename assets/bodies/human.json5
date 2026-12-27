@@ -1,0 +1,49 @@
+// A grown man, 75 kg and 1.74 m, straight as he stands. Masses, lengths, joint limits and muscles of the legs are those of the published
+// OpenSim model of Rajagopal and others (2016), measured on 21 bodies and 24 living people; hip, knee and ankle limits checked against the
+// CDC's joint range study (men of 20 to 44: hip 130 and 17, knee 138, ankle 13 and 55). "Guess" stands where there is no source.
+//
+// force: the muscles of a group together, along the pull. speed: ten fibre lengths a second. lever: worked out from where the muscles hold,
+// averaged over the angles of running. stretch: 4.9 % of the tendon's length.
+{
+	name: "human", mass: 75,
+	source: {kind: "food", energy: 900000, power: 2000},   // guess: work, not food; 2 kW for some seconds only
+	parts: [
+		{name: "trunk", box: [0.20, 0.32, 0.60], share: 0.443},   // hips and chest in one: there is no waist
+		{name: "head", of: "trunk", at: [0, 0, 0.32], to: [0, 0, 0.24], thick: 0.16, share: 0.0694},   // share: de Leva 1996
+
+		{name: "thigh", of: "trunk", at: [0, 0.077, -0.30], to: [0, 0, -0.41], thick: 0.14, share: 0.1235, mirror: true,
+			joint: {name: "hip", forward: [-30, 120], sideways: [-30, 50], turn: [-40, 40]}},
+		{name: "shin", of: "thigh", to: [0, 0, -0.40], thick: 0.10, share: 0.0503, joint: {name: "knee", forward: [-138, 0]}},
+		{name: "foot", of: "shin", to: [0.13, 0, -0.05], box: [0.19, 0.09, 0.05], share: 0.0179,
+			joint: {name: "ankle", forward: [-50, 30]},          // 30 up under the body's weight, 13 without it
+			touches: [[-0.05, 0, -0.07], [0.13, 0.035, -0.07], [0.13, -0.035, -0.07]], grip: 1.0},   // grip: guess
+		{name: "toes", of: "foot", to: [0.07, 0, -0.02], box: [0.07, 0.09, 0.02], share: 0.0029,
+			joint: {name: "toe", forward: [-30, 60]},            // up: guess, the model stops at 30
+			touches: [[0.07, 0, -0.02]], grip: 1.0},
+
+		{name: "upper_arm", of: "trunk", at: [0, 0.19, 0.23], to: [0, 0, -0.29], thick: 0.08, share: 0.027, mirror: true,
+			joint: {name: "shoulder", forward: [-60, 90], sideways: [0, 90]}},
+		{name: "forearm", of: "upper_arm", to: [0, 0, -0.35], thick: 0.06, share: 0.0222,       // with the hand
+			joint: {name: "elbow", forward: [0, 150]}},
+	],
+	drives: [
+		{name: "buttock", kind: "muscle", over: ["hip"], lever: [-0.061], force: 3100, speed: 1.57},
+		{name: "rear_adductor", kind: "muscle", over: ["hip"], lever: [-0.047], force: 590, speed: 1.56, tendon: {stretch: 0.011, back: 0.93}},
+		{name: "hip_bender", kind: "muscle", over: ["hip"], lever: [0.027], force: 2400, speed: 1.13, tendon: {stretch: 0.005, back: 0.93}},
+		{name: "hamstring", kind: "muscle", over: ["hip", "knee"], lever: [-0.050, -0.037], force: 4000, speed: 0.96, tendon: {stretch: 0.016, back: 0.93}},
+		{name: "short_hamstring", kind: "muscle", over: ["knee"], lever: [-0.031], force: 540, speed: 1.10, tendon: {stretch: 0.005, back: 0.93}},
+		{name: "thigh_front", kind: "muscle", over: ["knee"], lever: [0.045], force: 9200, speed: 0.99, tendon: {stretch: 0.010, back: 0.93}},
+		{name: "thigh_front_long", kind: "muscle", over: ["hip", "knee"], lever: [0.040, 0.048], force: 2140, speed: 0.76, tendon: {stretch: 0.022, back: 0.93}},
+		{name: "calf_long", kind: "muscle", over: ["knee", "ankle"], lever: [-0.02, -0.042], force: 4600, speed: 0.54, tendon: {stretch: 0.019, back: 0.93}},   // at the knee: guess
+		{name: "calf_deep", kind: "muscle", over: ["ankle"], lever: [-0.042], force: 5750, speed: 0.44, tendon: {stretch: 0.014, back: 0.93}},
+		{name: "shin_front", kind: "muscle", over: ["ankle"], lever: [0.041], force: 2070, speed: 0.69, tendon: {stretch: 0.014, back: 0.93}},
+		{name: "toe_bender", kind: "muscle", over: ["ankle", "toe"], lever: [-0.010, -0.005], force: 1290, speed: 0.50, tendon: {stretch: 0.018, back: 0.93}},
+		{name: "arch", kind: "spring", over: ["toe"], torque: 40, wind: 40},                    // guess: the sole's band, tight with the toes up
+		{name: "hip_out", kind: "muscle", over: ["hip.sideways"], lever: [0.054], force: 3900, speed: 0.70},
+		{name: "hip_in", kind: "muscle", over: ["hip.sideways"], lever: [-0.058], force: 3400, speed: 1.2},
+		{name: "hip_turn", kind: "motor", over: ["hip.turn"], torque: 60, speed: 12},           // guesses from here on: both ways' muscles in one
+		{name: "shoulder", kind: "motor", over: ["shoulder"], torque: 80, speed: 15},
+		{name: "shoulder_out", kind: "motor", over: ["shoulder.sideways"], torque: 60, speed: 12},
+		{name: "elbow", kind: "motor", over: ["elbow"], torque: 70, speed: 18},
+	],
+}

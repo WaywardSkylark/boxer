@@ -1,0 +1,54 @@
+# Bodies: one file, one body
+
+A person, an animal or a machine is one text file (JSON5: comments, and no quotes around names). `src/bodies` reads it and works out
+the rest. Metres, kilograms, newtons, watts, joules, degrees. **x is ahead, y left, z up.**
+
+**Write the body as it stands at ease.** That drawing is where every joint is at 0 degrees. A person has straight legs in it, a dog
+has bent ones. All places and directions are written in the same three axes, as drawn, never turned with the part.
+
+```
+{ name: "human", mass: 75,
+  source: {kind: "food", energy: 900000, power: 2000},
+  parts: [
+    {name: "trunk", box: [0.20, 0.32, 0.55], share: 0.678},
+    {name: "thigh", of: "trunk", at: [0, 0.09, -0.27], to: [0, 0, -0.44], thick: 0.14, share: 0.10, mirror: true,
+      joint: {name: "hip", forward: [-20, 120], sideways: [-30, 45], turn: [-40, 40]}},
+    {name: "shin", of: "thigh", to: [0, 0, -0.44], thick: 0.10, share: 0.047, joint: {name: "knee", forward: [-140, 0]}},
+    {name: "foot", of: "shin", to: [0.18, 0, -0.07], box: [0.26, 0.09, 0.05], share: 0.014,
+      joint: {name: "ankle", forward: [-50, 25]}, touches: [[-0.06, 0, -0.07], [0.14, 0.03, -0.07], [0.14, -0.03, -0.07]], grip: 1.0} ],
+  drives: [
+    {name: "calf", kind: "muscle", over: ["knee", "ankle"], lever: [-0.02, -0.05], force: 6000, speed: 0.8,
+      tendon: {stretch: 0.06, back: 0.93}} ] }
+```
+
+## Parts
+The first is the trunk. Every other hangs on one written before it.
+
+| Field | |
+|---|---|
+| `name` `of` | its name, and the part it hangs on |
+| `at` | its joint, from the joint of the part it hangs on; on the trunk from the trunk's middle. Left out: at that part's end |
+| `to` | from its joint to its end |
+| `share` | of the whole mass, **one** copy. All copies together have to make 1 |
+| `box` or `thick` | whole sizes of a box around its middle, or the thickness of a rod from joint to end |
+| `joint` | `name`, and from-to in degrees for the ways it turns. Left out: fixed that way. 0 has to be in it. No way at all: it is fixed |
+| `mirror` | also on the right side, with all that hangs on it. Only on a part that hangs on the trunk. Write the left one |
+| `copies` | the same limb in several places: `[{name: "1", at: [0.4, 0, 0], turn: -45}, ...]`. `at` is added, `turn` turns the whole limb to the left, seen from above. With `mirror` each is there twice |
+| `touches` `grip` | points that stand on the ground, from its joint, and their friction |
+| `claws` | newtons along the ground beyond friction, where it gives in |
+
+**Which way is more:** `forward`, what hangs goes ahead (knee bent is below 0, toes up above 0). `sideways`, what hangs goes out, and further up. `turn`, its front goes out. The right side is mirrored, so the numbers are the same.
+
+## Drives
+`over` names the joints: `"knee"` is its forward axis, else `"hip.sideways"`, `"hip.turn"`. A drive counts for every copy.
+
+| Kind | |
+|---|---|
+| `muscle` | only pulls. `lever` in metres for each joint, above 0 turns it to more degrees. `force`, and `speed` in m/s, where nothing is left. A `tendon` lies in line with it: `stretch` in metres at full force, `back` the part that returns |
+| `fluid` | the same by pressure, only pushes |
+| `motor` | one joint, both ways: `torque`, `speed` in radians a second |
+| `spring` | one joint: `torque` after `wind` degrees from `rest`. `clutch: true`: can be hooked in at any angle |
+
+`cost`: watts that holding the most takes. `source`: `battery`, `food` or `engine`, `energy` when full, `power` at most, `back` the part of braking it takes back.
+
+A joint driven by pressure one way and by a motor the other is two drives over the same joint. A misspelt field, a joint that isn't there or shares that don't add up are told with the part's name.

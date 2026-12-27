@@ -1,0 +1,33 @@
+// A spider to ride, 3 m from foot to foot, without its rider. Two joints in each leg are stretched by pressure and bent by a motor,
+// as in the animal. Sizes worked out on paper (size.py, run.py), nothing measured on a machine.
+{
+	name: "spider", mass: 150,
+	source: {kind: "battery", energy: 2500000, power: 15000, back: 0.6},
+	parts: [
+		// Frame and seat 22, battery 12, pump, oil and store 14, eight motors that turn the legs 34, eight double cylinders that lift 18 kg.
+		{name: "trunk", box: [0.90, 0.60, 0.35], share: 0.664},
+		{name: "femur", of: "trunk", at: [0, 0, -0.05], to: [0, 0.687, 0.300], thick: 0.08, share: 0.028, mirror: true,
+			copies: [
+				{name: "1", at: [0.319, 0.138, 0], turn: -52},
+				{name: "2", at: [0.133, 0.226, 0], turn: -18},
+				{name: "3", at: [-0.133, 0.226, 0], turn: 18},
+				{name: "4", at: [-0.319, 0.138, 0], turn: 52},
+			],
+			joint: {name: "hip", sideways: [-45, 50], turn: [-35, 35]}},
+		{name: "tibia", of: "femur", to: [0, 0.510, -0.550], thick: 0.05, share: 0.0093, joint: {name: "knee", sideways: [-60, 65]}},
+		// Claws are a guess, for soil and stones; on rock only the rubber holds.
+		{name: "foot", of: "tibia", to: [0, 0.003, -0.550], thick: 0.035, share: 0.0047, joint: {name: "ankle", sideways: [-50, 38]},
+			touches: [[0, 0.003, -0.550]], grip: 1.0, claws: 400},
+	],
+	drives: [
+		// Pressure, 210 bar: pistons of 46, 35 and 33 mm. Together they hold 2000 N on one foot, 3.5 times its share with a rider on four.
+		{name: "press", kind: "fluid", over: ["hip.sideways"], lever: [-0.060], force: 40000, speed: 0.6},
+		{name: "raise", kind: "fluid", over: ["hip.sideways"], lever: [0.060], force: 7000, speed: 0.8},
+		{name: "knee_stretch", kind: "fluid", over: ["knee.sideways"], lever: [0.050], force: 21000, speed: 0.7},
+		{name: "ankle_stretch", kind: "fluid", over: ["ankle.sideways"], lever: [0.040], force: 12500, speed: 0.6},
+		{name: "swing", kind: "motor", over: ["hip.turn"], torque: 300, speed: 16, cost: 450},
+		{name: "knee_bend", kind: "motor", over: ["knee.sideways"], torque: 120, speed: 16, cost: 180},
+		// The ankle bends by a spring alone and is stretched against it: one motor less far out on the leg.
+		{name: "ankle_bend", kind: "spring", over: ["ankle.sideways"], torque: 60, rest: -50, wind: 88},
+	],
+}
