@@ -8,6 +8,7 @@ import "../render/api"
 import w "../walker"
 import c "../console"
 import "../core"
+import "../lib/physics"
 
 @(test)
 gauge_profile :: proc(t:^testing.T) {
@@ -187,5 +188,87 @@ gauge_layout :: proc(t:^testing.T) {
             testing.expect(t,strings.contains(letters,"EMPTYLIFTPARKED")== (i!=0))
             testing.expect(t,!strings.contains(letters,"NOTENOUGH"))
         }
+        cap={width=f32(width),height=f32(width*9/16)}
+        c.set_number(&h.console,"cg_gauges",2)
+        state={}
+        report.speed={3,4,0}
+        testing.expect(t,draw_gauges(d,h,&report,&state,true)==.None && !cap.outside)
+        electric:=string(cap.glyphs[:cap.count])
+        testing.expect(t,strings.contains(electric,"SPEED5.0m/sBATTERY84%"))
+        testing.expect(t,!strings.contains(electric,"Compressor") && !strings.contains(electric,"Tank"))
     }
+}
+
+@(test)
+reports_without_air :: proc(t: ^testing.T) {
+	for electric in 0..<2 {
+		world: physics.World
+		testing.expect_value(t, physics.init(&world,{metre=METRE}),physics.Error.None)
+		defer physics.destroy(&world)
+		h: w.Hydraulic
+		d := w.loader(true)
+		m := &h.body
+		if electric == 0 {
+			testing.expect_value(t,w.build_loader(&h,&world,&d,1,physics.HERE,METRE),physics.Error.None)
+		} else {
+			d.frame = w.FINCH
+			testing.expect_value(t,w.build(m,&world,&d.frame,1,physics.HERE,METRE,d.frame.stands-d.frame.ankle),physics.Error.None)
+			m.coils[0].wound, m.coils[0].held = 0.5, true
+		}
+		r: w.Report
+		w.look(&r,m,&world,&d.frame,proc(_:rawptr,_:u64)->f64 {return 0},nil,1.0/60,METRE)
+		testing.expect(t,r.battery == f64(electric) && r.tank == 0 && r.pressure == 0 && r.compressor == 0)
+		for leg in r.legs {
+			testing.expect(t,leg.pressure == 0 && leg.flow == 0)
+			for j in leg.joints do testing.expect(t,j.effort == 0)
+		}
+		testing.expect(t,(r.legs[0].pressed > 0) == (electric == 1))
+		testing.expect(t,r.legs[0].locked == (electric == 1))
+	}
+}
+
+@(test)
+compound_machine_parts :: proc(t:^testing.T) {
+    trial,h:=ride_begin(t)
+    defer ride_end(trial,h)
+    s:=&trial.s
+    o:=s.space.things
+    old:=o.ride
+    m:=new(Ride)
+    defer free(m)
+    o.ride=m
+    defer o.ride=old
+    s.valley.look.machine_part=1
+    m.here=true
+    for &p in m.now do p.turn=1
+    m.was=m.now
+    seen:[48]api.Vec
+    Log :: struct { hits:[]api.Vec, n:int }
+    log:=Log{hits=seen[:]}
+    calls:=api.Calls{data=&log,add_entity=proc(data:rawptr,e:^api.Entity)->core.Kind {
+        out:=cast(^Log)data
+        out.hits[out.n]=e.origin
+        out.n+=1
+        return .None
+    }}
+    m.kind=.Loader
+    m.hydraulics=w.loader(true)
+    m.design=m.hydraulics.frame
+    m.oil.body.has=m.design.has
+    m.oil.lift=100
+    m.now[w.BODIES].at.z=10
+    o.left=500
+    a:=w.loader_blocks(&m.hydraulics)
+    testing.expect_value(t,draw_ride(s,&calls,false),core.Kind.None)
+    testing.expect(t,log.n==a.fixed+a.moving+w.joints(&m.oil.body))
+    testing.expect(t,seen[a.fixed+a.moving-1].z==5)
+    log.n=0
+    testing.expect_value(t,draw_ride(s,&calls,true),core.Kind.None)
+    testing.expect(t,log.n==a.fixed+a.moving+w.joints(&m.oil.body)-1)
+    log.n=0
+    m.kind=.Finch
+    m.design=w.FINCH
+    m.machine.has=m.design.has
+    testing.expect_value(t,draw_ride(s,&calls,false),core.Kind.None)
+    testing.expect(t,log.n==2+w.joints(&m.machine)+2*(2*len(m.design.toes)-1))
 }
