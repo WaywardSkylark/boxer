@@ -120,7 +120,9 @@ tick :: proc(s:^Session,h:^sh.Shell,now:i32,elapsed:int) {
     s.yaw=f32(i16(cmd.angles.y))*(360.0/65536)
     if pitch!=i16(cmd.angles.x) do h.angles.x=s.pitch
     if hold(s) do return
-    if ride(s,h,cmd,ms) do return
+    mounted:=ride(s,h,cmd,ms)
+    hand_input(s,h,cmd.buttons&1!=0,cmd.buttons&8!=0,mounted)
+    if mounted do return
     input:=move.Input{ms=ms,yaw=s.yaw,pitch=s.pitch,noclip=s.noclip,
         axes={f32(cmd.forwardmove),f32(cmd.rightmove),f32(cmd.upmove)}}
     things:=s.space.things

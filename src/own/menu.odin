@@ -16,6 +16,7 @@ import "move"
 Page :: enum { Main, Maps, Settings, Pause, Walk }
 Map :: struct { name,title:string, shot:api.Handle }
 Session :: struct {
+    hand:Hand,
     page:Page,
     selected,first:int,
     maps:[dynamic]Map,
