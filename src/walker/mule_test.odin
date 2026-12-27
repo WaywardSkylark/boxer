@@ -5,9 +5,9 @@ import "core:testing"
 import "../lib/physics"
 
 @(private = "file")
-drive :: proc(t: ^testing.T, name: string, d: Design, turns: bool) {
+drive :: proc(t: ^testing.T, name: string, d: Design, turns: bool, ground := 0.9) {
 	y: Yard
-	bent_yard(t, &y, d)
+	bent_yard(t, &y, d, ground = ground)
 	defer physics.destroy(&y.w)
 	hold: Walked = go(t, &y, {}, 60)
 	testing.expectf(t, !hold.fell, "%s: fell while it stood", name)
@@ -19,7 +19,7 @@ drive :: proc(t: ^testing.T, name: string, d: Design, turns: bool) {
 	}
 	if !turns && !r.fell do r = go(t, &y, {move = {1, 0}}, 480)
 	testing.expectf(t, !r.fell, "%s: it fell", name)
-	if !turns do testing.expectf(t, r.speed > 1.2, "%s: only %.2f m/s", name, r.speed)
+	if !turns && ground > 0.5 do testing.expectf(t, r.speed > 1.2, "%s: only %.2f m/s", name, r.speed)
 	if !r.fell do halt(t, &y)
 }
 
@@ -38,4 +38,15 @@ mule_walks_in_first_gear :: proc(t: ^testing.T) {
 	d := MULE
 	d.gait.beat, d.gait.forward = 0.62, 0.8
 	drive(t, "first gear", d, true)
+}
+
+// Where the ground holds a quarter of the weight sideways. With the whole stick: it has to find out by itself how fast it may go.
+@(test)
+mule_walks_on_wet_ground :: proc(t: ^testing.T) {
+	loaded := MULE
+	loaded.chassis[0].mass += 200
+	drive(t, "wet", MULE, false, 0.25)
+	drive(t, "wet, 200 kg of cargo", loaded, false, 0.25)
+	drive(t, "wet, steering", MULE, true, 0.25)
+	drive(t, "slippery", MULE, false, 0.15)
 }

@@ -34,6 +34,7 @@ MULE :: Design {
 		.Knee     = {{4000, 10, 2000}, 0.02, 2},
 		.Ankle    = {{1200, 12, 1600}, -1.2, 0.9},
 	},
+	// The feet nearer to the middle than the hips: out there each step pushes sideways with a quarter of the weight, too much on wet ground.
 	// Second gear: a step in half a second. The hips are low enough that the longest step doesn't stretch a leg.
-	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5},
+	gait    = {forward = 1.3, back = 0.6, aside = 0.3, turning = 0.4, pull = 0.5, gaining = 0.33, lift = 0.12, tall = 0.9, beat = 0.5, apart = 0.25, slides = 0.02},
 }
