@@ -82,6 +82,7 @@ pace :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, d
 		carries[g.stance] = 0.5 + 0.5 * g.time / BOTH if !g.leans else 0.1
 		carries[other] = 1 - carries[g.stance]
 	}
+	m.record.carries, m.record.press = carries, press
 	off := linalg.dot(ahead, f.left)
 	for &pose, leg in poses {
 		if leg == other && g.off {

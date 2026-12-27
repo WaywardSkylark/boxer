@@ -38,12 +38,15 @@ Placed :: struct {
 }
 
 @(private)
+STIFF, SLOW :: 20e3, 3.5e3              // newton for each metre too low, and for each metre a second
+@(private)
+LEVEL, STEADY :: 2500, 350              // of the chassis: newton metres for each radian, and for each radian a second
+@(private)
+TURN, TURNS :: 1500, 220
+
+@(private)
 placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose) {
 	LOADED :: 40                        // newton
-	STIFF, SLOW :: 20e3, 3.5e3          // newton for each metre too low, and for each metre a second
-	LEVEL, STEADY :: 2500, 350          // of the chassis: newton metres for each radian, and for each radian a second
-	TURN, TURNS :: 1500, 220
-	CALM :: 20                          // of each joint that carries: newton metres for each radian a second
 	TOO_FAR :: 0.07                     // metres beside the foot it stands on
 	TOUCH :: 0.15                       // of the whole crouch: less makes no leap
 	BACK :: 1.0                         // how much further than needed it presses, to come back
@@ -59,6 +62,9 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 		m.record.load[i], m.record.stands[i] = l, stands[i]
 	}
 	any_down := stands[0] || stands[1]
+	if p.does == .Stands && p.time > 0.3 && p.over == 0 && p.deep == 0 || m.gait.walks {
+		if steps, walks := walks_placed(m, w, d, &f, wish, dt, metre); walks do return steps
+	}
 
 	// ---- What it does
 	p.time += dt
@@ -88,7 +94,7 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 	target := ankles + (f.ankles[p.on] - ankles) * eased(p.over) + f.forward * (middle.x * (1 - eased(p.over)))
 	if p.over > 0 do target += foot_axes(m, w, p.on)[0] * (middle.x * eased(p.over))
 	held := f.ankles[p.on] if p.up[1 - p.on] else ankles
-	high := max(f.at.z - held.z + sole(d), 0.4)
+	high := max(f.at.z - held.z + underside(d), 0.4)
 	going := f.at + f.speed * math.sqrt(high / GRAVITY)
 	away := (going - target).xy
 	other := 1 - p.on
@@ -149,7 +155,7 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 		most := force.z * max(share[i], 0.1)
 		ahead := min(0.9 * d.joints[.Ankle].motor.torque / most, d.toes[1].x)
 		aside := min(0.9 * d.joints[.Tip].motor.torque / most, d.toes[3].y)
-		a = f.ankles[i] - {0, 0, sole(d)} + axes[0] * clamp(linalg.dot(r, axes[0]), max(d.toes[3].x, -ahead), ahead) + axes[1] * clamp(linalg.dot(r, axes[1]), -aside, aside)
+		a = f.ankles[i] - {0, 0, underside(d)} + axes[0] * clamp(linalg.dot(r, axes[0]), max(d.toes[3].x, -ahead), ahead) + axes[1] * clamp(linalg.dot(r, axes[1]), -aside, aside)
 		from += a * share[i]
 	}
 	force.xy = (f.at - from).xy * (force.z / high)
@@ -176,28 +182,35 @@ placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, 
 			pose.unhook = p.up[i]
 			continue
 		}
-		torques := carrying(m, w, d, i, at[i], force * share[i], {0, 0, spin * share[i]}, metre)
-		// Two joints could fold with the ankle staying where it is: the thigh and the part under the hock stay level.
-		knee, hock := physics.state_of(w, joint_number(m, i, .Knee)) or_else {}, physics.state_of(w, joint_number(m, i, .Hock)) or_else {}
-		FOLDS, FOLDING :: 2000, 60
-		torques[.Hock] -= FOLDS * f64(knee.position + hock.position) + FOLDING * f64(knee.speed + hock.speed)
-		if !m.coils[i].held do torques[.Hock] -= d.coil.stiff * m.coils[i].wound
-		pose.torque, pose.free = torques, m.has
-		// The hips' pieces are light, and turned by a quarter the leg swings around the same axis as the hip tips: then one of them could
-		// swing by itself. A torque worked out once a step can't calm that, a damper within the step can.
-		if p.does == .Stands do for joint in m.has do pose.drags[joint] = CALM
+		carry(m, w, d, i, at[i], force * share[i], {0, 0, spin * share[i]}, metre, &pose, p.does == .Stands)
 	}
 	return
 }
 
-@(private = "file")
-sole :: proc "contextless" (d: ^Design) -> f64 {return d.parts[.Foot].half.z - d.parts[.Foot].middle.z - d.ankle}
+// The leg brings this force from this point of the ground to the chassis.
+@(private)
+carry :: proc(m: ^Machine, w: ^physics.World, d: ^Design, leg: int, at, force, spin: [3]f64, metre: f32, pose: ^Pose, calm := true) {
+	CALM :: 20                          // newton metres for each radian a second
+	torques := carrying(m, w, d, leg, at, force, spin, metre)
+	// Two joints could fold with the ankle staying where it is: the thigh and the part under the hock stay level.
+	knee, hock := physics.state_of(w, joint_number(m, leg, .Knee)) or_else {}, physics.state_of(w, joint_number(m, leg, .Hock)) or_else {}
+	FOLDS, FOLDING :: 2000, 60
+	torques[.Hock] -= FOLDS * f64(knee.position + hock.position) + FOLDING * f64(knee.speed + hock.speed)
+	if !m.coils[leg].held do torques[.Hock] -= d.coil.stiff * m.coils[leg].wound
+	pose.torque, pose.free = torques, m.has
+	// The hips' pieces are light, and turned by a quarter the leg swings around the same axis as the hip tips: then one of them could
+	// swing by itself. A torque worked out once a step can't calm that, a damper within the step can.
+	if calm do for joint in m.has do pose.drags[joint] = CALM
+}
+
+@(private)
+underside :: proc "contextless" (d: ^Design) -> f64 {return d.parts[.Foot].half.z - d.parts[.Foot].middle.z - d.ankle}
 
 @(private = "file")
 wide :: proc "contextless" (v: [3]f32) -> [3]f64 {return {f64(v.x), f64(v.y), f64(v.z)}}
 
 // Level: where the toes point, and left of that.
-@(private = "file")
+@(private)
 foot_axes :: proc(m: ^Machine, w: ^physics.World, leg: int) -> [2][3]f64 {
 	body, _ := physics.find(w, body_number(m, leg, .Foot))
 	place, _ := physics.place_of(w, body)

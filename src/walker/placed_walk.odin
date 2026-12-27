@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package walker
+
+import "core:math"
+import "core:math/linalg"
+import "../lib/physics"
+
+// `pace` says when and where the feet come down and where the standing one should press. The legs that carry are not sent to an
+// angle, each joint gets the torque for the force the ground should give: so no joint can lag behind another one.
+@(private)
+walks_placed :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, wish: Wish, dt: f64, metre: f32) -> (poses: [LEGS]Pose, walks: bool) {
+	g, p := &m.gait, &m.placed
+	if !g.walks {
+		if wish.load > 0 || wish.side != 0 || d.gait.beat == 0 do return
+		if g.started do g.heading = f.forward.xy
+	}
+	poses = pace(m, w, d, f, wish, dt, metre)
+	if !g.walks {
+		p^ = {started = true, height = f.middle.z - (f.ankles[0].z + f.ankles[1].z) / 2, heading = f.forward.xy, time = p.time}
+		return
+	}
+	p.height += clamp(d.gait.tall - p.height, -d.placed.sinks * dt, d.placed.sinks * dt)
+	share := m.record.carries
+	for down, i in m.record.stands do if !down && share[i] > 0 && m.record.stands[1 - i] do share[i], share[1 - i] = 0, 1
+	at: [LEGS][3]f64
+	from, held: [3]f64
+	for &a, i in at {
+		axes := foot_axes(m, w, i)
+		most := f.mass * GRAVITY * max(share[i], 0.1)
+		ahead := min(0.9 * d.joints[.Ankle].motor.torque / most, d.toes[1].x)
+		a = f.ankles[i] - {0, 0, underside(d)} + axes[0] * clamp(m.record.press, max(d.toes[3].x, -ahead), ahead)
+		from += a * share[i]
+		held += f.ankles[i] * share[i]
+	}
+	high := max(f.at.z - from.z, 0.4)
+	force := [3]f64{0, 0, f.mass * GRAVITY}
+	force.z = clamp(force.z + STIFF * (p.height - (f.middle.z - held.z)) - SLOW * f.speed.z, 0, 3 * force.z)
+	force.xy = (f.at - from).xy * (force.z / high)
+	force += f.forward * ((LEVEL * f.pitch + STEADY * f.pitching) / high) - f.left * ((LEVEL * f.roll + STEADY * f.rolling) / high)
+	off := math.atan2(f.forward.x * g.heading.y - f.forward.y * g.heading.x, linalg.dot(f.forward.xy, g.heading))
+	most := d.joints[.Turn].motor.torque
+	spin := clamp(TURN * off - TURNS * (f.turning - g.turning), -most, most)
+	for &pose, i in poses {
+		if share[i] > 0 {
+			pose = {}
+			carry(m, w, d, i, at[i], force * share[i], {0, 0, spin * share[i]}, metre, &pose)
+		} else {
+			pose.free, pose.torque = {}, {}
+			pose.at[.Tip] = -(f.roll + pose.at[.Sideways])
+			pose.unhook = true
+		}
+	}
+	return poses, true
+}
