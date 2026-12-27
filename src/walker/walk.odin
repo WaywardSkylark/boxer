@@ -29,6 +29,12 @@ Gait_Def :: struct {
 	brake_ease:     f64,       // start reducing the extra braking here, m/s
 	brake_end:      f64,       // back to ordinary braking here, m/s
 	brake_grip:     f64,       // shear / normal load demonstrated on the ground
+	step_speed:     f64,       // approach speeds in metres a second
+	uphill, downhill: f64,
+	step_min, step_max: f64,   // range of riser heights in metres
+	up_grade, down_grade: f64, // slow above this rise or fall per metre
+	fill_grade:     f64,       // above this grade help a short leg with air
+	fill_rod, refill_rod: f64, // below these lengths on landing and transfer
 	lift:           f64,       // how high a foot goes over the ground
 	rod:            f64,       // how far the rods should be out while walking in place
 	strides:        f64,       // and how much further at full speed: a long step loses more height
@@ -113,7 +119,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	want := [2]f64{clamp(wish.move.x, -1, 1) * (d.gait.forward if wish.move.x > 0 else d.gait.back), clamp(wish.move.y, -1, 1) * d.gait.aside}
 	// Share the look ahead between climbs, descents and risers. A
 	// descent needs an extra stride in reserve for the longer drop.
-	if want.x > 1.1 {
+	if want.x > min(d.gait.step_speed, d.gait.uphill, d.gait.downhill) {
 		foot := f.ankles[g.stance]
 		base, level := ledge(m, w, foot, 0, metre)
 		for distance in ([5]f64{0.5, 1.6, 2.8, 3.6, 4.0}) {
@@ -121,13 +127,19 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 			sample.z += 0.25
 			grade, z, found := surface_under(m, w, sample, 0, metre, 1.5)
 			if !found do continue
-			if level && grade == 0 && distance <= 3.6 && z - base > 0.03 && z - base < 0.19 {
-				want.x = 1.1
+			// Keep the heel above the lip through the swing. Shorten the
+			// approach as on a descent, letting the late extension land.
+			if level && grade == 0 && base - z > d.gait.step_min && base - z < d.gait.step_max {
+				want.x = min(want.x, d.gait.downhill)
+				break
+			}
+			if level && grade == 0 && distance <= 3.6 && z - base > d.gait.step_min && z - base < d.gait.step_max {
+				want.x = min(want.x, d.gait.step_speed)
 				break
 			}
 			rise := linalg.dot(grade, f.forward)
-			if rise < -max(0.05, abs(linalg.dot(grade, f.left))) do want.x = min(want.x, 1.35)
-			if distance <= 2.8 && rise > 0.07 do want.x = min(want.x, 1.4)
+			if rise < -max(d.gait.down_grade, abs(linalg.dot(grade, f.left))) do want.x = min(want.x, d.gait.downhill)
+			if distance <= 2.8 && rise > d.gait.up_grade do want.x = min(want.x, d.gait.uphill)
 		}
 	}
 	// At 2 m/s the ordinary 0.5 m/s² takes four metres before the last step.
@@ -265,7 +277,7 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 	g.calm = min(g.calm + dt / CALMS, 1) if slow else 0
 	sway := side * math.lerp(sways(d, g.speed.x), QUIET, g.calm)
 	g.to = foothold(d, b, stands, LATE, g.to, on, over, {OVER * g.speed.x, g.speed.y + sway}, -side * BESIDE, grade)
-	riser := grade == 0 && step_around_edge(m, w, &g.to, foot, ahead, rest, metre)
+	riser := grade == 0 && step_around_edge(m, w, d, &g.to, foot, ahead, rest, metre)
 	to := g.to - ahead * middle
 	to.z -= middle * linalg.dot(grade, ahead)
 	// It can stand when the weight comes to rest in the middle between both feet, about as far apart as the hips are. Until
@@ -310,7 +322,7 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 			g.prime = false
 			// Climbing steals spring travel on each transfer. Put air
 			// behind the piston only once the new foot has support.
-			if g.down && (riser || linalg.dot(grade, ahead) > 0.10) && to.z - foot.z > 0.03 && m.power.legs[leg].rod < 0.57 {
+			if g.down && (riser || linalg.dot(grade, ahead) > d.gait.fill_grade) && to.z - foot.z > d.gait.step_min && m.power.legs[leg].rod < d.gait.fill_rod {
 				g.prime = true
 				pose.order = {fill = 1}
 			}
@@ -320,7 +332,7 @@ walk :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, still: bool, 
 		slides := physics.state_of(w, joint_number(m, leg, .Slide)) or_else {}
 		pose.speed = 3
 		pose.order.lock = true
-		if g.prime && leg == g.stance && g.time == 0 && foot.z > f.ankles[other].z + 0.04 && m.power.legs[leg].rod < 0.52 {
+		if g.prime && leg == g.stance && g.time == 0 && foot.z > f.ankles[other].z + 0.04 && m.power.legs[leg].rod < d.gait.refill_rod {
 			pose.order = {fill = 1}
 		}
 		pose.free = {.Forward, .Ankle, .Sideways, .Turn}
@@ -418,7 +430,7 @@ ledge :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32)
 	return height, found && grade == 0
 }
 
-@(private = "file")
+@(private)
 surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, metre: f32, depth: f32 = 1) -> (grade: [3]f64, height: f64, ok: bool) {
 	from := [3]f32{f32(at.x), f32(at.y), f32(at.z + 0.35)} * metre
 	skip: physics.Handle
@@ -444,19 +456,20 @@ surface_under :: proc(m: ^Machine, w: ^physics.World, at: [3]f64, rest: f64, met
 // Try the predicted centre first. When one end hangs over a riser,
 // try nearer places on either side, preserving the lateral balance.
 @(private)
-step_around_edge :: proc(m: ^Machine, w: ^physics.World, target: ^[3]f64, foot, ahead: [3]f64, rest: f64, metre: f32) -> bool {
+step_around_edge :: proc(m: ^Machine, w: ^physics.World, d: ^Design, target: ^[3]f64, foot, ahead: [3]f64, rest: f64, metre: f32) -> bool {
 	base, level := ledge(m, w, foot, 0, metre)
 	if !level do return false
+	margin := d.parts[.Foot].half.x * 1.1 // leave a tenth beyond each end
 	for offset in ([9]f64{0, -0.09, 0.09, -0.18, 0.18, -0.27, 0.27, -0.36, 0.36}) {
 		at := target^ + ahead * offset
-		back, heel := ledge(m, w, at - ahead * 0.33, rest, metre)
-		front, toe := ledge(m, w, at + ahead * 0.33, rest, metre)
+		back, heel := ledge(m, w, at - ahead * margin, rest, metre)
+		front, toe := ledge(m, w, at + ahead * margin, rest, metre)
 		if !heel || !toe do return false
-		if front < base - 0.03 do return false
+		if front < base - d.gait.step_min do return false
 		if abs(front - back) >= 0.005 do continue
-		if front - base >= 0.19 do return false
+		if front - base >= d.gait.step_max do return false
 		target.xy = at.xy
-		if front - base <= 0.03 do return false
+		if front - base <= d.gait.step_min do return false
 		target.z = foot.z + front - base
 		return true
 	}
