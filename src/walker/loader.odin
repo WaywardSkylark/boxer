@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package walker
 
+PALLET_AT_REST :: [3]f64{0,0,1.78}
+
 // Wild Lines Loader. The pallet rides on the centre line. Its height is relative to the hips.
 loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 	d.frame = {
 		has = {.Sideways, .Turn, .Forward, .Knee, .Ankle},
-		chassis = {{mass = 300, middle = {0, 0, 0.55}, half = {0.6, 0.24, 0.23}},
-		           {mass = 80, middle = {0, 0, 1.30}, half = {0.23, 0.19, 0.30}}},
+		chassis = {{mass = 300, middle = {0, 0, 0.435}, half = {0.54, 0.24, 0.115}},
+		           {mass = 80, middle = {0, 0, 1.20}, half = {0.23, 0.19, 0.30}}},
 		parts = #partial {
 			.Hip   = {mass = 15, middle = {0, 0, 0.30}, half = {0.12, 0.08, 0.08}},
 			.Yoke  = {mass = 15, middle = {0, 0, 0.12}, half = {0.08, 0.08, 0.10}},
@@ -30,7 +32,7 @@ loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 	d.displacement = #partial {.Sideways = 180e-6, .Turn = 40e-6, .Forward = 105e-6, .Knee = 245e-6, .Ankle = 70e-6}
 	d.rate = 1.4
 	if loaded {
-		d.cargo = {mass = 200, middle = {0, 0, 1.78}, half = {0.46, 0.34, 0.12}}
+		d.cargo = {mass = 200, middle = PALLET_AT_REST, half = {0.46, 0.34, 0.12}}
 		d.ram, d.stroke, d.lift = 500e-6, 0.36, 0.30
 	}
 	return

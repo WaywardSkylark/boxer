@@ -28,3 +28,17 @@ that tick. The summary counts those ticks from the start of the rise.
 The shaft reading is cumulative energy spent. Motor work is signed
 and includes the lift. The solver difference reports positive work
 above what the metered stroke can supply, including drift at shut valves.
+
+## Bodies
+
+The frame carries a low 220 kg base, a 20 kg floor, four 4 kg posts, a
+10 kg roof, a 12 kg rear mast, a 12 kg front weight and two 5 kg guides.
+The 80 kg rider and two 110 kg legs bring the total to 600 kg. The cab
+roof is 2.80 m above level ground at rest. The fork steel is counted in
+the guides. The sliding ends collide but add no mass to the 200 kg lift.
+
+`build_loader` parks the forks over the cab when empty. With a load,
+they move on the same slider as the pallet. The optional last argument
+shifts the load left in metres relative to the fork pair. It is a fixed
+placement for a trial. The pallet cannot slide off. The four stand runs
+use a centred load.

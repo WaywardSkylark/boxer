@@ -30,7 +30,7 @@ main :: proc() {
 		_, err := physics.create(&world, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
 		check(err)
 		start := walker.height_over_ground(frame, frame.stands - frame.ankle)
-		check(walker.build_hydraulic(&h, &world, &d, 100, {{0, 0, f32(start) * METRE}, 1}, METRE))
+		check(walker.build_loader(&h, &world, &d, 100, {{0, 0, f32(start) * METRE}, 1}, METRE))
 		names := [?]string{"Empty", "200 kg held", "200 kg lifted after rising", "200 kg lifted while rising"}
 		fmt.println()
 		fmt.println(names[run])
