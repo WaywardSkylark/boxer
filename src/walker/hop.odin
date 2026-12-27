@@ -89,9 +89,10 @@ leaping :: proc(m: ^Machine, w: ^physics.World, d: ^Design, f: ^Feel, level: [2]
 	to := catch + f.speed * air - level[0] * beyond.x - level[1] * beyond.y
 	m.record.foothold[other] = {to.x, to.y, l.floor}
 	// As much higher or lower as the ground is there. Seen in the last step already, as it was there as well.
-	_, under, stood := surface_under(m, w, foot, 0, metre)
+	own := [2]u64{m.first, m.first + BODIES}
+	_, under, stood := surface_under(m, w, foot, 0, metre, group = own)
 	if l.now == .Pushes && stood do l.stood = {foot.z - under, 1}
-	if _, there, found := surface_under(m, w, {to.x, to.y, foot.z}, air, metre); found && l.stood[1] > 0 {
+	if _, there, found := surface_under(m, w, {to.x, to.y, foot.z}, air, metre, group = own); found && l.stood[1] > 0 {
 		l.floor = there + l.stood[0]
 	}
 	// As it will hang under the hip then.
