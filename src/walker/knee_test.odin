@@ -46,6 +46,7 @@ bird :: proc() -> (d: Design) {
 	d.parts[.Shin] = {mass = 14, middle = {0, 0, -0.575}, half = {0.05, 0.05, 0.2}}
 	d.parts[.Shank] = {mass = 12, middle = {0, 0, -0.95}, half = {0.04, 0.04, 0.13}}
 	d.joints[.Hock] = {{4000, 10, 2000}, -2, -0.02}
+	d.gait.forward, d.gait.beat, d.gait.lift, d.gait.pull = 0.95, 0.36, 0.06, 0.12
 	return
 }
 
