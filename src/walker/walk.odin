@@ -82,6 +82,7 @@ steer :: proc(m: ^Machine, w: ^physics.World, d: ^Design, wish: Wish, dt: f64, m
 	LEAN :: 0.6         // seconds, to stand on one foot and back
 	START :: 0.08       // metres beside the foot
 	CALM :: 0.1         // metres a second
+	if d.placed.high > 0 do return placed(m, w, d, wish, dt, metre)
 	f := feel(m, w, d, metre)
 	g := &m.gait
 	if !g.started do g.started, g.heading = true, f.forward.xy
@@ -450,7 +451,7 @@ reaching :: proc(d: ^Design, f: ^Feel, leg: int, to: [3]f64, turn: f64) -> (at: 
 }
 
 // From 0 to 1, slow at both ends.
-@(private = "file")
+@(private)
 eased :: proc "contextless" (part: f64) -> f64 {
 	p := clamp(part, 0, 1)
 	return p * p * (3 - 2 * p)

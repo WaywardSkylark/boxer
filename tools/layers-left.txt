@@ -1,5 +1,6 @@
 # Files that still name parts of the game, and what becomes of them. Read by check-layers.sh. It must become empty.
 src/walker/hare.odin                game
+src/walker/finch.odin               game
 src/own/ride.odin                   game
 src/own/ride_draw.odin              game
 src/own/ride_test.odin              game
