@@ -542,7 +542,8 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	past := speed_at(t, at) + t.turn * foot.speed - metres(moves, metre)
 	// Still on its way: rather a little late than hard, as long as others stand.
 	if !under && until > -0.1 && linalg.length(past.xy) > 1 + abs(c.going) && standing(m, 1 - l.set) do return
-	// The trunk isn't pushed: it wasn't either when the leg set off, and all the weight moves with the trunk. Only the energy is gone.
+	// The trunk stands for all the weight, the leg's too: what the ground takes along itself from a foot that comes late, it takes there.
+	_ = physics.push(w, t.body, units(V3{-past.x, -past.y, 0} * l.light, metre), units(t.centre, metre))
 	m.book.knocks += l.light * linalg.dot(past, past) / 2
 	stand_on(w, foot, hit.body, at, metre)
 	foot.heel = 0
