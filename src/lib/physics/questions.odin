@@ -17,7 +17,7 @@ better :: proc(s: ^State, new, old: ^Hit, found: bool) -> bool {
 @(private = "file")
 handle_of :: proc(s: ^State, slot: i32) -> Handle {return Handle(u64(s.slots[slot].generation) << 32 | u64(slot))}
 
-ask_ray :: proc(s: ^State, from, move: V3, skip: Handle) -> (hit: Hit, found: bool) {
+ask_ray :: proc(s: ^State, from, move: V3, skip: Handle, group: [2]u64) -> (hit: Hit, found: bool) {
 	if s == nil || !fine_v(from) || !fine_v(move) || move == 0 do return
 	for tree in ([2]^Tree{&s.fixed, &s.loose}) {
 		w := walk(tree, from, from, move)
@@ -26,6 +26,7 @@ ask_ray :: proc(s: ^State, from, move: V3, skip: Handle) -> (hit: Hit, found: bo
 			new := Hit{body = handle_of(s, leaf.a), shape = int(leaf.b), triangle = -1}
 			if new.body == skip do continue
 			b := &s.slots[leaf.a]
+			if b.number >= group[0] && b.number < group[1] do continue
 			p := &b.pieces[leaf.b]
 			place := p.world
 			o, d := unrotate(place.turn, from - place.at), unrotate(place.turn, move)
