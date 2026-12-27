@@ -13,6 +13,7 @@ Knee_Buttons_Def :: struct {
 	dip, sinks: f64, // metres and metres per second
 	push, duration: f64, // extra extension requested in metres, seconds
 	leap: f64, // from standing the legs press with this times the weight instead. 0: only the extension
+	fastest: f64, // metres per second upwards: then the feet let go, however low it was. 0: only by the length of the legs
 	rises: f64, // metres per second out of the crouch while it walks. 0: at once
 	damping: f64, // share of ordinary damping during extension
 	both: bool, // wait for double support before extending
@@ -22,6 +23,8 @@ Knee_Buttons :: struct {
 	effort: [LEGS]f64,
 	dip, time, extra: f64,
 }
+
+SLOW_LEAP :: 0.4 // of its walking speed. Slower, as it stops, a leap makes it fall: then it only shoves
 
 @(private)
 knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Design) -> (^Design, Wish) {
@@ -65,7 +68,7 @@ knee_buttons :: proc(m: ^Machine, d: ^Design, wish: Wish, dt: f64, tuned: ^Desig
 		// One leap after the other.
 	} else if b.dip > 0 && b.time > 0 {
 		b.dip = max(b.dip - def.rises * dt, 0)
-	} else if b.dip > 0 && d.hop.push > 0 && g.walks && !g.last {
+	} else if b.dip > 0 && d.hop.push > 0 && g.walks && !g.last && g.speed.x > SLOW_LEAP * d.gait.forward {
 		leap_off(m, d, b.dip / def.dip)
 		b.dip = 0                  // the leap itself keeps it low until it has landed
 	} else if b.dip > 0 && (!def.both || m.record.stands[0] && m.record.stands[1]) {
@@ -104,9 +107,11 @@ leaps :: proc(m: ^Machine, w: ^physics.World, d, base: ^Design, f: ^Feel, metre:
 	b := &m.buttons
 	ankles := (f.ankles[0] + f.ankles[1]) / 2
 	if b.time <= 0 || d.buttons.leap <= 0 do return
+	// On its way up it isn't over before both feet are off: standing would go on pressing, and turn it.
+	if f.speed.z > 0.3 && (m.record.stands[0] || m.record.stands[1]) do b.time = max(b.time, 0.04)
 	long: f64
 	for ankle, i in f.ankles do long = max(long, linalg.length(f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart) - ankle))
-	if !m.record.stands[0] || !m.record.stands[1] || long > base.stands - EARLY {
+	if !m.record.stands[0] || !m.record.stands[1] || long > base.stands - EARLY || d.buttons.fastest > 0 && f.speed.z > d.buttons.fastest {
 		for &pose, i in poses {
 			hip := f.middle + f.axes[1] * (d.apart if i == 0 else -d.apart)
 			pose.speed = 8
