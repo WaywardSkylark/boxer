@@ -168,7 +168,8 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 			at.z = g.to.z + (g.from.z - g.to.z) * (1 - smooth) + lift * (1 - half * half) - max(g.time - beat.whole, 0) * 0.5
 			pose.speed = 12 + 4 * hurry
 			pose.at = reaching(d, f, leg, at, off + g.turning * rest)
-			pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
+			if d.flat do pose.at[.Ankle] = lying(f, pose.at, grade)
+			else do pose.at[.Ankle] -= linalg.dot(grade, ahead)      // toes up when it goes up; small enough to be its own angle
 			g.down = part > 0.8 && (m.record.stands[leg] || g.time > beat.whole + LATE)
 			continue
 		}
@@ -216,6 +217,18 @@ pace :: proc(m: ^Machine, w: ^physics.World, base: ^Design, f: ^Feel, input: Wis
 		g.slid, g.slides = g.slides, 0
 	}
 	return
+}
+
+// The ankle that lays a board on the ground along its length. The leg's own plane levels it only while the leg hangs straight:
+// tilted aside and turned at once, as in every bend, its front edge hangs down by the product of both and catches midway.
+@(private = "file")
+lying :: proc "contextless" (f: ^Feel, at: [Joint]f64, grade: [3]f64) -> f64 {
+	aside, straight := math.sincos(at[.Sideways])
+	left, ahead := math.sincos(at[.Turn])
+	up := [3]f64{-grade.x, -grade.y, 1}
+	over := [3]f64{linalg.dot(up, f.axes[0]), linalg.dot(up, f.axes[1]), linalg.dot(up, f.axes[2])}
+	along := over.x * ahead + (over.y * straight + over.z * aside) * left
+	return math.atan2(along, over.z * straight - over.y * aside) - at[.Forward] - at[.Knee] - at[.Hock]
 }
 
 // The chassis' inertia against nodding, around its own middle, kg m².
