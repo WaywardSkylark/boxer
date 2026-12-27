@@ -110,6 +110,15 @@ look :: proc(r: ^Report, m: ^Machine, w: ^physics.World, d: ^Design, grip: proc(
 		if d.power.piston > 0 do leg.pressure = pressure_in_leg(&d.power, has)
 		leg.flow = (has.air - was.power.legs[i].air) / dt
 		leg.pressed = (has.rod - has.length) / d.power.travel if d.power.travel > 0 else 0
+		if .Slide not_in m.has {
+			leg.locked = false
+			if d.coil.stiff > 0 {
+				j := d.joints[d.coil.joint]
+				travel := max(abs(j.low), abs(j.high)) - d.coil.loose
+				if travel > 0 do leg.pressed = clamp(m.coils[i].wound/travel, 0, 1)
+				leg.locked = m.coils[i].held
+			}
+		}
 		if m.charge.held > 0 {
 			r.load += clamp((leg.pressed - 0.2) / 0.8, 0, 1) / LEGS
 		}
