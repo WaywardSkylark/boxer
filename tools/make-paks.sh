@@ -1,16 +1,27 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Makes base/boxer-base.pk3 and base/boxer-testmaps.pk3 from assets/. Linux.
-#   ODINRAY=/path/to/odinray PAKDIN=/path/to/pakdin tools/make-paks.sh
+#   ODINRAY=/path/to/odinray tools/make-paks.sh
 # OdinRay needs its level compilers in tools/bin beside it (its tools/get-tools.sh).
 set -eu
 cd "$(dirname "$0")/.."
 : "${ODINRAY:?Set ODINRAY to the odinray program}"
-: "${PAKDIN:?Set PAKDIN to the pakdin program}"
 odinray=$(realpath "$ODINRAY")
-pakdin=$(realpath "$PAKDIN")
 q3map2=$(dirname "$odinray")/tools/bin/q3map2
 [ -x "$q3map2" ] || { echo "make-paks: no $q3map2 (run OdinRay's tools/get-tools.sh)" >&2; exit 1; }
+
+# The same files give the same bytes: sorted names, no dates.
+pack() {
+    python3 -I - "$1" "$2" <<'END'
+import os, sys, zipfile
+target, folder = sys.argv[1:]
+names = sorted(os.path.relpath(os.path.join(at, name), folder) for at, _, files in os.walk(folder) for name in files)
+with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
+    for name in names:
+        with open(os.path.join(folder, name), "rb") as file:
+            pack.writestr(zipfile.ZipInfo(name), file.read(), zipfile.ZIP_DEFLATED)
+END
+}
 
 out=$PWD/build/assets
 rm -rf build/assets
@@ -24,7 +35,7 @@ odin build tools/valley -thread-count:2 -out:build/valley-models
 build/valley-models models "$out/maps"
 
 # OdinRay names a game's own textures instead of copying them into each level: our textures are that game.
-"$pakdin" pack "$out/game/baseq3/textures.pk3" "$out/maps" >/dev/null
+pack "$out/game/baseq3/textures.pk3" "$out/maps"
 # It takes the compilers from the folder it runs in first. On more threads q3map2 gives another file each time.
 printf '#!/bin/sh\nexec "%s" -threads 1 "$@"\n' "$q3map2" >"$out/tools/bin/q3map2"
 chmod +x "$out/tools/bin/q3map2"
@@ -46,5 +57,5 @@ done
 cd ../..
 build/make-assets check "$out/base" "$out/maps"
 rm -f base/boxer-base.pk3 base/boxer-testmaps.pk3
-"$pakdin" pack base/boxer-base.pk3 "$out/base"
-"$pakdin" pack base/boxer-testmaps.pk3 "$out/maps"
+pack base/boxer-base.pk3 "$out/base"
+pack base/boxer-testmaps.pk3 "$out/maps"

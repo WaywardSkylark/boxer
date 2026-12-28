@@ -4,7 +4,7 @@ Every part belongs to one of three projects. Each knows only those above it in t
 
 | Project | What belongs there | What it must not know |
 |---|---|---|
-| **Skylark**, libraries | What a program that is no game could use as well: physics, objects, cells, file formats. At least two users | Boxer, any game, a window |
+| **Gleip**, libraries | What a program that is no game could use as well: physics, objects, cells, file formats. At least two users | Boxer, any game, a window |
 | **Boxer**, engine | What another game on Boxer would use unchanged: drawing, sound, input, files, loading a valley, moments, legs and motors as such | A certain machine, person, place or rule of a game |
 | **Wild Lines**, game | What makes it this game: the Hare's numbers, riding, gauges, cargo, jobs, characters, its maps and looks | Nothing is hidden from it, but it changes neither engine nor libraries |
 
@@ -15,13 +15,13 @@ the Hare are game.
 **When a lower layer lacks something**, it is added there on its own, in general words, with its own test. The game then uses it. No
 layer reaches down by name, by a flag for one game, or by an import.
 
-**Fixed versions.** Boxer holds copies of Skylark's packages, the game holds a copy of Boxer. Each copy names its commit and is not edited.
+**Fixed versions.** Boxer holds copies of Gleip's packages, the game holds a copy of Boxer. Each copy names its commit and is not edited.
 A project moves to a newer version when it chooses to.
 
-**One copy of each library.** What Boxer uses of Skylark the game takes from its copy of Boxer. A second copy would be other types to the
+**One copy of each library.** What Boxer uses of Gleip the game takes from its copy of Boxer. A second copy would be other types to the
 compiler. Only packages Boxer doesn't have get a copy of their own.
 
-**The test.** `tools/check-layers.sh` finds imports and names that don't belong. Skylark's tests run without Boxer.
+**The test.** `tools/check-layers.sh` finds imports and names that don't belong. Gleip's tests run without Boxer.
 Boxer builds and plays its test maps without a file of the game.
 
 ## Still on the wrong side

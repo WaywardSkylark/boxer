@@ -5,12 +5,13 @@ and has its licence, GPL-2.0-or-later. Nothing comes from a game.
 
 | Package | From |
 |---|---|
-| boxer-base.pk3 | `base/` as it is, and the font, menu pictures and sounds that `make/` draws |
+| boxer-base.pk3 | `base/` as it is, and the font, menu pictures, sounds and player's figure that `make/` draws |
 | boxer-testmaps.pk3 | `testmaps/` as it is, the textures that `make/` draws, and `maps/`, compiled by OdinRay |
 
-    ODINRAY=/path/to/odinray PAKDIN=/path/to/pakdin tools/make-paks.sh
+    ODINRAY=/path/to/odinray tools/make-paks.sh
 
-It runs on Linux and takes about a minute and a half on eight cores. The same sources give the same bytes. At the end it checks that every
+It needs Python 3 and [OdinRay](https://github.com/WaywardSkylark/odinray), built from source, with its level
+compilers (`tools/get-tools.sh` there). It runs on Linux and takes about a minute and a half on eight cores. The same sources give the same bytes. At the end it checks that every
 picture and shader the maps and scripts name is there.
 
 - **Font:** `make/font.txt`, 8 x 16 dots a character. The engine uses characters 32 to 126, 10 (cursor) and 11

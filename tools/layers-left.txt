@@ -17,7 +17,6 @@ tools/track/README.md               game, with them
 tools/track/main.odin               game, with the machines it lets run
 tools/track/track_test.odin         game, with them
 tools/suspension/rig.odin            game, with the machines it measures
-src/own/figure.odin                 stays, the game gives the model's folder and clips
 src/own/moment.odin                 stays, holds the game's state without knowing it
 src/own/things.odin                 stays, calls the game
 src/own/walk.odin                   stays, calls the game
@@ -44,5 +43,4 @@ src/walker/run_test.odin            stays, with the sample machine
 src/walker/walk_test.odin           stays, with the sample machine
 tools/machine-sound/walk.odin       stays, with the sample machine
 tools/valley/rest/machine.odin      stays, with the sample machine
-assets/make/check.odin              the model goes to the game
 tools/bodies/walk_test.odin          game

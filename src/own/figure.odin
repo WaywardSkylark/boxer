@@ -7,7 +7,7 @@ import "../render/api"
 import "move"
 
 // The player from outside: a Quake III player model of three parts, each on a tag of the one before.
-FIGURE :: "models/players/rabbit/"
+FIGURE :: "models/players/figure/"
 Part :: enum { Lower, Upper, Head }
 
 // Frames as in the model's animation.cfg, ten a second.
