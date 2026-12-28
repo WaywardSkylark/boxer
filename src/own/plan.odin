@@ -68,6 +68,7 @@ drop_plan :: proc(a:^Planned) {
         free(a.source)
     }
     delete(a.m.feet)
+    delete(a.m.hands)
     delete(a.m.short)
     free(a)
 }
@@ -79,8 +80,9 @@ copy_plan :: proc(a:^Planned)->(b:^Planned,ok:bool) {
     if b==nil do return nil,false
     b.source.refs+=1
     b.m.feet=slice.clone(a.m.feet)
+    b.m.hands=slice.clone(a.m.hands)
     b.m.short=slice.clone(a.m.short)
-    if b.m.feet==nil || b.m.short==nil { drop_plan(b); return nil,false }
+    if b.m.feet==nil || b.m.short==nil || (b.m.hands==nil && len(a.m.hands)>0) { drop_plan(b); return nil,false }
     return b,true
 }
 
@@ -182,6 +184,7 @@ place_plan :: proc(s:^Session,h:^sh.Shell,index:int)->string {
     }
     source.refs=1
     a.m.feet=slice.clone(a.m.feet)
+    a.m.hands=slice.clone(a.m.hands)
     a.m.short=slice.clone(a.m.short)
     a.m.grip=f64(s.valley.room.friction)
     face_plan(a,w,yaw)
