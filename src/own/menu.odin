@@ -21,6 +21,7 @@ Session :: struct {
     flare:api.Handle,
     barrels:[Tool]api.Handle,
     page:Page,
+    settings:Settings,
     play_label,setup_label:string,
     match:bool, // a mode has such a page. It is the first row of the main menu
     selected,first:int,
@@ -105,8 +106,8 @@ catalog :: proc(s:^Session,fs:^files.System,r:^api.Calls)->core.Kind {
 count :: proc(s:^Session)->int {
     switch s.page {
     case .Main: return 3+int(s.match)
-    case .Pause: return 4
-    case .Settings: return 6
+    case .Pause: return 5
+    case .Settings: return option_count(&s.settings)
     case .Maps: return len(s.maps)+1
     case .Walk,.Match: return 0
     }
@@ -130,27 +131,16 @@ select_row :: proc(s:^Session,row:int) {
 
 pointer :: proc(s:^Session,x,y:f32)->bool {
     s.x,s.y,s.pointing=x,y,true
+    if s.page==.Settings do return option_pointer(s)
     row:=int(math.floor((y-174)/61))
     if x<96 || x>636 || row<0 || row>=ROWS || s.first+row>=count(s) do return false
     select_row(s,s.first+row)
     return true
 }
 
-adjust :: proc(s:^Session,con:^c.Console,dir:int) {
-    if s.page!=.Settings || s.selected>=count(s)-1 do return
-    items:=[5]struct{name:string,lo,hi,step:f32}{{"sensitivity",0.5,20,0.5},{"cg_fov",60,130,5},{"s_volume",0,1,0.05},
-        {"r_fullscreen",0,1,1},{"r_swapInterval",0,1,1}}
-    item:=items[s.selected]
-    v:=c.find(con,item.name)
-    if v==nil do return
-    value:=clamp(v.number+item.step*f32(dir),item.lo,item.hi)
-    if s.selected==3 || s.selected==4 do value=v.integer==0 ? 1 : 0
-    c.set_number(con,item.name,value)
-    s.cue=1
-}
-
 key :: proc(s:^Session,con:^c.Console,k:int) {
     num :: sh.key_number
+    if s.page==.Settings { option_key(s,con,k); return }
     back:=k==27 || k==num("PAD0_B") || k==num("MOUSE2")
     if s.page==.Walk {
         if k==27 || k==num("PAD0_START") do page(s,.Pause)
@@ -159,15 +149,13 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
     switch {
     case back || k==num("PAD0_START") && s.page==.Pause:
         if s.page==.Pause { page(s,.Walk) }
-        else if s.page!=.Main { page(s,.Main,int(s.match)+int(s.page==.Settings)) }
+        else if s.page!=.Main { page(s,.Main,int(s.match)) }
     case k==num("UPARROW") || k==num("MWHEELUP") || k==num("PAD0_DPAD_UP") || k==num("PAD0_LEFTSTICK_UP"):
         s.pointing=false
         select_row(s,s.selected-1)
     case k==num("DOWNARROW") || k==num("MWHEELDOWN") || k==num("PAD0_DPAD_DOWN") || k==num("PAD0_LEFTSTICK_DOWN"):
         s.pointing=false
         select_row(s,s.selected+1)
-    case k==num("LEFTARROW") || k==num("PAD0_DPAD_LEFT") || k==num("PAD0_LEFTSTICK_LEFT"): adjust(s,con,-1)
-    case k==num("RIGHTARROW") || k==num("PAD0_DPAD_RIGHT") || k==num("PAD0_LEFTSTICK_RIGHT"): adjust(s,con,1)
     case k==13 || k==32 || k==num("PAD0_A") || k==num("MOUSE1"):
         mouse:=k==num("MOUSE1")
         if mouse && !pointer(s,s.x,s.y) do return
@@ -176,9 +164,8 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
         switch s.page {
         case .Main:
             if s.match do i-=1
-            if i<0 { page(s,.Match) } else if i==0 { page(s,.Maps) } else if i==1 { page(s,.Settings) } else { c.add(con,"quit\n") }
+            if i<0 { page(s,.Match) } else if i==0 { page(s,.Maps) } else if i==1 { open_settings(s,con) } else { c.add(con,"quit\n") }
         case .Settings:
-            if i==count(s)-1 { page(s,.Main,int(s.match)+1) } else { adjust(s,con,mouse && s.x<515 ? -1 : 1) }
         case .Maps:
             if i==len(s.maps) { page(s,.Main,int(s.match)) }
             else { c.add(con,fmt.tprintf("map \"%s\"\n",s.maps[i].name)) }
@@ -187,7 +174,8 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
             case 0: page(s,.Walk)
             case 1: c.add(con,"map_restart 0\n")
             case 2: c.add(con,"disconnect\n")
-            case 3: c.add(con,"quit\n")
+            case 3: open_settings(s,con)
+            case 4: c.add(con,"quit\n")
             }
         case .Walk,.Match:
         }

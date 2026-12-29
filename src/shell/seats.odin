@@ -14,10 +14,12 @@ Seat :: struct {
     held:[KEY_COUNT]bool,
     pending:[KEY_COUNT]u8,
     axes:[4]f32,
+    raw:[4]i16,
 }
 
 Seats :: struct {
     active,two_pads,ready:bool,
+    exclusive:bool, // the local game translates buttons, bypass the console bindings in play
     listen:bool, // retain local button edges without taking over device routing
     inputs:[2]Seat,
 }
@@ -58,6 +60,11 @@ seat_command :: proc(s:^Shell,slot:int,ms:i32,yaw,pitch:f32)->(cmd:Seat_Command)
         cmd.pitch,cmd.yaw=s.angles.x,s.angles.y
         cmd.ahead=clamp(cmd.ahead+f32(mouse.forwardmove)/127,-1,1)
         s.angles,s.elapsed=old,elapsed
+    } else if round_sticks(s) {
+        motion:=stick_motion(s,seat.raw)
+        cmd.right,cmd.ahead=motion.x,motion.y
+        cmd.yaw+=f32(ms)*0.001*motion.z
+        cmd.pitch+=f32(ms)*0.001*motion.w
     } else {
         cmd.right,cmd.ahead=seat.axes[0],-seat.axes[1]
         turn:=f32(ms)*0.001*32767

@@ -107,6 +107,15 @@ axis_value :: proc(s:^Shell,scale,index:string) -> f32 {
 }
 
 joystick_move :: proc(s:^Shell,cmd:^p.Command,strafe:bool,speed:f32) {
+    if round_sticks(s) {
+        if s.catcher!=0 do return
+        motion:=stick_motion(s,s.sticks)
+        s.angles.y+=speed*motion.z
+        s.angles.x+=speed*motion.w
+        cmd.rightmove=move(f32(cmd.rightmove)+math.round(127*motion.x))
+        cmd.forwardmove=move(f32(cmd.forwardmove)+math.round(127*motion.y))
+        return
+    }
     yaw := axis_value(s,"j_yaw","j_yaw_axis")
     right := axis_value(s,"j_side","j_side_axis")
     forward := axis_value(s,"j_forward","j_forward_axis")

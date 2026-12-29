@@ -2,6 +2,8 @@
 package play
 
 import "core:testing"
+import "../own"
+import "core:sync"
 import sdl "vendor:sdl3"
 import c "../console"
 import sh "../shell"
@@ -37,8 +39,14 @@ pad_bindings :: proc(t:^testing.T) {
     testing.expect(t,s.axes=={} && s.any_down==0)
 }
 
+// SDL numbers virtual pads in one process-wide list. Keep it stable
+// while either test connects and disconnects controllers by index.
+virtual_devices:sync.Mutex
+
 @(test)
 virtual_gamepad :: proc(t:^testing.T) {
+    sync.lock(&virtual_devices)
+    defer sync.unlock(&virtual_devices)
     if !sdl.InitSubSystem(sdl.INIT_GAMEPAD) { testing.expect(t,false); return }
     defer sdl.QuitSubSystem(sdl.INIT_GAMEPAD)
     desc:=sdl.VirtualJoystickDesc{version=size_of(sdl.VirtualJoystickDesc),
@@ -179,4 +187,86 @@ pad_setup_preserves_profile :: proc(t:^testing.T) {
     after:=sh.config(s)
     defer delete(after)
     testing.expect(t,before==after)
+}
+
+@(test)
+independent_controls :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    h:=&p.shell
+    testing.expect(t,sh.init(h,&p.engine.errors)==.None)
+    defer sh.destroy(h)
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    testing.expect(t,pad_settings(&h.console)==.None)
+    p.own.walking=true
+    h.seats={listen=true,exclusive=true}
+    sh.bind_key(h,'w',"+forward")
+    sh.key_event(h,'w',true,0)
+    c.execute(&h.console)
+    testing.expect(t,h.seats.inputs[0].held['w'] && !h.buttons[.Forward].active)
+    sh.key_event(h,'w',false,1)
+    // Neither a lever's identity nor the sign of the look stick depends
+    // on which console command happened to be bound in another game.
+    sh.bind_key(h,sh.key_number("PAD0_RIGHTTRIGGER"),"+sideleft")
+    pad_state(p,{},{0,0,0,16000,0,32767})
+    testing.expect(t,h.triggers[0]==0 && h.triggers[1]==1 && h.axes[3]>0)
+    c.set_number(&h.console,"j_pitch",-0.022)
+    pad_state(p,{},{0,0,0,16000,32767,0})
+    testing.expect(t,h.triggers[0]==1 && h.triggers[1]==0 && h.axes[3]>0)
+    sh.set_catcher(h,2)
+    pad_state(p,{},{0,0,0,0,32767,0})
+    testing.expect(t,h.down[sh.key_number("PAD0_LEFTTRIGGER")] && h.triggers=={})
+}
+
+@(test)
+stick_panel :: proc(t:^testing.T) {
+    p:=new(Program)
+    defer free(p)
+    h:=&p.shell
+    testing.expect(t,sh.init(h,&p.engine.errors)==.None)
+    defer sh.destroy(h)
+    testing.expect(t,display(p,false)==.None)
+    defer close_display(p)
+    p.own.walking=true
+    con:=&h.console
+    testing.expect(t,pad_settings(con)==.None)
+    h.seats={exclusive=true,ready=true,active=true,two_pads=true}
+    testing.expect(t,!sh.round_sticks(h))
+    spec:=own.Options{sticks=true}
+    testing.expect(t,own.register_options(con,spec)==.None)
+    s:=&p.own.session
+    s.settings.spec=spec
+    own.page(s,.Pause)
+    own.open_settings(s,con)
+    own.choose_tab(s,int(own.Tab.Pad))
+    own.key(s,con,13)
+    testing.expect(t,s.settings.sticks)
+    own.key(s,con,sh.key_number("PAD0_RIGHTSTICK_LEFT"))
+    own.key(s,con,sh.key_number("PAD0_LEFTSTICK_DOWN"))
+    testing.expect(t,s.selected==0)
+    own.key(s,con,sh.key_number("PAD0_DPAD_RIGHT"))
+    testing.expect(t,sh.value(h,"j_aimX")==6)
+    own.key(s,con,sh.key_number("LEFTARROW"))
+    own.key(s,con,27)
+    testing.expect(t,s.page==.Settings && !s.settings.sticks)
+    testing.expect(t,sh.stick_motion(h,{3000,3000,2700,2700})=={})
+    edge:=sh.stick_motion(h,{4916,0,3933,0})
+    testing.expect(t,edge.x>0 && edge.x<0.001 && edge.z<0 && edge.z> -0.001)
+    half:=sh.stick_pair(0,18350,0.12,1)
+    diagonal:=sh.stick_pair(12345,12345,0.12,1)
+    testing.expect(t,abs(half.y-0.25)<0.0001 && diagonal.x==diagonal.y && diagonal.x>0)
+    for axes in ([4][6]i16{{0,0,0,0,0,0},{32767,0,32767,0,0,0},{0,-32768,0,32767,0,0},{8300,-8100,13000,-13000,0,0}}) {
+        h.angles={}
+        pad_state(p,{},axes)
+        cmd:=sh.create_command(h,8,8,0)
+        for raw,i in axes do seat_axis(&h.seats.inputs[1],i,raw,0.15)
+        seat:=sh.seat_command(h,1,8,0,0)
+        testing.expect(t,abs(h.angles.y-seat.yaw)<0.00001 && abs(h.angles.x-seat.pitch)<0.00001)
+        testing.expect(t,abs(f32(cmd.rightmove)/127-seat.right)<0.004 && abs(f32(cmd.forwardmove)/127-seat.ahead)<0.004)
+    }
+    testing.expect(t,sh.stick_motion(h,{0,0,32767,0}).z== -300 && sh.stick_motion(h,{0,0,0,32767}).w==200)
+    c.set_number(con,"j_aimInvert",1)
+    c.set_number(con,"j_aimY",10)
+    testing.expect(t,sh.stick_motion(h,{0,0,0,32767}).w== -720)
 }

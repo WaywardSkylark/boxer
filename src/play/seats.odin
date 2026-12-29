@@ -82,6 +82,7 @@ seat_axis :: proc(seat:^sh.Seat,axis:int,raw:i16,threshold:f32) {
         sh.seat_key(seat,first+axis+4,raw>0 && active)
         return
     }
+    seat.raw[axis]=raw
     seat.axes[axis]=0
     if active do seat.axes[axis]=(magnitude-threshold)/(1-threshold)*(raw<0 ? -1 : 1)
     sh.seat_key(seat,first+2*axis,raw<0 && active)

@@ -63,6 +63,7 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"showmove","0",0) or_return
     c.get(con,"r_smoothing","",c.ARCHIVE) or_return
     if p.game.settings!=nil do p.game.settings(con) or_return
+    own.register_options(con,p.game.options) or_return
     range:=c.get(con,"cg_rideRange","6.5",c.ARCHIVE) or_return
     c.check_range(con,range,2,15,false)
     c.describe(range,"Metres from the camera to the machine you ride, in third person")
@@ -241,6 +242,8 @@ new_bindings :: proc(p:^Program)->core.Kind {
 }
 
 own_input :: proc(p:^Program) {
+    p.own.session.settings.spec=p.game.options
+    p.own.session.settings.shell=&p.shell
     h:=&p.shell
     h.disconnected=false
     h.module_key=proc(h:^sh.Shell,k:int,down:bool) {
@@ -394,6 +397,8 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
 
 own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     s,h,m:=&p.own.session,&p.shell,&p.modules.media
+    own.preview_tick(s,&h.console,elapsed)
+    if s.page==.Settings do own.pad_assets(s,p.game.options,&p.fs,&m.render) or_return
     p.real+=elapsed
     h.realtime=i32(p.real)
     if d:=p.display; d!=nil && d.resize_at!=0 {

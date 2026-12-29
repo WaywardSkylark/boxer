@@ -184,6 +184,8 @@ pump :: proc(p:^Program) {
     }
     a.mixer.master=clamp(sh.value(&p.shell,"s_volume"),0,1)
     a.mixer.music=clamp(sh.value(&p.shell,"s_musicvolume"),0,1)
+    // In the local menu the first slider controls the entire mix.
+    if local_game(p) do a.mixer.music*=a.mixer.master
     a.mixer.doppler=number(p,"s_doppler")!=0
     d:=p.display
     minimized:=d!=nil && d.window!=nil && .MINIMIZED in sdl.GetWindowFlags(d.window)

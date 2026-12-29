@@ -21,6 +21,8 @@ menu_paths :: proc(t:^testing.T) {
     testing.expect(t,s.page==.Main)
     key(&s,con,sh.key_number("PAD0_DPAD_DOWN"))
     key(&s,con,sh.key_number("PAD0_A"))
+    key(&s,con,9)
+    key(&s,con,9)
     key(&s,con,sh.key_number("LEFTARROW"))
     testing.expect(t,s.page==.Settings && c.find(con,"sensitivity").number==4.5)
     key(&s,con,27)

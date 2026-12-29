@@ -2,12 +2,15 @@
 package play
 
 import "core:testing"
+import "core:sync"
 import sdl "vendor:sdl3"
 import c "../console"
 import sh "../shell"
 
 @(test)
 two_local_streams :: proc(t:^testing.T) {
+    sync.lock(&virtual_devices)
+    defer sync.unlock(&virtual_devices)
     if !sdl.InitSubSystem(sdl.INIT_GAMEPAD) { testing.expect(t,false); return }
     defer sdl.QuitSubSystem(sdl.INIT_GAMEPAD)
     desc:=sdl.VirtualJoystickDesc{version=size_of(sdl.VirtualJoystickDesc),

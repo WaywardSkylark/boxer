@@ -3,11 +3,13 @@ package play
 
 import c "../console"
 import "../core"
+import "../own"
 
 // Optional local game. Its caller owns data until destroy returns. The
 // engine still runs its own maps when the game declines a level.
 Game :: struct {
     data:rawptr,
+    options:own.Options,
     settings:proc(^c.Console)->core.Kind,
     menu:proc(^Program),
     key:proc(^Program,int),

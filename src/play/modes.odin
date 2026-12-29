@@ -49,6 +49,10 @@ mode_settings :: proc(con:^c.Console)->core.Kind {
 requested_mode :: proc(p:^Program,id:sdl.DisplayID)->Video_Mode {
     desktop:[2]i32
     if m:=sdl.GetDesktopDisplayMode(id); m!=nil do desktop={m.w,m.h}
+    if o:=&p.own.session.settings; o.remaining>0 {
+        wh:=o.draft.size
+        return choose_mode(-2 if wh.x==0 else -1,wh.x,wh.y,1,desktop)
+    }
     return choose_mode(number(p,"r_mode"),i32(number(p,"r_customwidth")),i32(number(p,"r_customheight")),
         sh.value(&p.shell,"r_customPixelAspect"),desktop)
 }
@@ -68,6 +72,8 @@ available_modes :: proc(p:^Program,id:sdl.DisplayID)->core.Kind {
         fmt.sbprintf(&b,"%dx%d",m.w,m.h)
         previous={m.w,m.h}
     }
+    m:=requested_mode(p,id)
+    if !m.desktop do c.set(&p.shell.console,"r_currentSize",fmt.tprintf("%dx%d",m.width,m.height),.Engine) or_return
     c.set(&p.shell.console,"r_availableModes",strings.to_string(b),.Engine) or_return
     return .None
 }

@@ -145,7 +145,7 @@ picture_exists :: proc(files:^fs.System,name:string) -> bool {
 	return false
 }
 
-register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle,kind:engine.Kind) {
+register_material :: proc(g:^Game,path:string,lm:int,mip:bool,native:=false) -> (id:api.Handle,kind:engine.Kind) {
 	if path=="" || len(path)>=64 {return 0,.None}
 	for m,i in g.materials {
 		if m.lm==lm && strings.equal_fold(m.name,path) {return api.Handle(i+1),.None}
@@ -168,6 +168,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 			return 0,.None
 		}
 		p^=sh.implicit(m.name,lm,mip)
+		if native do p.stages[0].flags[0]|=NATIVE_IMAGE
 	}
 	if g.scene.settings.vertex_light && lm!= -4 do vertex_lighting(p,lm)
 	register(&g.scene,p,&m.group,lm>=0)
@@ -179,6 +180,8 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 	return api.Handle(len(g.materials)),.None
 }
 register_shader :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {return register_material(game(data),name,-4,true)}
+NATIVE_IMAGE :: 1<<22
+register_native :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {return register_material(game(data),name,-4,false,true)}
 register_no_mip :: proc(data:rawptr,name:string) -> (api.Handle,engine.Kind) {return register_material(game(data),name,-4,false)}
 
 // A missing surface binding selects the renderer default even if the
@@ -367,7 +370,7 @@ calls :: proc(g:^Game) -> api.Calls {
 		data=g,begin_level=begin_level,load_world=load_world,end_level=end_level,
 		register_toy=register_toy,draw_toy=draw_toy,
 		register_model=register_model,register_skin=register_skin,register_shader=register_shader,
-		register_shader_no_mip=register_no_mip,register_font=register_font,remap_shader=remap_shader,
+		register_native=register_native,register_shader_no_mip=register_no_mip,register_font=register_font,remap_shader=remap_shader,
 		get_entity_token=get_entity_token,clear_scene=clear_scene,add_entity=add_entity,
 		add_polys=add_polys,add_triangles=add_triangles,project_mark=project_mark,
 		add_light=add_light,pulse=pulse,light_for_point=light_for_point,

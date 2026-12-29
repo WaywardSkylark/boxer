@@ -162,10 +162,15 @@ pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
     translated:[16]i32
     base:=first+15
     s.triggers={}
+    s.sticks={axes[0],axes[1],axes[2],axes[3]}
     for raw,i in axes {
         // A trigger has a physical zero. Preserve the whole travel even
         // when the sticks use a dead zone or act like buttons.
         if i>=4 && raw>0 && local_game(p) && s.catcher==0 {
+            if s.seats.exclusive {
+                s.triggers[i-4]=f64(raw)/32767
+                continue
+            }
             bind:=s.bindings[base+i+4]
             if c.same(bind,"+sideleft") || c.same(bind,"+sideright") {
                 side:=int(c.same(bind,"+sideright"))
@@ -179,9 +184,14 @@ pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
         amount:=i32(32767*f)
         if amount==0 || (i>=4 && raw<0) do continue
         direction:=i<4 ? 2*i+int(raw>0) : i+4
+        if s.seats.exclusive && s.catcher==0 && i<4 {
+            translated[i]=amount if raw>0 else -amount
+            continue
+        }
         if analog {
             axis,sign:=axis_binding(s,base+direction)
             if sign!=0 {
+                if i==3 && local_game(p) && sh.value(s,"j_pitch")<0 do sign= -sign
                 translated[axis]=amount*sign
                 continue
             }

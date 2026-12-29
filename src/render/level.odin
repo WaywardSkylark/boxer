@@ -170,7 +170,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 			ms.desaturate(p.rgba,level.settings.map_grey)
 		}
 		// Sky and explicitly unscaled stages retain level zero.
-		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
+		base := picture_base(p, !source.video && source.flags&ms.NATIVE_IMAGE==0, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
 		if source.flags&(sh.MIP|ms.TOY_IMAGE|ms.FINISH_IMAGE)==sh.MIP do intensify(base.rgba,r.textures.intensity)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)

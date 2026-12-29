@@ -60,6 +60,7 @@ Shell :: struct {
     now, elapsed: i32,
     mouse, previous: [2]i32,
     axes: [16]i32,
+    sticks:[4]i16,
     triggers: [2]f64,
     zoom: f32,
     weapon: u8,
@@ -200,7 +201,7 @@ transition :: proc(s:^Shell,b:^Button,down:bool,key:int,time:i32) {
 }
 
 clear_keys :: proc(s:^Shell) {
-    if s.seats.active do flush_seats(s)
+    if s.seats.active || s.seats.listen do flush_seats(s)
     for down,k in s.down {
         if down do key_event(s,k,false,0)
     }
@@ -249,6 +250,7 @@ key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
         return
     }
     defer route_key(s,k,down)
+    if s.seats.exclusive && s.catcher==0 && k!=key_number("PAD0_START") && !c.same(s.bindings[k],"toggleconsole") do return
     if s.disconnected && s.catcher==0 do return
     // The key also goes up while a module clears the keys.
     untrusted:=s.console.untrusted

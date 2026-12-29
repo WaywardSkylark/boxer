@@ -133,13 +133,17 @@ fullscreen_key :: proc(p:^Program,key:^sdl.KeyboardEvent)->bool {
     if key.mod&sdl.KMOD_ALT=={} do return d.alt_enter
     if !key.repeat && !d.alt_enter {
         d.alt_enter=true
+        if p.own.session.settings.remaining>0 do return true
         c.set_number(&p.shell.console,"r_fullscreen",number(p,"r_fullscreen")==0 ? 1 : 0)
     }
     return true
 }
 
 want_fullscreen :: proc(p:^Program)->bool {
-    if number(p,"r_fullscreen")==0 do return false
+    o:=&p.own.session.settings
+    full:=number(p,"r_fullscreen")!=0
+    if o.remaining>0 do full=o.draft.full
+    if !full do return false
     if number(p,"in_nograb")==0 do return true
     c.say(&p.shell.console,"Fullscreen not allowed with in_nograb 1\n")
     c.set_number(&p.shell.console,"r_fullscreen",0)

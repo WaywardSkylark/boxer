@@ -86,6 +86,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
         if !s.hand.mounted do hand_display(d,sh.enabled(shell,"cg_thirdPerson")) or_return
         return .None
     }
+    if s.page==.Settings do return draw_options(d,shell)
     if s.page!=.Pause {
         picture(d,s.background,0,0,1280,720,{1,1,1,1}) or_return
     }
@@ -95,22 +96,13 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
     text(d,108,77,54,heading) or_return
     for i in s.first..<min(count(s),s.first+ROWS) {
         y:=174+f32(i-s.first)*61
-        label,setting:string
+        label:string
         switch s.page {
         case .Main: labels:=[4]string{s.play_label,"Maps","Settings","Quit"}; label=labels[i+int(!s.match)]
-        case .Pause: labels:=[4]string{"Resume","Start again",s.setup_label if s.match else "Main menu","Quit"}; label=labels[i]
-        case .Settings:
-            labels:=[6]string{"Mouse speed","Field of view","Volume","Full screen","Vertical sync","Back"}; label=labels[i]
-            switch i {
-            case 0: setting=fmt.tprintf("< %.1f >",sh.value(shell,"sensitivity"))
-            case 1: setting=fmt.tprintf("< %.0f >",sh.value(shell,"cg_fov"))
-            case 2: setting=fmt.tprintf("< %.0f%% >",100*sh.value(shell,"s_volume"))
-            case 3: setting=sh.enabled(shell,"r_fullscreen") ? "< On >" : "< Off >"
-            case 4: setting=sh.enabled(shell,"r_swapInterval") ? "< On >" : "< Off >"
-            }
+        case .Pause: labels:=[5]string{"Resume","Start again",s.setup_label if s.match else "Main menu","Settings","Quit"}; label=labels[i]
         case .Maps:
             label=i<len(s.maps) ? s.maps[i].title : "Back"
-        case .Walk,.Match:
+        case .Walk,.Match,.Settings:
         }
         color:=api.Color{1,1,1,1}
         if i==s.selected {
@@ -119,7 +111,6 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
         }
         if len(label)>30 do label=fmt.tprintf("%.27s...",label)
         text(d,112,y+12,min(32,1000/f32(max(1,len(label)))),label,color) or_return
-        if setting!="" do text(d,456,y+14,28,setting,color) or_return
     }
     if s.page==.Maps && s.selected<len(s.maps) {
         m:=s.maps[s.selected]
@@ -127,11 +118,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
         else { text(d,790,326,27,"No preview") or_return }
         text(d,696,550,22,fmt.tprintf("%d / %d  %.18s",s.selected+1,len(s.maps),m.name)) or_return
     }
-    if s.page==.Settings {
-        text(d,706,192,25,"Left / right to adjust") or_return
-        text(d,706,244,23,"Changes save automatically") or_return
-    }
-    if s.message!="" && s.page!=.Settings {
+    if s.message!="" {
         msg:=s.message
         for i in 0..<2 {
             n:=min(len(msg),66)
@@ -141,7 +128,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
     }
     hint:="Enter / A   Select     Esc / B   Back"
     if s.page==.Main do hint="Arrow keys or D-pad   Move     Enter / A   Select"
-    if s.page==.Pause do hint="WASD   Move     Space   Jump     Ctrl   Crouch     Esc   Resume"
+    if s.page==.Pause do hint="Enter / A   Select     Esc / B   Resume"
     text(d,104,665,21,hint) or_return
     if s.pointing && s.cursor!=0 do picture(d,s.cursor,s.x,s.y,32,32,{1,1,1,1}) or_return
     return .None

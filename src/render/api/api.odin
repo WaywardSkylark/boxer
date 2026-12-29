@@ -107,6 +107,7 @@ Calls :: struct {
 	register_model: proc(rawptr, string) -> (Handle, engine.Kind),
 	register_skin: proc(rawptr, string) -> (Handle, engine.Kind),
 	register_shader: proc(rawptr, string) -> (Handle, engine.Kind),
+	register_native: proc(rawptr, string) -> (Handle, engine.Kind), // exact pixels for interface atlases
 	register_shader_no_mip: proc(rawptr, string) -> (Handle, engine.Kind),
 	register_font: proc(rawptr, string, i32, ^Font) -> engine.Kind,
 	remap_shader: proc(rawptr, string, string, string) -> engine.Kind,

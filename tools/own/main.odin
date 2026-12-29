@@ -58,16 +58,18 @@ run :: proc(p:^play.Program)->core.Kind {
     press(p,sh.key_number("PAD0_DPAD_DOWN"))
     press(p,sh.key_number("PAD0_A"))
     assert(s.page==.Settings)
+    press(p,9)
+    press(p,9)
     old:=sh.value(h,"sensitivity")
     press(p,sh.key_number("RIGHTARROW"))
     assert(sh.value(h,"sensitivity")!=old)
     if os.args[3]=="empty" {
-        for _ in 0..<4 do press(p,sh.key_number("PAD0_DPAD_DOWN"))
+        for _ in 0..<2 do press(p,sh.key_number("PAD0_LEFTSHOULDER"))
+        for _ in 0..<2 do press(p,sh.key_number("PAD0_DPAD_DOWN"))
         press(p,sh.key_number("PAD0_A"))
         assert(s.page==.Settings && !sh.enabled(h,"r_swapInterval"))
         play.frame(p,16) or_return
-        press(p,sh.key_number("DOWNARROW"))
-        press(p,13)
+        press(p,27)
         assert(s.page==.Main)
         return .None
     }
