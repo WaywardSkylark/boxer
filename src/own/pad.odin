@@ -13,6 +13,9 @@ SPOTS :: 18
 SHEETS := [?]string{"frame","font","tab","line"}
 Style :: struct {
     folder:string,
+    title,subtitle:string,
+    paper_image:string,
+    logo,illustration,pause_sheet:Tile,
     ink,paper,accent,selected,tab:api.Color,
     font:Font,
     pad,lines:Tile,
@@ -25,7 +28,7 @@ Font :: struct {
 Tile :: struct { name:string, x,y,w,h:f32 }
 Spot :: struct { tile:Tile, x,y,w,h,inner:f32 }
 
-themed :: proc(s:^Session)->bool { return s.settings.spec.style!=nil && s.settings.pictures[0]!=0 && s.settings.pictures[1]!=0 }
+themed :: proc(s:^Session)->bool { return s.settings.spec.style!=nil && s.settings.pictures[1]!=0 && (s.settings.pictures[0]!=0 || s.page!=.Settings && s.menu_art.paper!=0) }
 
 pad_name :: proc(i:int)->string {
     slots:=[SPOTS]int{0,1,2,4,5,7,6,-1,3,8,9,10,11,13,14,12,-1,15}
@@ -36,8 +39,20 @@ pad_name :: proc(i:int)->string {
 pad_assets :: proc(s:^Session,spec:Options,fs:^files.System,r:^api.Calls)->core.Kind {
     style:=spec.style
     if r.register_native==nil || style==nil do return .None
+    if s.page!=.Settings && s.page!=.Main && s.page!=.Pause && s.page!=.Match do return .None
+    load :: proc(r:^api.Calls,id:^api.Handle,path:string)->core.Kind {
+        if path!="" && id^==0 do id^=r.register_native(r.data,path) or_return
+        return .None
+    }
+    if s.page!=.Settings do load(r,&s.menu_art.paper,style.paper_image) or_return
+    if s.page==.Main {
+        load(r,&s.menu_art.logo,style.logo.name) or_return
+        load(r,&s.menu_art.illustration,style.illustration.name) or_return
+    }
+    if s.page==.Pause do load(r,&s.menu_art.pause,style.pause_sheet.name) or_return
     for &pic,i in s.settings.pictures {
-        if pic!=0 || i>=4 && s.settings.tab!=.Pad do continue
+        if i==0 && s.page!=.Settings && s.menu_art.paper!=0 do continue
+        if pic!=0 || i>=4 && (s.page!=.Settings || s.settings.tab!=.Pad) do continue
         part:=SHEETS[i] if i<len(SHEETS) else style.pad.name if i==4 else style.lines.name if i==5 else style.spots[i-6].tile.name
         if part=="" do continue
         name:=fmt.tprintf("%s/%s",style.folder,part)

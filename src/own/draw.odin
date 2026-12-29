@@ -87,6 +87,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
         return .None
     }
     if s.page==.Settings do return draw_options(d,shell)
+    if themed(s) && (s.page==.Main || s.page==.Pause) do return paper_menu(d)
     if s.page!=.Pause {
         picture(d,s.background,0,0,1280,720,{1,1,1,1}) or_return
     }
@@ -96,14 +97,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
     text(d,108,77,54,heading) or_return
     for i in s.first..<min(count(s),s.first+ROWS) {
         y:=174+f32(i-s.first)*61
-        label:string
-        switch s.page {
-        case .Main: labels:=[4]string{s.play_label,"Maps","Settings","Quit"}; label=labels[i+int(!s.match)]
-        case .Pause: labels:=[5]string{"Resume","Start again",s.setup_label if s.match else "Main menu","Settings","Quit"}; label=labels[i]
-        case .Maps:
-            label=i<len(s.maps) ? s.maps[i].title : "Back"
-        case .Walk,.Match,.Settings:
-        }
+        label:=menu_label(s,i)
         color:=api.Color{1,1,1,1}
         if i==s.selected {
             picture(d,s.white,96,y,540,57,{0.96,0.88,0.46,1}) or_return
@@ -130,6 +124,79 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
     if s.page==.Main do hint="Arrow keys or D-pad   Move     Enter / A   Select"
     if s.page==.Pause do hint="Enter / A   Select     Esc / B   Resume"
     text(d,104,665,21,hint) or_return
+    if s.pointing && s.cursor!=0 do picture(d,s.cursor,s.x,s.y,32,32,{1,1,1,1}) or_return
+    return .None
+}
+
+menu_label :: proc(s:^Session,i:int)->string {
+    label:string
+    switch s.page {
+    case .Main: labels:=[4]string{s.play_label,"Maps","Settings","Quit"}; label=labels[i+int(!s.match)]
+    case .Pause: labels:=[5]string{"Resume","Start again",s.setup_label if s.match else "Main menu","Settings","Quit"}; label=labels[i]
+    case .Maps:
+        label=i<len(s.maps) ? s.maps[i].title : "Back"
+    case .Walk,.Match,.Settings:
+    }
+    return label
+}
+
+// Keep the pointer and the marker on the same rectangles.
+menu_bounds :: proc(s:^Session)->(x,y,w,h:f32) {
+    if themed(s) {
+        if s.page==.Pause do return 72,194,330,61
+        if s.page==.Main do return 86 if s.menu_art.illustration!=0 else 450,300,380,74
+    }
+    return 96,174,540,61
+}
+
+paper_menu :: proc(d:Canvas)->core.Kind {
+    s:=d.s
+    style:=palette(s)
+    x,y,w,h:=menu_bounds(s)
+    centre:=x+w/2
+    centred:=s.page==.Main && s.menu_art.illustration==0
+    pen:=centre if centred else x+14
+    footer:=f32(666)
+    hint:="Arrows / D-pad   Move      Enter / A   Select"
+    if s.page==.Pause {
+        // The game controls its own HUD. Leave the arena visible to the right.
+        if id:=s.menu_art.pause; id!=0 {
+            t:=style.pause_sheet
+            picture(d,id,t.x,t.y,t.w,t.h,{1,1,1,1}) or_return
+        } else {
+            dialog_paper(d,34,82,406,508) or_return
+        }
+        lettering(d,pen,137,49,"Paused",style.tab,w) or_return
+        underline(d,pen,169,195) or_return
+        footer=546
+        hint="Enter / A   Select     Esc / B   Resume"
+    } else {
+        paper(d,0,0,1280,720) or_return
+        if id:=s.menu_art.illustration; id!=0 {
+            t:=style.illustration
+            picture(d,id,t.x,t.y,t.w,t.h,{1,1,1,1}) or_return
+        }
+        if id:=s.menu_art.logo; id!=0 {
+            t:=style.logo
+            picture(d,id,t.x,t.y,t.w,t.h,{1,1,1,1}) or_return
+        } else {
+            lettering(d,pen,126,128,style.title if style.title!="" else "Boxer",style.tab,584,centred) or_return
+            lettering(d,pen,238,42,style.subtitle,style.accent,540,centred) or_return
+        }
+    }
+    for i in 0..<count(s) {
+        mid:=y+h*(f32(i)+0.5)
+        if i==s.selected do highlight(d,x,mid-h*0.41,w,h*0.82) or_return
+        lettering(d,pen,mid,37,menu_label(s,i),style.ink,w-40,centred) or_return
+    }
+    if s.message!="" {
+        for i in 0..<2 {
+            a:=min(len(s.message),66*i)
+            b:=min(len(s.message),a+66)
+            lettering(d,640,593+f32(i)*25,21,s.message[a:b],style.accent,1140,true) or_return
+        }
+    }
+    lettering(d,centre if s.page==.Pause else 640,footer,20,hint,style.ink,364 if s.page==.Pause else 620,true) or_return
     if s.pointing && s.cursor!=0 do picture(d,s.cursor,s.x,s.y,32,32,{1,1,1,1}) or_return
     return .None
 }

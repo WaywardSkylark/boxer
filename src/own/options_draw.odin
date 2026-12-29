@@ -155,6 +155,11 @@ option_dialog :: proc(d:Canvas)->core.Kind {
     return lettering(d,784,395,22,"Esc / B   Cancel",style.ink,250,true)
 }
 
+underline :: proc(d:Canvas,x,y,w:f32)->core.Kind {
+    if id:=d.s.settings.pictures[3]; id!=0 do return picture(d,id,x,y,w,6,{1,1,1,1})
+    return .None
+}
+
 highlight :: proc(d:Canvas,x,y,w,h:f32)->core.Kind {
     if id:=d.s.settings.pictures[2]; themed(d.s) && id!=0 do return picture(d,id,x,y,w,h,{1,1,1,1})
     return picture(d,d.s.white,x,y,w,h,palette(d.s).selected)
@@ -162,20 +167,25 @@ highlight :: proc(d:Canvas,x,y,w,h:f32)->core.Kind {
 
 dialog_paper :: proc(d:Canvas,x,y,w,h:f32)->core.Kind {
     if !themed(d.s) do return picture(d,d.s.white,x,y,w,h,palette(d.s).ink)
-    // The top of the sheet carries the tabs. Reuse just the paper below.
     picture(d,d.s.white,x+4,y+6,w,h,{0.08,0.09,0.14,0.28}) or_return
+    return paper(d,x,y,w,h)
+}
+
+// Sample below the header, leaving the settings tabs off other sheets.
+paper :: proc(d:Canvas,x,y,w,h:f32)->core.Kind {
     white:=api.Color{1,1,1,1}
+    if id:=d.s.menu_art.paper; id!=0 do return picture(d,id,x,y,w,h,white)
     d.r.set_color(d.r.data,&white) or_return
     return d.r.draw_stretch_pic(d.r.data,d.left+x*d.scale,d.top+y*d.scale,w*d.scale,h*d.scale,
         0.1,0.18,0.9,0.98,d.s.settings.pictures[0])
 }
 
 @(rodata)
-PLAIN:=Style{ink={0.035,0.055,0.09,1},selected={1,0.84,0.45,1},paper={0.78,0.86,0.91,1},accent={0.8,0.55,0.16,1}}
+PLAIN:=Style{tab={0.06,0.22,0.47,1},ink={0.035,0.055,0.09,1},selected={1,0.84,0.45,1},paper={0.78,0.86,0.91,1},accent={0.8,0.55,0.16,1}}
 palette :: proc(s:^Session)->^Style { return s.settings.spec.style if themed(s) else &PLAIN }
 row_top :: proc(s:^Session)->f32 { return 125 if themed(s) else 173 }
 
-lettering :: proc(d:Canvas,x,y,size:f32,str:string,color:api.Color,limit:f32,centre:=false,underline:=false)->core.Kind {
+lettering :: proc(d:Canvas,x,y,size:f32,str:string,color:api.Color,limit:f32,centre:=false,marked:=false)->core.Kind {
     font:=&palette(d.s).font
     if font.em<=0 {
         h:=min(size,limit*2/f32(max(1,len(str))))
@@ -185,9 +195,7 @@ lettering :: proc(d:Canvas,x,y,size:f32,str:string,color:api.Color,limit:f32,cen
     for ch in str do wide+=f32(font.advances[clamp(ch,32,126)-32])
     scale:=min(size/font.em,limit/max(1,wide))
     pen:=x-(scale*wide/2 if centre else 0)
-    if underline {
-        if line:=d.s.settings.pictures[3]; line!=0 do picture(d,line,pen,y+13,wide*scale,6,{1,1,1,1}) or_return
-    }
+    if marked do underline(d,pen,y+13,wide*scale) or_return
     top:=d.top+d.scale*(y+(font.em*0.36-font.baseline)*scale)
     span:=64*scale*d.scale
     ink:=color

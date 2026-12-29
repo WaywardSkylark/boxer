@@ -398,7 +398,7 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
 own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     s,h,m:=&p.own.session,&p.shell,&p.modules.media
     own.preview_tick(s,&h.console,elapsed)
-    if s.page==.Settings do own.pad_assets(s,p.game.options,&p.fs,&m.render) or_return
+    own.pad_assets(s,p.game.options,&p.fs,&m.render) or_return
     p.real+=elapsed
     h.realtime=i32(p.real)
     if d:=p.display; d!=nil && d.resize_at!=0 {

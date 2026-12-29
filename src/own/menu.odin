@@ -22,6 +22,7 @@ Session :: struct {
     barrels:[Tool]api.Handle,
     page:Page,
     settings:Settings,
+    menu_art:struct { paper,logo,illustration,pause:api.Handle },
     play_label,setup_label:string,
     match:bool, // a mode has such a page. It is the first row of the main menu
     selected,first:int,
@@ -132,8 +133,9 @@ select_row :: proc(s:^Session,row:int) {
 pointer :: proc(s:^Session,x,y:f32)->bool {
     s.x,s.y,s.pointing=x,y,true
     if s.page==.Settings do return option_pointer(s)
-    row:=int(math.floor((y-174)/61))
-    if x<96 || x>636 || row<0 || row>=ROWS || s.first+row>=count(s) do return false
+    left,top,w,h:=menu_bounds(s)
+    row:=int(math.floor((y-top)/h))
+    if x<left || x>left+w || row<0 || row>=ROWS || s.first+row>=count(s) do return false
     select_row(s,s.first+row)
     return true
 }
