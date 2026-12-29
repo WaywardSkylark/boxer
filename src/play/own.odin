@@ -429,6 +429,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     present(p) or_return
     ride_sound(p)
     if p.game.sound!=nil do p.game.sound(p)
+    menu_song(p)
     pump(p)
     return .None
 }

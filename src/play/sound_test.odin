@@ -6,6 +6,7 @@ import "core:os"
 import "core:testing"
 import c "../console"
 import "../files"
+import "../own"
 import s "../sound"
 import "../sound/vorbis"
 
@@ -68,4 +69,49 @@ sound_files :: proc(t:^testing.T) {
     for i in 0..<4 do testing.expect(t,s.refill(&a.mixer,&a.track,i*s.RING) && a.track.playing)
     music(p,"sound/none","")
     testing.expect(t,!a.track.playing)
+}
+
+@(test)
+menu_song_plays_outside_maps :: proc(t:^testing.T) {
+    home,err:=os.make_directory_temp("","song-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(home)
+    defer os.remove_all(home)
+    p:=new(Program)
+    defer free(p)
+    con:=&p.shell.console
+    c.init(con,&p.engine.errors)
+    defer c.destroy(con)
+    files.init(&p.fs,&p.engine.errors,home)
+    defer files.destroy(&p.fs)
+    defer stop_music(&p.audio)
+    ogg,_:=base64.decode(vorbis.TEST_TONE)
+    defer delete(ogg)
+    for name in ([]string{"baseq3/music/first.ogg","baseq3/music/round.ogg","baseq3/music/other.ogg"}) do testing.expect(t,files.try_write_home(&p.fs,name,ogg))
+    testing.expect(t,files.add_game(&p.fs,home,"baseq3")==.None)
+    a:=&p.audio
+
+    menu_song(p)
+    testing.expect(t,!a.song && !a.track.playing) // a game without one
+    style:=own.Style{song={"music/first","music/round"}}
+    p.game.options.style=&style
+    menu_song(p)
+    testing.expect(t,a.song && a.track.playing && a.tracks[1].source.rate==8000)
+    p.own.walking=true
+    menu_song(p)
+    testing.expect(t,!a.song && !a.track.playing)
+    music(p,"music/other","")
+    menu_song(p)
+    testing.expect(t,a.track.playing) // a map's own music goes on
+    p.own.walking=false
+    menu_song(p)
+    testing.expect(t,a.track.playing && !a.song) // so does what the console asked for
+    stop_music(a)
+    menu_song(p)
+    testing.expect(t,a.song && a.track.playing)
+    stop_music(a)
+    style.song.intro,style.song.loop="music/none","music/none"
+    menu_song(p)
+    testing.expect(t,a.song && !a.track.playing) // missing files are looked for once
 }

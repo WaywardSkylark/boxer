@@ -15,6 +15,7 @@ Style :: struct {
     folder:string,
     title,subtitle:string,
     paper_image:string,
+    song:struct { intro,loop:string }, // sound files for the menu. The second repeats
     logo,illustration,pause_sheet:Tile,
     ink,paper,accent,selected,tab:api.Color,
     font:Font,

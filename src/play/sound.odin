@@ -20,13 +20,14 @@ Audio :: struct {
     track:s.Track,
     tracks:[2]Sound_File,
     enabled,focused:bool,
+    song:bool, // the menu's own, until any other music or a stop
     capture:output.Capture,
 }
 
 stop_music :: proc(a:^Audio) {
     s.stop_track(&a.mixer,&a.track)
     for &file in a.tracks do close_sound(&file)
-    a.track={}
+    a.track,a.song={},false
 }
 
 release_audio :: proc(a:^Audio) {
@@ -111,6 +112,17 @@ music :: proc(p:^Program,intro,loop:string) {
         a.tracks[i],_=sound_file(p,name)
     }
     s.start_track(&a.track,a.tracks[0].source,a.tracks[1].source)
+}
+
+// A game's menu may have a song. It ends when a map opens and begins again on the way back.
+menu_song :: proc(p:^Program) {
+    a,style:=&p.audio,p.game.options.style
+    if p.own.walking {
+        if a.song do stop_music(a)
+    } else if style!=nil && style.song.loop!="" && !a.song && !a.track.playing {
+        music(p,style.song.intro,style.song.loop)
+        a.song=true // also without the files, so that they are looked for once
+    }
 }
 
 register_sound :: proc(p:^Program,name:string)->i32 {
