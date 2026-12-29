@@ -14,9 +14,10 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	push := [2]vk.PushConstantRange{{stageFlags={.VERTEX},size=68},{stageFlags={.FRAGMENT},offset=68,size=60}}
 	sun_layout(r) or_return
 	// Both lighting tables use a uniform buffer and a sampled image.
-	sets := [4]vk.DescriptorSetLayout{r.set_layout, r.sun_layout, r.set_layout, r.sun_layout}
+	sets := [5]vk.DescriptorSetLayout{r.set_layout, r.sun_layout, r.set_layout, r.sun_layout, r.set_layout}
 	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = len(sets),
 		pSetLayouts = &sets[0], pushConstantRangeCount = 2, pPushConstantRanges = &push[0]}
+	if !supports_finish_page(r) do layout.setLayoutCount=4
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
 	// Non-mipmapped images retain linear filtering across texture mode changes.
 	sampler:=sampler_info({filter=.Linear},1)
@@ -286,9 +287,10 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		srcColorBlendFactor = .SRC_ALPHA, dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA,
 		srcAlphaBlendFactor = .ONE, dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA}
 	blend := vk.PipelineColorBlendStateCreateInfo{sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = &attachment}
-	bindings:=[2]vk.VertexInputBindingDescription{
+	bindings:=[3]vk.VertexInputBindingDescription{
 		{stride=size_of(ms.Draw_Vertex),inputRate=.VERTEX},
 		{binding=1,stride=size_of(ms.Pose),inputRate=.INSTANCE},
+		{},
 	}
 	attrs := [11]vk.VertexInputAttributeDescription{
 		0 = {0, 0, .R32G32B32_SFLOAT, 0}, 1 = {1, 0, .R32G32_SFLOAT, 12},
@@ -306,6 +308,12 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 			attrs[4]={4,1,.R8G8B8A8_UNORM,20}
 			vertex.vertexBindingDescriptionCount=2
 			vertex.vertexAttributeDescriptionCount=5
+			if m.state&ms.CURVED==ms.CURVED {
+				bindings[2]={binding=2,stride=size_of(ms.Draw_Vertex),inputRate=.VERTEX}
+				attrs[5]={5,2,.R32G32B32_SFLOAT,0}
+				vertex.vertexBindingDescriptionCount=3
+				vertex.vertexAttributeDescriptionCount=6
+			}
 		} else if m.state&ms.CURVED==ms.CURVED {
 			bindings[1]={binding=1,stride=size_of(ms.Draw_Vertex),inputRate=.VERTEX}
 			attrs[3]={3,1,.R32G32B32_SFLOAT,0}
@@ -316,7 +324,7 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 			bindings[0].stride=size_of(ms.Copy_Vertex)
 			attrs[3]={3,0,.R32G32B32A32_SFLOAT,24}
 			for i in 0..<7 do attrs[4+i]={u32(4+i),1,.R32G32B32_SFLOAT,u32(i*12)}
-			vertex.vertexBindingDescriptionCount=len(bindings)
+			vertex.vertexBindingDescriptionCount=2
 			vertex.vertexAttributeDescriptionCount=len(attrs)
 		}
 		depth.depthCompareOp = m.state&sh.EQUAL!=0 ? .EQUAL : (r.level.scene.reverse_depth ? .GREATER_OR_EQUAL : .LESS_OR_EQUAL)

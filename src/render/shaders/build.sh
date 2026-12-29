@@ -30,3 +30,7 @@ glslc --target-env=vulkan1.2 -DSHINE -DSUN -DFINISH -DCURVED map.vert -o materia
 glslc --target-env=vulkan1.2 -DSUN -DFINISH copies.vert -o material_copies.vert.spv
 glslc --target-env=vulkan1.2 material.frag -o material.frag.spv
 glslc --target-env=vulkan1.2 -DSUN material.frag -o material_sun.frag.spv
+glslc --target-env=vulkan1.2 -DSHINE -DSUN -DFINISH -DPAGE map.vert -o material_page.vert.spv
+glslc --target-env=vulkan1.2 -DSHINE -DSUN -DFINISH -DPAGE -DCURVED map.vert -o material_page_curved.vert.spv
+glslc --target-env=vulkan1.2 -DPAGE material.frag -o material_page.frag.spv
+glslc --target-env=vulkan1.2 -DPAGE -DSUN material.frag -o material_page_sun.frag.spv

@@ -28,6 +28,7 @@ Scene :: struct {
 	air: Atmosphere,
 	shine:string,
 	has_finish:bool,
+	finish_pages:bool, // Device can bind the light page beside a material mask and room.
 	night: Night,
 	copies:Copy_State,
 	owner:^Game,

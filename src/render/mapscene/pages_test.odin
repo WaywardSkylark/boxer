@@ -86,3 +86,55 @@ page_filter_and_shine :: proc(t:^testing.T) {
 	g.program.stages[1].state=0x22
 	testing.expect(t,page_mode(&s,&g)==0)
 }
+
+@(test)
+finished_page :: proc(t:^testing.T) {
+	w:=world.World{models=[]world.Model{{surfaces=1}},indices=[]i32{0,1,2},
+		surfaces=[]world.Surface{{kind=3,indices=3}},leaf_surfaces=[]i32{0},leaves=[]world.Leaf{{surfaces=1}}}
+	s:=Scene{w=&w,pack_unfogged=true,max_indices=3}
+	defer destroy(&s)
+	append(&s.leaf_order,0)
+	s.faces=make([]Face,1)
+	s.faces[0]={count=3,next= -1}
+	reserve(&s.batches,4)
+	for i in 0..<3 do append(&s.vertices,Vertex{pos={f32(i),0,0},normal={0,0,1},lm={0,1}})
+	append(&s.groups,Group{fog= -1,fog_mode= -1})
+	g:=&s.groups[0]
+	body:="{\nq3map_material paint 0.4 mask\n{\n map base\n rgbGen exactVertex\n}\n{\n map page\n tcGen lightmap\n blendFunc filter\n}\n}"
+	testing.expect(t,sh.parse(body,&g.program))
+	sh.finish(&g.program,false)
+	prepare_finish(&s,g,body)
+	register(&s,&g.program,g,false)
+	plain:=pack_world(&s)
+	defer delete(plain)
+	testing.expect(t,g.page==0 && g.curved!=0)
+	s.finish_pages=true
+	streams:=pack_world(&s)
+	defer delete(streams)
+	testing.expect(t,len(streams)==9 && streams[6].pos==Vec{0,0,1} && streams[3].uv==UV{0,1})
+	testing.expect(t,g.page!=0 && s.modes[g.page].state==CURVED|PAGE|sh.DEPTH_WRITE)
+	packed:=pack_indices(&s)
+	defer delete(packed)
+	testing.expect(t,len(packed)==3 && resident_group(&s,g,0))
+	if len(s.batches)!=1 {testing.expect(t,false);return}
+	b:=s.batches[0]
+	testing.expect(t,b.mode==g.page && b.resident && b.finish==curved_finish(g.passes[0].finish,6) && b.finish&0xffff!=0)
+	s.settings.measure=true
+	testing.expect(t,!resident_group(&s,g,0))
+	w.surfaces[0].kind=1
+	flat:=pack_world(&s)
+	defer delete(flat)
+	testing.expect(t,len(flat)==6 && g.page!=0 && s.modes[g.page].state==FINISH|PAGE|sh.DEPTH_WRITE)
+	original:=g.program.stages[0]
+	for i in 0..<3 {
+		g.program.stages[0]=original
+		switch i {
+		case 0:g.program.stages[0].state|=1<<28
+		case 1:g.program.stages[0].animation=2
+		case 2:g.program.stages[0].tc=.Environment
+		}
+		data:=pack_world(&s)
+		delete(data)
+		testing.expect(t,g.page==0)
+	}
+}

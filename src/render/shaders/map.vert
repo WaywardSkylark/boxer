@@ -14,12 +14,24 @@ layout(location=3) out vec3 sunPosition;
 layout(location=4) out vec3 sunNormal;
 layout(location=5) flat out float beam;
 #endif
+#ifdef PAGE
+layout(location=3) in vec2 pageUV;
+layout(location=4) in vec4 pageColor;
+layout(location=7) out vec2 lightUV;
+layout(location=8) out vec3 lightColor;
 #ifdef CURVED
+layout(location=5) in vec3 surfaceNormal;
+#endif
+#elif defined(CURVED)
 layout(location=3) in vec3 surfaceNormal;
 #endif
 void main() {
     gl_Position = camera.mvp * vec4(position,1);
     uv = texture_uv;
+#ifdef PAGE
+    lightUV=pageUV;
+    lightColor=pageColor.rgb;
+#endif
 #ifdef SUN
     beam=1.;
     sunPosition=position; sunNormal=vec3(0);

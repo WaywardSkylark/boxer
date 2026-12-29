@@ -87,6 +87,7 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		if len(blades)>0 do upload_vertices(r,&l.blades,mem.slice_to_bytes(blades[:])) or_return
 	}
 	{
+		level.finish_pages=supports_finish_page(r)
 		vertices:=ms.pack_world(level)
 		defer delete(vertices)
 		if len(vertices)>0 do upload_vertices(r,&l.fixed,mem.slice_to_bytes(vertices)) or_return
@@ -311,7 +312,9 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			options|=bind_finish(r,cmd,batch.finish)
 			if s.modes[batch.mode].state&ms.CURVED==ms.CURVED {
 				delta:=vk.DeviceSize(batch.finish>>40)*size_of(ms.Draw_Vertex)
-				vk.CmdBindVertexBuffers(cmd,1,1,&l.fixed.handle,&delta)
+				binding:=u32(1)
+				if s.modes[batch.mode].state&ms.PAGE!=0 do binding=2
+				vk.CmdBindVertexBuffers(cmd,binding,1,&l.fixed.handle,&delta)
 			}
 		} else if l.shine.baked && s.modes[batch.mode].state&ms.SHINE!=0 {
 			options|=((s.modes[batch.mode].state>>9)&127)<<8
@@ -325,7 +328,9 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			g:=&s.groups[picture]
 			picture=g.passes[0].pictures[0]
 			other:=map_picture(l,g.passes[1].pictures[0])
-			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,2,1,&r.pictures[other].set,0,nil)
+			set:=u32(2)
+			if s.modes[batch.mode].state&ms.FINISH!=0 do set=4
+			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,set,1,&r.pictures[other].set,0,nil)
 			delta:=vk.DeviceSize(g.passes[1].fixed-g.passes[0].fixed)*size_of(ms.Draw_Vertex)
 			vk.CmdBindVertexBuffers(cmd,1,1,&l.fixed.handle,&delta)
 		}

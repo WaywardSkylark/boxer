@@ -18,7 +18,15 @@ layout(location=3) in vec3 world;
 layout(location=4) in vec3 normal;
 #endif
 
+#ifdef PAGE
+layout(set=4,binding=0) uniform sampler2D lightPage;
+layout(location=7) in vec2 lightUV;
+layout(location=8) in vec3 lightColor;
+#endif
 void main() {
+#ifdef PAGE
+    vec3 filterLight=texture(lightPage,lightUV).rgb*lightColor;
+#endif
     uint kind=finish&3u;
     bool glass=kind==2u;
     bool smoothMesh=(finish&1024u)!=0u;
@@ -29,6 +37,9 @@ void main() {
     // A fully emissive texel needs neither a shadow nor a room sample.
     if (kind==3u && m.a==1.) {
         vec3 c=tex.rgb*1.7*scale;
+#ifdef PAGE
+        c=roundEven(clamp(c,0.,1.)*255.)*(1./255.)*filterLight;
+#endif
         if (dusk>=0.) c=light_air(c);
         out_color=vec4(c,1.);
         return;
@@ -95,6 +106,10 @@ void main() {
     }
 #ifdef SUN
     if (pulses) c+=pulse_light(pigment)*scale;
+#endif
+#ifdef PAGE
+    // The filter used to multiply the eight-bit result of the first draw.
+    c=roundEven(clamp(c,0.,1.)*255.)*(1./255.)*filterLight;
 #endif
     if (dusk>=0.) c=light_air(c);
     out_color=vec4(c,alpha);

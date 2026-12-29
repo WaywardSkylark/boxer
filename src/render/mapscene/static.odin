@@ -61,8 +61,8 @@ pack_world :: proc(s:^Scene) -> []Draw_Vertex {
 			total+=counts[j]
 			g.fixed_count+=1
 		}
-		g.page=page_mode(s,&g)
 		if bent[j] do g.curved=curved_mode(s,&g)
+		g.page=page_mode(s,&g)
 		if g.curved!=0 {
 			g.normals=total-(g.passes[0].fixed-1)
 			total+=counts[j]
