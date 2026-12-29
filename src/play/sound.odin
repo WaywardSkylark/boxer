@@ -18,7 +18,7 @@ Audio :: struct {
     names:[4096]string,
     count:int,
     track:s.Track,
-    tracks:[2]Sound_File,
+    tracks:[3]Sound_File,
     enabled,focused:bool,
     song:bool, // the menu's own, until any other music or a stop
     capture:output.Capture,
@@ -228,4 +228,38 @@ sound_command :: proc(con:^c.Console,args:[]string)->core.Kind {
         c.say(con,"%d bytes of sound effects\n",total)
     }
     return .None
+}
+
+// Music for a local game. Names have the same search rules as console music.
+// The compressed files belong to Audio until the song changes or the map closes.
+Song :: struct {
+    parts:[3]string,
+    frames,bpm,beats:int,
+    changes:[2]s.Meter,
+}
+
+play_song :: proc(p:^Program,song:Song,levels:s.Levels)->bool {
+    a:=&p.audio
+    stop_music(a)
+    parts:[3]s.Source
+    count:=0
+    for name,i in song.parts {
+        if name=="" do break
+        file,ok:=sound_file(p,name)
+        if !ok { stop_music(a); return false }
+        a.tracks[i],parts[i]=file,file.source
+        count+=1
+    }
+    if !s.start_band(&a.track,parts[:count],song.frames,song.bpm,song.beats,levels,song.changes) {
+        stop_music(a)
+        return false
+    }
+    return true
+}
+
+// A short, cached sound over the band, at music volume. A new one replaces it.
+song_accent :: proc(p:^Program,name:string) {
+    b:=&p.audio.track.band
+    if b.count==0 do return
+    if fx:=effect(&p.audio,register_sound(p,name));fx!=nil && len(fx.pcm)>0 do b.accent,b.offset=fx,0
 }

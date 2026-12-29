@@ -21,11 +21,13 @@ wav_source :: proc(data:[]byte)->(Source,bool) {
 
 Track :: struct {
     current,loop:Source,
+    band:Band,
     playing:bool,
     scratch:[15000]i16,
 }
 
 start_track :: proc(t:^Track,intro:Source,loop:=Source{}) {
+    t.band={}
     t.current=intro
     t.loop=loop.rate==0 ? intro : loop
     t.playing=intro.rate>0
@@ -62,10 +64,15 @@ next_block :: proc(s:^Source,out:[]byte)->int {
 }
 
 // Fill only the unpainted part of stream zero. No allocation per refill.
-refill :: proc(m:^Mixer,t:^Track,now:int)->bool {
+refill :: proc(m:^Mixer,t:^Track,now:int,need:=RING)->bool {
     if !t.playing do return true
     // S_UpdateBackgroundTrack keeps this gain across track changes.
     m.music_gain=(m.music_gain+2*m.music)/4
+    if t.band.count>0 {
+        if refill_band(m,&t.band,now,need) do return true
+        stop_track(m,t)
+        return false
+    }
     if m.music_gain<=0 do return true
     if m.rate<=0 || now<0 do return false
     stream:=&m.streams[0]

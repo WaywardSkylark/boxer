@@ -57,7 +57,7 @@ pump :: proc(o:^Output,m:^s.Mixer,cursor:^int,audible:bool,track:^s.Track=nil)->
     if bytes<0 || sdl.GetAudioStreamDevice(o.stream)==0 { close(o); return false }
     if bytes==0 && o.started do o.underruns+=1
     need:=ahead(o,m.rate)-int(bytes)/size_of(s.Frame)
-    if track!=nil && !s.refill(m,track,cursor^) do return false
+    if track!=nil && !s.refill(m,track,cursor^,need) do return false
     if need<=0 do return true
     buf:=o.buffer[:need]
     s.mix(m,cursor^,buf)
