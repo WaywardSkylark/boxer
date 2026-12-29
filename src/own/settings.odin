@@ -37,7 +37,7 @@ Settings :: struct {
     modes:[100][2]i32,
     count,choice,remaining:int,
     picking,drag,sticks:bool,
-    pictures:[22]api.Handle,
+    pictures:[6+SPOTS]api.Handle,
 }
 @(rodata)
 VIDEO := [?]Setting{

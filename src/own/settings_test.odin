@@ -95,3 +95,14 @@ safe_resolution :: proc(t:^testing.T) {
     }
     testing.expect(t,c.find(con,"r_mode").integer== -1 && c.find(con,"r_customwidth").integer==1111)
 }
+
+@(test)
+stick_click_before_rim :: proc(t:^testing.T) {
+    style:Style
+    style.spots[7]={x=205,y=346,w=69,h=69,inner=41}
+    style.spots[8]={x=205,y=342,w=40,h=40}
+    o:=Settings{spec={style=&style}}
+    // The upper part of the click overlaps the ring's inner edge.
+    testing.expect(t,pad_at(&o,525,424)==len(PAD)+8)
+    testing.expect(t,pad_at(&o,470,467)==len(PAD)+7)
+}

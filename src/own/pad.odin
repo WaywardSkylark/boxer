@@ -9,6 +9,8 @@ import "../render/api"
 import sh "../shell"
 
 SPOTS :: 18
+@(rodata)
+SHEETS := [?]string{"frame","font","tab","line"}
 Style :: struct {
     folder:string,
     ink,paper,accent,selected,tab:api.Color,
@@ -35,8 +37,8 @@ pad_assets :: proc(s:^Session,spec:Options,fs:^files.System,r:^api.Calls)->core.
     style:=spec.style
     if r.register_native==nil || style==nil do return .None
     for &pic,i in s.settings.pictures {
-        if pic!=0 || i>=2 && s.settings.tab!=.Pad do continue
-        part:="frame" if i==0 else "font" if i==1 else style.pad.name if i==2 else style.lines.name if i==3 else style.spots[i-4].tile.name
+        if pic!=0 || i>=4 && s.settings.tab!=.Pad do continue
+        part:=SHEETS[i] if i<len(SHEETS) else style.pad.name if i==4 else style.lines.name if i==5 else style.spots[i-6].tile.name
         if part=="" do continue
         name:=fmt.tprintf("%s/%s",style.folder,part)
         if has(fs,fmt.tprintf("%s.tga",name)) do pic=r.register_native(r.data,name) or_return
@@ -48,12 +50,16 @@ pad_at :: proc(o:^Settings,x,y:f32)->int {
     if y>=635 && y<695 && x>=18 && x<1018 do return min(3,int((x-18)/250)) if x<768 else len(PAD)+SPOTS
     for i in 0..<SPOTS {
         dx:=x-42-957*f32(i/9)
-        if dx>=0 && dx<239 && abs(y-137-56*f32(i%9))<=20 do return i+len(PAD)
+        if dx>=0 && dx<239+17*f32(i/9) && abs(y-137-56*f32(i%9))<=20 do return i+len(PAD)
     }
     if o.spec.style==nil do return -1
-    for t,i in o.spec.style.spots {
-        dx,dy:=abs(x-320-t.x),abs(y-120-t.y)
-        if dx<=t.w && dy<=t.h && dx*dx+dy*dy>=t.inner*t.inner do return i+len(PAD)
+    // A click target sits inside each stick. Test it before the rim.
+    for pass in 0..=1 {
+        for t,i in o.spec.style.spots {
+            if (t.inner>0)!=(pass==1) do continue
+            dx,dy:=abs(x-320-t.x),abs(y-120-t.y)
+            if dx<=t.w && dy<=t.h && dx*dx+dy*dy>=t.inner*t.inner do return i+len(PAD)
+        }
     }
     return -1
 }
@@ -68,8 +74,8 @@ draw_pad :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
     o:=&s.settings
     labels:=[SPOTS]string{"LT","LB","Back","D Up","D Left","D Down","D Right","L Stick","L3","RT","RB","Start","Y","B","A","X","R Stick","R3"}
     style:=palette(s)
-    layer(d,2,style.pad) or_return
-    layer(d,3,style.lines) or_return
+    layer(d,4,style.pad) or_return
+    layer(d,5,style.lines) or_return
     for label,i in labels {
         name:=pad_name(i)
         effect:="Menu"
@@ -85,8 +91,14 @@ draw_pad :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
                 effect=actions(o)[index].label if index>=0 else "Nothing"
             }
         }
-        if lit do layer(d,i+4,style.spots[i].tile) or_return
+        if lit do layer(d,i+6,style.spots[i].tile) or_return
         x,y:=42+957*f32(i/9),117+56*f32(i%9)
+        if themed(s) {
+            x=43 if i<9 else 1016
+            lettering(d,x,y+20,23,label,style.accent if lit else style.tab,82) or_return
+            lettering(d,x+88,y+20,23,effect,style.accent if lit else style.ink,146,false,lit) or_return
+            continue
+        }
         picture(d,s.white,x-2,y-2,243,44,style.accent if lit else style.ink) or_return
         picture(d,s.white,x,y,239,40,style.selected if lit else style.paper) or_return
         picture(d,s.white,x,y,82,40,style.accent if lit else style.ink) or_return
@@ -102,10 +114,15 @@ draw_pad :: proc(d:Canvas,h:^sh.Shell)->core.Kind {
             value=fmt.tprintf("-  Speed %.0f  +",v) if i==0 else fmt.tprintf("Invert  %s","On" if v>0 else "Off") if i==1 else fmt.tprintf("-  Dead zone %.0f%%  +",v*100)
             if o.spec.sticks && i==0 do value="Sticks  >"
         }
+        if themed(s) {
+            lettering(d,x+122,663,22,value,style.accent if lit else style.ink,215,true,lit) or_return
+            continue
+        }
         picture(d,s.white,x+12,642,221,43,style.selected if lit else style.ink) or_return
         lettering(d,x+122,663,19,value,style.ink if lit else style.paper,215,true) or_return
     }
     if o.notice!="" {
+        if themed(s) do return lettering(d,640,616,20,o.notice,style.accent,710,true)
         picture(d,s.white,280,591,720,34,style.ink) or_return
         lettering(d,640,608,19,o.notice,style.paper,710,true) or_return
     }
