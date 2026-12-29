@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package play
+
+import c "../console"
+import "../core"
+
+// Optional local game. Its caller owns data until destroy returns. The
+// engine still runs its own maps when the game declines a level.
+Game :: struct {
+    data:rawptr,
+    settings:proc(^c.Console)->core.Kind,
+    menu:proc(^Program),
+    key:proc(^Program,int),
+    pointer:proc(^Program,f32,f32),
+    open:proc(^Program,string)->core.Kind, // sets session.match if accepted
+    retry:proc(^Program),
+    step:proc(^Program,int),
+    view:proc(^Program)->core.Kind,
+    overlay:proc(^Program)->core.Kind,
+    sound:proc(^Program),
+    views:proc(^Program)->int,
+    live:proc(^Program)->bool,
+    close:proc(^Program),
+    destroy:proc(^Program),
+}

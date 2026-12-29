@@ -103,7 +103,7 @@ prepare_home :: proc(home:string)->bool {
     return (err==nil || err==os.General_Error.Exist) && os.is_directory(home)
 }
 
-run :: proc(args:[]string)->bool {
+run :: proc(args:[]string,game:=Game{})->bool {
     home:=home_directory(args)
     defer delete(home)
     if !prepare_home(home) {
@@ -111,6 +111,7 @@ run :: proc(args:[]string)->bool {
         return false
     }
     p:=new(Program)
+    p.game=game
     defer free(p)
     defer sdl.Quit()
     p.log=proc(msg:string){fmt.print(msg)}

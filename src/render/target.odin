@@ -8,6 +8,8 @@ import engine "../core"
 // Presentation may outlive the frame fence. The semaphore belongs to the
 // acquired image and cannot be signaled again until that image is returned.
 Attachment :: struct {
+	depth_read:vk.ImageView,
+	depth_source, glow_source:vk.DescriptorSet,
 	color, depth, intermediate, multisample: Image,
 	final:vk.Framebuffer,
 	source:vk.DescriptorSet,
@@ -36,6 +38,7 @@ Target :: struct {
 	format: vk.Format,
 	pass: vk.RenderPass,
 	gamma:Gamma,
+	night:Night_Pass,
 	pipeline: vk.Pipeline,
 	attachments: []Attachment,
 	arena: Arena,
@@ -51,10 +54,12 @@ Target :: struct {
 
 destroy_target :: proc(r: ^Renderer) {
 	t, d := &r.target, r.device
+	destroy_night(r)
 	for sem in t.ready do vk.DestroySemaphore(d, sem, nil)
 	for a in t.attachments {
 		vk.DestroyFramebuffer(d, a.framebuffer, nil)
 		vk.DestroySemaphore(d, a.finished, nil)
+		vk.DestroyImageView(d,a.depth_read,nil)
 		destroy_image(d, a.depth)
 		destroy_image(d,a.multisample)
 		vk.DestroyFramebuffer(d,a.final,nil)
@@ -154,6 +159,10 @@ swapchain :: proc(r: ^Renderer, requested: vk.Extent2D) -> engine.Kind {
 	info := vk.SwapchainCreateInfoKHR{sType = .SWAPCHAIN_CREATE_INFO_KHR, surface = r.surface, minImageCount = count,
 		imageFormat = t.format, imageColorSpace = chosen.colorSpace, imageExtent = t.size, imageArrayLayers = 1,
 		imageUsage = {.COLOR_ATTACHMENT}, preTransform = caps.currentTransform, presentMode = t.mode, clipped = true}
+	if night_active(r) {
+		if .SAMPLED in caps.supportedUsageFlags { info.imageUsage+={.SAMPLED} }
+		else { t.night.copy=true }
+	}
 	if .TRANSFER_SRC in caps.supportedUsageFlags &&
 	   (t.format==.B8G8R8A8_UNORM || t.format==.R8G8B8A8_UNORM || t.format==.B8G8R8A8_SRGB || t.format==.R8G8B8A8_SRGB) {
 		info.imageUsage+={.TRANSFER_SRC}
@@ -205,7 +214,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	t := &r.target
 	if len(t.attachments) != 0 || t.swapchain != 0 {
 		check(r, vk.DeviceWaitIdle(r.device), "Resize wait") or_return
-		if t.measure!=measure(r) || (t.gamma.pass!=0)!=needs_gamma(r) do free_pipelines(r)
+		if t.night.enabled!=night_active(r) || t.measure!=measure(r) || (t.gamma.pass!=0)!=needs_gamma(r) do free_pipelines(r)
 		destroy_target(r)
 	}
 	if r.window != nil {
@@ -214,10 +223,12 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	} else {
 		t.size, t.format = size, .R8G8B8A8_UNORM
 		t.attachments = make([]Attachment, 1)
-		make_image(r, &t.arena, &t.attachments[0].color, size, t.format,
-		           {.COLOR_ATTACHMENT, .TRANSFER_SRC}, {.COLOR}) or_return
+		usage:=vk.ImageUsageFlags{.COLOR_ATTACHMENT,.TRANSFER_SRC}
+		if night_active(r) do usage+={.SAMPLED}
+		make_image(r, &t.arena, &t.attachments[0].color, size, t.format,usage,{.COLOR}) or_return
 		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
 	}
+	t.night.enabled=night_active(r)
 	if needs_gamma(r) do gamma_setup(r) or_return
 	limits:=&r.properties.limits
 	mask:=limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts
@@ -225,6 +236,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 	t.samples=sample_count(r.textures.samples,mask)
 	t.measure=measure(r)
 	usage:=vk.ImageUsageFlags{.DEPTH_STENCIL_ATTACHMENT}
+	if t.night.enabled do usage+={.SAMPLED}
 	if t.measure {
 		usage+={.TRANSFER_SRC}
 		mapped_buffer(r,&t.stencil,vk.DeviceSize(t.size.width)*vk.DeviceSize(t.size.height),{.TRANSFER_DST}) or_return
@@ -247,6 +259,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 			attachmentCount = count, pAttachments = &views[0], width = t.size.width, height = t.size.height, layers = 1}
 		check(r, vk.CreateFramebuffer(r.device, &info, nil, &a.framebuffer), "CreateFramebuffer") or_return
 	}
+	if t.night.enabled do setup_night(r) or_return
 	r.next = 0
 	r.dirty = false
 	return .None

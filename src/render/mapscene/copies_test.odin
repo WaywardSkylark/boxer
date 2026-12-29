@@ -173,3 +173,61 @@ caster_before_camera_cull :: proc(t:^testing.T) {
 	scaled_parts(&g)
 	testing.expect(t,len(a.casters)==0 && len(s.copies.poses)==1 && s.copies.poses[0].light.ambient.x<0)
 }
+
+@(test)
+mixed_copies :: proc(t:^testing.T) {
+	g:=Game{}
+	s:=&g.scene
+	defer {destroy(s);delete(g.models);delete(g.materials)}
+	s.settings=defaults
+	md3.init_sines(&s.sines)
+	surface:=md3.Surface{
+		shaders=[]md3.Shader{{index=1}},indices=[]i32{0,1,2},
+		uv=[]md3.UV{{},{1,0},{0,1}},points=[]md3.Point{{},{xyz={0,64,0}},{xyz={0,0,64}}},
+	}
+	glass:=surface
+	glass.shaders=[]md3.Shader{{index=2}}
+	mesh:=Mesh{name="mixed"}
+	mesh.levels.count=1
+	mesh.levels.models[0]={frames=[]md3.Frame{{bounds={{-1,-1,-1},{1,1,1}}}},surfaces=[]md3.Surface{glass,surface}}
+	append(&g.models,&mesh)
+	solid:=Material{}
+	solid.group.program=sh.implicit("$whiteimage",-1)
+	solid.group.passes[0].pictures[0]=WHITE
+	append(&s.modes,Mode{state=sh.DEPTH_WRITE})
+	window:=solid
+	window.group.program.sort=9
+	window.group.program.stages[0].state=0x65|FINISH
+	window.group.passes[0].finish=2<<16
+	append(&g.materials,&solid,&window)
+	window.group.program.stages[0].rgb=.Wave
+	testing.expect(t,!prepare_copies(&g,1))
+	window.group.program.stages[0].rgb=.Diffuse
+	solid.group.program.stages[0].rgb=.Wave
+	testing.expect(t,!prepare_copies(&g,1) && len(s.copies.panes)==0)
+	solid.group.program.stages[0].rgb=.Diffuse
+	testing.expect(t,prepare_copies(&g,1))
+	reserve(&s.output,16)
+	reserve(&s.indices,16)
+	reserve(&s.batches,4)
+	places:=make([]Instance,3)
+	defer delete(places)
+	places[0]={at={10,0,0},turn=1}
+	places[1]={at={11,0,0},turn=1}
+	places[2]={at={10,200,0},turn=1}
+	groups:=make([]Copies,1)
+	defer delete(groups)
+	groups[0]={1,0,3}
+	c:=view_camera(&api.Refdef{view_axis={{1,0,0},{0,1,0},{0,0,1}},fov_x=90,fov_y=90})
+	append(&s.spans,Span{world_view=true})
+	testing.expect(t,draw_copies(&g,places,groups))
+	collect_copies(&g,&c)
+	testing.expect(t,len(s.copies.draws)==1 && s.copies.draws[0].count==2)
+	testing.expect(t,len(s.batches)==2 && len(s.output)==6 && len(s.indices)==6)
+	for b,i in s.batches {
+		testing.expect(t,b.sort==9 && s.output[i*3].pos==places[i].at)
+		light:=s.copies.poses[i].light
+		colour:=light.ambient+light.directed*max(0,light.direction.z)
+		testing.expect(t,abs(f32(s.output[i*3].color.a)-min(255,max(colour.x,colour.y,colour.z)))<2)
+	}
+}

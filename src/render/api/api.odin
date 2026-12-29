@@ -86,7 +86,20 @@ Config :: struct {
 // call. The caller supplies output storage. Zero is the fallback handle.
 // A nil color resets modulation to white. Polygon vertices are contiguous
 // groups of vertices_per_poly, with no partial group at the end.
+// A rigid part in world space. Axes may include positive scale.
+// Use shadow_only for the viewer's hidden body in first person.
+Toy_Part :: struct {
+	model: Handle,
+	origin: Vec,
+	axis: Axes,
+	shadow_only: bool,
+}
+
 Calls :: struct {
+	// Register the full-detail MD3 before end_level. Submit once per toy
+	// per view. The renderer copies parts and sRGB tint before returning.
+	register_toy: proc(rawptr, string) -> (Handle, engine.Kind),
+	draw_toy: proc(data: rawptr, parts: []Toy_Part, tint: Color, first_person: bool) -> engine.Kind,
 	data: rawptr,
 	begin_level: proc(rawptr, ^Config) -> engine.Kind,
 	load_world: proc(rawptr, string) -> engine.Kind,
@@ -101,6 +114,7 @@ Calls :: struct {
 	clear_scene: proc(rawptr) -> engine.Kind,
 	add_entity: proc(rawptr, ^Entity) -> engine.Kind,
 	add_polys: proc(data: rawptr, shader: Handle, vertices_per_poly: int, vertices: []Poly_Vertex) -> engine.Kind,
+	pulse: proc(data:rawptr, at,rgb:Vec),
 	add_light: proc(data: rawptr, origin: Vec, intensity: f32, rgb: Vec, additive: bool) -> engine.Kind,
 	light_for_point: proc(rawptr, Vec, ^Lighting) -> (bool, engine.Kind),
 	render_scene: proc(rawptr, ^Refdef) -> engine.Kind,
@@ -109,5 +123,8 @@ Calls :: struct {
 	lerp_tag: proc(data: rawptr, tag: ^Orientation, model: Handle, start,end: i32, frac: f32, name: string) -> (bool, engine.Kind),
 	model_bounds: proc(rawptr, Handle, ^Bounds) -> engine.Kind,
 	in_pvs: proc(rawptr, Vec, Vec) -> (bool, engine.Kind),
+	// Draw a single triangle list. Project decals into brush-local space (model zero is the world).
+	add_triangles: proc(data:rawptr, shader:Handle, vertices:[]Poly_Vertex) -> engine.Kind,
+	project_mark: proc(data:rawptr, model:int, at,normal,right,up:Vec, radius:f32, out:[]Poly_Vertex) -> int,
 	mark_fragments: proc(data: rawptr, polygon: []Vec, projection: Vec, points: []Vec, fragments: []Fragment) -> (int, engine.Kind),
 }

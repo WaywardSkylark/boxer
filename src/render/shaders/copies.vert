@@ -20,6 +20,9 @@ layout(location=3) out vec3 sunPosition;
 layout(location=4) out vec3 sunNormal;
 layout(location=5) flat out float beam;
 #endif
+#ifdef FINISH
+layout(location=6) flat out uint finish;
+#endif
 void main() {
     precise vec3 world = origin + axis_x * position.x + axis_y * position.y + axis_z * position.z;
     gl_Position = camera.mvp * vec4(world,1);
@@ -29,6 +32,8 @@ void main() {
     beam=ambient.x<0. ? 0. : 1.;
     sunPosition=world;
     sunNormal=normalize(mat3(cross(axis_y,axis_z),cross(axis_z,axis_x),cross(axis_x,axis_y))*normal_lit.xyz);
+#endif
+#if defined(SUN) && !defined(FINISH)
     if (normal_lit.w>0.) color.rgb=vec3(1.);
 #else
     if (normal_lit.w > 0) {
@@ -36,6 +41,9 @@ void main() {
         precise vec3 light = ambient + k * directed;
         color.rgb = floor(clamp(light,0.0,255.0)) / 255.0;
     }
+#endif
+#ifdef FINISH
+    finish = camera.options >> 8;
 #endif
     test = camera.options & 7u;
 #ifdef SUN

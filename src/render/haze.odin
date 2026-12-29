@@ -30,7 +30,13 @@ air_for_view :: proc(s:^ms.Scene, c:^ms.Camera, vp:vk.Viewport, world:bool) -> A
 
 push_air :: proc(r:^Renderer, cmd:vk.CommandBuffer, c:^ms.Camera, vp:vk.Viewport, world:bool) {
 	s:=r.level.scene
-	if !s.air.enabled do return
+	if !s.air.enabled && r.level.shine.set==0 do return
 	params:=air_for_view(s,c,vp,world)
+	if !s.air.enabled || !world {
+		params.scale=1/f32(u32(1)<<s.settings.overbright)
+		params.dusk= -1
+		// No sky rays needed. Send the eye directly to the wet surface.
+		params.right={c.eye.x,c.eye.y,c.eye.z,0}
+	}
 	vk.CmdPushConstants(cmd,r.layout,{.FRAGMENT},68,size_of(params),&params)
 }

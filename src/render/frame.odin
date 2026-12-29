@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package render
 
+import "core:time"
 import "core:image"
 import "core:image/png"
 import "core:math/linalg"
@@ -27,8 +28,9 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	info := vk.RenderPassBeginInfo{sType = .RENDER_PASS_BEGIN_INFO, renderPass = t.pass, framebuffer = a.framebuffer,
 		renderArea = area, clearValueCount = 2, pClearValues = &clear[0]}
 	if r.timing_pool != 0 {
-		vk.CmdResetQueryPool(cmd, r.timing_pool, 0, 2)
-		vk.CmdWriteTimestamp(cmd, {.TOP_OF_PIPE}, r.timing_pool, 0)
+		vk.CmdResetQueryPool(cmd, r.timing_pool, u32(2*r.next), 2)
+		vk.CmdWriteTimestamp(cmd, {.TOP_OF_PIPE}, r.timing_pool, u32(2*r.next))
+		r.frames[r.next].timed = true
 	}
 	record_sun(r,cmd)
 	vk.CmdBeginRenderPass(cmd, &info, .INLINE)
@@ -47,11 +49,13 @@ record :: proc(r: ^Renderer, cmd: vk.CommandBuffer, a: ^Attachment, draws: []Dra
 	}
 	vk.CmdEndRenderPass(cmd)
 	if t.measure do read_stencil(t,cmd,a.depth.handle)
-	if t.gamma.pass!=0 do gamma_draw(r,cmd,a)
+	if t.gamma.pass!=0 { gamma_draw(r,cmd,a) }
+	else if t.night.enabled { finish_night(r,cmd,a.color.handle) }
 	if r.capture && t.can_capture do capture_frame(t,cmd,a.color.handle)
 	if r.timing_pool != 0 {
-		vk.CmdWriteTimestamp(cmd, {.BOTTOM_OF_PIPE}, r.timing_pool, 1)
-	} else if r.window == nil {
+		vk.CmdWriteTimestamp(cmd, {.BOTTOM_OF_PIPE}, r.timing_pool, u32(2*r.next+1))
+	}
+	if r.timing_pool == 0 && r.window == nil {
 		copy_info := vk.BufferImageCopy{imageSubresource = {aspectMask = {.COLOR}, layerCount = 1},
 			imageExtent = {t.size.width, t.size.height, 1}}
 		vk.CmdCopyImageToBuffer(cmd, a.color.handle, .TRANSFER_SRC_OPTIMAL, t.readback.handle, 1, &copy_info)
@@ -76,6 +80,7 @@ wait_frame :: proc(r: ^Renderer) -> engine.Kind {
 acquire_image :: proc(r: ^Renderer) -> engine.Kind {
 	t := &r.target
 	wait(r, &r.frames[r.next]) or_return
+	if r.frames[r.next].timed do take_time(r) or_return
 	// FIFO can return an index before the display releases the image.
 	// Wait for release before sampling input. In unthrottled modes the
 	// GPU waits at color output while the CPU prepares the next frame.
@@ -175,18 +180,93 @@ save_png :: proc(r: ^Renderer, path: string) -> engine.Kind {
 }
 
 // A timed offscreen frame waits for completion as usual, skipping readback.
-// Window submissions overlap and cannot share this pair of queries.
 time_offscreen :: proc(r: ^Renderer) -> engine.Kind {
 	if r.window != nil || r.timestamp_bits == 0 { return fail(r, "Offscreen timestamps unavailable") }
+	return timing(r)
+}
+
+// From now on pictures on the screen are timed too. False when the card has no clock.
+time_shown :: proc(r: ^Renderer) -> (ok: bool, kind: engine.Kind) {
+	if r.window == nil || r.timestamp_bits == 0 { return false, .None }
+	return true, timing(r)
+}
+
+@(private="file")
+timing :: proc(r: ^Renderer) -> engine.Kind {
 	if r.timing_pool != 0 { return .None }
-	info := vk.QueryPoolCreateInfo{sType = .QUERY_POOL_CREATE_INFO, queryType = .TIMESTAMP, queryCount = 2}
+	info := vk.QueryPoolCreateInfo{sType = .QUERY_POOL_CREATE_INFO, queryType = .TIMESTAMP, queryCount = 2*FRAME_COUNT}
 	return check(r, vk.CreateQueryPool(r.device, &info, nil, &r.timing_pool), "CreateQueryPool")
+}
+
+@(private="file")
+frame_times :: proc(r: ^Renderer, frame: int) -> (t: [2]u64, kind: engine.Kind) {
+	check(r, vk.GetQueryPoolResults(r.device, r.timing_pool, u32(2*frame), 2, size_of(t), &t, 8, {._64}), "Frame timestamps") or_return
+	sample_clock(r, t[1], time.tick_now())
+	return
+}
+
+Timestamp_Clock :: struct {
+	last: time.Tick,
+	end, ticks: u64,
+	elapsed: time.Duration,
+	period: f64, // ns per tick, zero until the first sample
+}
+
+@(private="file")
+tick_count :: proc(r: ^Renderer, from, to: u64) -> u64 {
+	return (to-from) & (max(u64) >> (64-r.timestamp_bits))
+}
+
+// Both paths read the end stamp after the frame fence. Compare successive
+// ends, including idle time, not the sum of time spent drawing. Differences
+// are masked per frame so a narrow counter can wrap during calibration.
+@(private)
+sample_clock :: proc(r: ^Renderer, end: u64, now: time.Tick) {
+	c := &r.clock
+	reported := f64(r.properties.limits.timestampPeriod)
+	if c.period == 0 {
+		c.period = reported
+	} else {
+		dt := time.tick_diff(c.last, now)
+		count := tick_count(r, c.end, end)
+		// Do not count long pauses such as a minimized window or a map load.
+		if dt > 0 && dt <= 250*time.Millisecond && count != 0 {
+			c.ticks += count
+			c.elapsed += dt
+			if c.elapsed >= time.Second {
+				measured := f64(c.elapsed)/f64(c.ticks)
+				c.period = abs(measured-reported) > reported*0.1 ? measured : reported
+			}
+		}
+	}
+	c.last, c.end = now, end
+}
+
+@(private)
+ticks_ms :: proc(r: ^Renderer, from, to: u64) -> f64 {
+	return f64(tick_count(r, from, to))*r.clock.period/1e6
 }
 
 gpu_ms :: proc(r: ^Renderer) -> (ms: f64, kind: engine.Kind) {
 	if r.timing_pool == 0 { return 0, fail(r, "Frame timer disabled") }
-	t: [2]u64
-	check(r, vk.GetQueryPoolResults(r.device, r.timing_pool, 0, 2, size_of(t), &t, 8, {._64}), "Frame timestamps") or_return
-	mask := max(u64) >> (64-r.timestamp_bits)
-	return f64((t[1]-t[0]) & mask)*f64(r.properties.limits.timestampPeriod)/1e6, .None
+	t := frame_times(r, (r.next+FRAME_COUNT-1)%FRAME_COUNT) or_return
+	return ticks_ms(r, t[0], t[1]), .None
+}
+
+// The frame has been waited for. Pictures on the screen overlap: what one spends behind the last isn't its own.
+@(private="file")
+take_time :: proc(r: ^Renderer) -> engine.Kind {
+	r.frames[r.next].timed = false
+	t := frame_times(r, r.next) or_return
+	s := &r.shown
+	whole := ticks_ms(r, t[0], t[1])
+	s.ms = s.end == 0 ? whole : min(whole, ticks_ms(r, s.end, t[1]))
+	s.end, s.ready = t[1], true
+	return .None
+}
+
+// The time of the last picture on the screen that is through, each once.
+shown_ms :: proc(r: ^Renderer) -> (ms: f64, ok: bool) {
+	ok, r.shown.ready = r.shown.ready, false
+	return r.shown.ms, ok
 }

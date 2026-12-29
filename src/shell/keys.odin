@@ -31,6 +31,7 @@ actions := [?]string{
 }
 
 Shell :: struct {
+    seats:Seats,
     owner: rawptr,
     console: c.Console,
     connection: ^client.Client,
@@ -199,6 +200,7 @@ transition :: proc(s:^Shell,b:^Button,down:bool,key:int,time:i32) {
 }
 
 clear_keys :: proc(s:^Shell) {
+    if s.seats.active do flush_seats(s)
     for down,k in s.down {
         if down do key_event(s,k,false,0)
     }
@@ -219,6 +221,7 @@ stops_playback :: proc(s:^Shell,k:int)->bool {
 
 key_event :: proc(s:^Shell,k:int,down:bool,time:i32) {
     if k<0 || k>=KEY_COUNT do return
+    if (s.seats.active || s.seats.listen) && !s.seats.two_pads && (s.catcher==0 || !down) do seat_key(&s.seats.inputs[0],k,down)
     if down && !s.down[k] do s.any_down+=1
     if !down do s.any_down=max(0,s.any_down-1)
     s.down[k]=down

@@ -324,3 +324,15 @@ multisample_selection :: proc(t:^testing.T) {
 overdraw_counts :: proc(t:^testing.T) {
 	testing.expect(t,stencil_average([]byte{0,1,2,4})==1.75)
 }
+
+@(test)
+night_lamp_table :: proc(t:^testing.T) {
+	look:=ms.Night{count=2}
+	look.lights[0]={origin={16,23,40},aim={16,20,36},radius=2}
+	look.lights[1]={origin={-12,0,1},aim={-2,0,1},radius=3}
+	table:=beam_table(&look)
+	testing.expect_value(t,table[0].source,[4]f32{16,23,40,.4})
+	testing.expect_value(t,table[0].axis,[4]f32{0,-.6,-.8,5})
+	testing.expect_value(t,table[1].axis,[4]f32{1,0,0,10})
+	testing.expect_value(t,table[2].source,[4]f32{})
+}

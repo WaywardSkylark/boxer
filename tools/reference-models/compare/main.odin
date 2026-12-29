@@ -12,7 +12,8 @@ import world "../../../src/world"
 
 vec :: proc(v:md3.Vec) {for x in v do fmt.printf(" %08x",transmute(u32)x)}
 record :: proc(id:int,m:^md3.Model,table:^md3.Sines) {
-	if !md3.drawable(m) {fmt.printf("oversize\t%d\t1\n",id);return}
+	// The original refuses parts this big, though its format allows them.
+	for &s in m.surfaces do if len(s.uv)>=1000 || len(s.indices)>=6000 {fmt.printf("oversize\t%d\t1\n",id);return}
 	last:=len(m.frames)-1
 	for &s,k in m.surfaces {
 		for back,j in ([3]f32{0,0.375,1}) {

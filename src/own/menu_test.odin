@@ -32,4 +32,19 @@ menu_paths :: proc(t:^testing.T) {
     testing.expect(t,s.first==5)
     key(&s,con,sh.key_number("PAD0_B"))
     testing.expect(t,s.page==.Main && s.selected==0)
+    // With a page of a mode's own the rows below move down by one, and Back finds the right one again.
+    s.match=true
+    testing.expect(t,count(&s)==4)
+    key(&s,con,13)
+    testing.expect(t,s.page==.Match && count(&s)==0)
+    page(&s,.Main,1)
+    key(&s,con,13)
+    testing.expect(t,s.page==.Maps)
+    key(&s,con,27)
+    testing.expect(t,s.selected==1)
+    page(&s,.Main,2)
+    key(&s,con,13)
+    testing.expect(t,s.page==.Settings)
+    key(&s,con,27)
+    testing.expect(t,s.selected==2)
 }

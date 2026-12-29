@@ -208,5 +208,5 @@ draw_grab :: proc(s:^Session,r:^api.Calls)->core.Kind {
         {start-side,{0,0},tint},{end-side,{1,0},tint},
         {end+side,{1,1},tint},{start+side,{0,1},tint},
     }
-    return r.add_polys(r.data,s.white,4,verts[:])
+    return r.add_polys(r.data,s.solid,4,verts[:])
 }

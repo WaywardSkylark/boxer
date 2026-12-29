@@ -21,6 +21,7 @@ Span :: struct {
 clear_scene :: proc(data:rawptr) -> engine.Kind {
 	g:=game(data)
 	clear(&g.entities);clear(&g.polys);clear(&g.verts);clear(&g.lights)
+	clear(&g.scene.toys.queue)
 	g.scene.copies.places=nil;g.scene.copies.groups=nil
 	return .None
 }
@@ -31,6 +32,8 @@ begin_frame :: proc(g:^Game,time_ms:i32) {
 	s:=&g.scene
 	clear(&s.spans);clear(&s.output);clear(&s.indices);clear(&s.batches)
 	clear(&s.copies.poses);clear(&s.copies.draws)
+	clear(&s.toys.draws);s.toys.cast_done=false
+	s.daylight.pulse_count=0
 	s.daylight.mode=0;clear(&s.daylight.casters);clear(&s.daylight.draws)
 	s.light_left=LIGHT_VERTICES
 	g.frame_time=f32(time_ms)*0.001
@@ -51,13 +54,23 @@ add_light :: proc(data:rawptr,origin:Vec,intensity:f32,color:Vec,additive:bool) 
 	if len(g.lights)>=cap(g.lights) {overflow(&g.scene)} else if intensity>0 {append(&g.lights,Light{origin,intensity,color,additive})}
 	return .None
 }
+add_triangles :: proc(data:rawptr,id:api.Handle,vertices:[]api.Poly_Vertex) -> engine.Kind {
+	g:=game(data)
+	if len(vertices)%3!=0 {return bad(g,"Invalid triangle list")}
+	if len(vertices)==0 || id<=0 || int(id)>len(g.materials) {return .None}
+	if len(g.polys)>=cap(g.polys) || len(vertices)>cap(g.verts)-len(g.verts) {overflow(&g.scene);return .None}
+	append(&g.polys,Polygon{id,len(g.verts),len(vertices),true})
+	append(&g.verts,..vertices)
+	return .None
+}
+
 add_polys :: proc(data:rawptr,id:api.Handle,n:int,vertices:[]api.Poly_Vertex) -> engine.Kind {
 	g:=game(data)
 	if n<3 || len(vertices)%n!=0 {return bad(g,"Invalid polygon size")}
 	if id<=0 || int(id)>len(g.materials) {return .None}
 	for i:=0;i<len(vertices);i+=n {
 		if len(g.polys)>=cap(g.polys) || n>cap(g.verts)-len(g.verts) {overflow(&g.scene);break}
-		append(&g.polys,Polygon{id,len(g.verts),n})
+		append(&g.polys,Polygon{id,len(g.verts),n,false})
 		append(&g.verts,..vertices[i:i+n])
 	}
 	return .None
@@ -131,17 +144,34 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 		image:=pass.pictures[animation(&stage,t)]
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
+		finish:=pass.finish
+		model:=transform && !inline_lights && stage.state&FINISH!=0
+		axes:api.Axes
+		tint:[3]u32
+		if model {
+			finish|=1<<26
+			a:=input.entity.axis
+			axes={cross(a[1],a[2]),cross(a[2],a[0]),cross(a[0],a[1])}
+		}
 		for &v,j in s.scratch {
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
 			color:=shade(p,&stage,&v,c,t,input,s.settings.overbright)
 			if fog>=0 && stage.adjust!=.None {
 				adjust_fog(&color,stage.adjust,fog_factor(fog_uv(&s.fogs[fog],g.view,pos)))
 			}
+			// Animated models have a smooth normal but no baked vertex light.
+			// Reuse RGB for its direction and A for the sampled light level.
+			if model {
+				for k in 0..<3 do tint[k]+=u32(color[k])
+				n:=unit(axes[0]*v.normal.x+axes[1]*v.normal.y+axes[2]*v.normal.z)
+				color=finish_direction(n,max(color.r,color.g,color.b))
+			}
 			uv:=coordinates(&stage,&v,c,t,input)
 			if image==ATLAS do uv=atlas_uv(uv,v.tile,s.tile_count)
 			s.output[base+j]={pos,uv,color}
 		}
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order,false,false})
+		if model do finish|=finish_tint(tint)
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),p.sort,weapon,m.group.shader_order,false,false,finish})
 	}
 	if g.view!=nil && (s.settings.tris || s.settings.normals) {
 		mesh_lines(s,first,count,transform ? input.entity : nil)
@@ -155,7 +185,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 			pos:=transform ? global_point(input.entity,v.pos) : v.pos
 			s.output[base+j]={pos,fog_uv(f,g.view,pos),f.color}
 		}
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon,m.group.shader_order,false,false})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,m.group.fog_mode,i32(base),p.sort,weapon,m.group.shader_order,false,false,0})
 	}
 }
 
@@ -254,18 +284,32 @@ draw_mesh :: proc(g:^Game,c:^Camera,e:^api.Entity,no_world,hidden:bool) {
 		for pass,i in ([2]^Material{m,projection}) {
 			if pass==nil || (i==0 && hidden) {continue}
 			first:=len(s.indices)
-			if len(surface.indices)>cap(s.indices)-first {overflow(s);continue}
-			non_zero_resize(&s.scratch,len(surface.uv))
-			for &v,j in s.scratch {
-				v=Vertex{uv=surface.uv[j],color=255}
-				v.pos,v.normal=md3.vertex(&s.sines,&surface,j,a,b,t)
-			}
-			non_zero_resize(&s.indices,first+len(surface.indices))
-			for index,j in surface.indices do s.indices[first+j]=u32(index)
-			submit(g,&obj,pass,&inputs,first,true,fog)
-			if caster && g.shadows==2 && i==0 do stencil_shadow(g,&inputs,first)
+			submit_surface(g,&obj,&surface,pass,&inputs,a,b,t,fog)
+			if caster && g.shadows==2 && i==0 && len(s.indices)>first do stencil_shadow(g,&inputs,first)
 		}
 	}
+}
+
+// Glass on a rigid copy uses the same vertices, material and sort as a
+// regular entity, without expanding its opaque neighbours on the CPU.
+submit_surface :: proc(g:^Game,obj:^Camera,surface:^md3.Surface,pass:^Material,inputs:^Inputs,a,b:int,t:f32,fog:int) {
+	s:=&g.scene
+	first:=len(s.indices)
+	if len(surface.indices)>cap(s.indices)-first {overflow(s);return}
+	non_zero_resize(&s.scratch,len(surface.uv))
+	normals:[]Vec
+	if pass.group.program.stages[0].state&FINISH!=0 do normals=finish_normals(s,surface)
+	for &v,j in s.scratch {
+		v=Vertex{uv=surface.uv[j],color=255}
+		v.pos,v.normal=md3.vertex(&s.sines,surface,j,a,b,t)
+		if normals!=nil {
+			v.normal=normals[a*len(surface.uv)+j]
+			if t!=0 do v.normal=unit(v.normal*(1-t)+normals[b*len(surface.uv)+j]*t)
+		}
+	}
+	non_zero_resize(&s.indices,first+len(surface.indices))
+	for index,j in surface.indices do s.indices[first+j]=u32(index)
+	submit(g,obj,pass,inputs,first,true,fog)
 }
 
 // Only stretch pictures are accepted during an update from registration.

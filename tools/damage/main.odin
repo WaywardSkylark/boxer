@@ -218,7 +218,7 @@ run :: proc(kind:string,src:[]byte) {
         for _ in 0..<60 { x:=video.next(d); if x!=.Frame && x!=.Samples do break; passed^+=1 }
     case "md3":
         m:md3.Model
-        if md3.load(&m,mutate(src),&e.errors)==.None { md3.drawable(&m); passed^+=1 }
+        if md3.load(&m,mutate(src),&e.errors)==.None do passed^+=1
     case "aas":
         lib:bots.Library
         b:=mutate(src)

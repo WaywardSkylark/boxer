@@ -17,7 +17,9 @@ import "../world"
 Local :: struct {
     menu,walking,missing_game,hidden:bool,
     session:own.Session,
+    playing:bool,
     machine:Machine_Sound,
+    smoothing:Smoothing,
     key:proc(^sh.Shell,int,bool),
 }
 
@@ -59,6 +61,8 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
+    c.get(con,"r_smoothing","",c.ARCHIVE) or_return
+    if p.game.settings!=nil do p.game.settings(con) or_return
     range:=c.get(con,"cg_rideRange","6.5",c.ARCHIVE) or_return
     c.check_range(con,range,2,15,false)
     c.describe(range,"Metres from the camera to the machine you ride, in third person")
@@ -73,6 +77,11 @@ own_settings :: proc(p:^Program)->core.Kind {
             v:=c.find(con,pair[0])
             c.replace(&v.initial,pair[1])
             if v.changes==1 do c.set(con,v.name,pair[1],.Engine) or_return
+        }
+        for d in OWN_GRAPHICS {
+            v:=c.find(con,d.name)
+            c.replace(&v.initial,d.now)
+            if v.changes==1 do c.set(con,v.name,d.now,.Engine) or_return
         }
     }
     if !p.own.missing_game do return .None
@@ -96,6 +105,10 @@ own_settings :: proc(p:^Program)->core.Kind {
     })
     c.register(con,"callride",proc(con:^c.Console,args:[]string)->core.Kind {
         s:=&owner(con.host).own.session
+        if p:=owner(con.host); p.own.playing {
+            p.game.retry(p)
+            return .None
+        }
         if len(args)==1 { own.call_button(s); return .None }
         if len(args)==2 && own.call_button(s,strings.to_lower(args[1],context.temp_allocator)) do return .None
         c.say(con,"Usage: callride [hare|loader|finch|mule|plan name]\n")
@@ -106,6 +119,7 @@ own_settings :: proc(p:^Program)->core.Kind {
         return .None
     })
     c.register(con,"nextride",proc(con:^c.Console,args:[]string)->core.Kind {
+        if owner(con.host).own.playing do return .None
         own.call_button(&owner(con.host).own.session,"next")
         return .None
     })
@@ -115,6 +129,7 @@ own_settings :: proc(p:^Program)->core.Kind {
         return .None
     })
     c.register(con,"padup",proc(con:^c.Console,args:[]string)->core.Kind {
+        if owner(con.host).own.playing do return .None
         s:=&owner(con.host).own.session
         if s.hand.mounted || !own.reach_button(s,-1) do own.call_button(s,"next")
         return .None
@@ -127,6 +142,7 @@ own_settings :: proc(p:^Program)->core.Kind {
     })
     c.register(con,"savemoment",proc(con:^c.Console,args:[]string)->core.Kind {
         p:=owner(con.host)
+        if p.own.playing do return .None
         why:=p.own.walking ? own.save_moment(&p.own.session) : "load a map first"
         if why=="" { c.say(con,"Moment saved.\n") }
         else { c.say(con,"Moment not saved: %s.\n",why) }
@@ -134,6 +150,7 @@ own_settings :: proc(p:^Program)->core.Kind {
     })
     c.register(con,"gotomoment",proc(con:^c.Console,args:[]string)->core.Kind {
         p:=owner(con.host)
+        if p.own.playing do return .None
         s:=&p.own.session
         why:="load a map first"
         if p.own.walking do why=own.go_back(s,&p.engine.errors) or_return
@@ -192,6 +209,26 @@ own_bindings :: proc(h:^sh.Shell,since:=0) {
     }
 }
 
+// Quake III's defaults were made for the cards of its day. Ours: pictures in full size, and sharp floors far out.
+// The number is the version of r_knownDefaults that brought it.
+OWN_GRAPHICS := [?]struct{name,before,now:string,since:int}{{"r_picmip","1","0",1},
+    {"r_ext_texture_filter_anisotropic","0","1",1},{"r_ext_max_anisotropy","2","8",1},{"r_ext_multisample","0","-1",2}}
+KNOWN :: 2
+
+// A profile holds every setting, also those nobody touched. So one from before these defaults gets them once, where it
+// still has the old ones. From then on what the player sets stays.
+new_graphics :: proc(p:^Program)->core.Kind {
+    con:=&p.shell.console
+    c.get(con,"r_knownDefaults","0",c.ARCHIVE) or_return
+    known:=number(p,"r_knownDefaults")
+    for d in OWN_GRAPHICS do if d.since>known {
+        v:=c.find(con,d.name)
+        if (v.latched ? v.pending : v.value)==d.before do c.set(con,d.name,d.now,.Engine) or_return
+    }
+    if known>=KNOWN do return .None
+    return c.set_number(con,"r_knownDefaults",KNOWN)
+}
+
 // A saved profile unbinds all keys first, so what is new since it was written would have none.
 KEYS :: "6"
 new_bindings :: proc(p:^Program)->core.Kind {
@@ -214,9 +251,11 @@ own_input :: proc(p:^Program) {
         }
         // The shell also sends togglemenu through the command queue.
         // A typed letter comes with 1024 added and has no binding.
-        if k!=27 && k<len(h.bindings) && c.same(h.bindings[k],"togglemenu") do return
+        start:=owner(h).own.session.page==.Match && k==sh.key_number("PAD0_START")
+        if !start && k!=27 && k<len(h.bindings) && c.same(h.bindings[k],"togglemenu") do return
         s:=&owner(h).own.session
-        own.key(s,&h.console,k)
+        if s.page==.Match do owner(h).game.key(owner(h),k)
+        else do own.key(s,&h.console,k)
         sh.set_catcher(h,s.page==.Walk ? 0 : 2)
     }
     s:=&p.own.session
@@ -243,6 +282,11 @@ own_assets :: proc(p:^Program)->core.Kind {
         }
     }
     if s.background==0 do s.background=s.white
+    if r.register_shader!=nil {
+        s.solid=r.register_shader(r.data,"solid") or_return
+        s.glow=r.register_shader(r.data,"glow") or_return
+    }
+    if s.solid==0 do s.solid=s.white
     if r.register_shader!=nil && own.has(&p.fs,"gfx/blast.tga") do s.flare=r.register_shader(r.data,"gfx/blast") or_return
     for path,i in ([4]string{"menu/move.wav","menu/select.wav","tool/fire.wav","tool/burst.wav"}) {
         if own.has(&p.fs,path) do s.sounds[i]=register_sound(p,path)
@@ -256,6 +300,7 @@ own_menu :: proc(p:^Program)->core.Kind {
     own_assets(p) or_return
     s:=&p.own.session
     own.catalog(s,&p.fs,&p.modules.media.render) or_return
+    if p.game.menu!=nil do p.game.menu(p)
     if msg:=get(p,"com_errorMessage"); msg!="" {
         c.replace(&s.message,msg)
         c.set(&p.shell.console,"com_errorMessage","",.Engine) or_return
@@ -339,6 +384,10 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     if d:=p.display; d!=nil { own.start_cells(s,&p.fs,&p.engine.errors,false,&d.scene,&d.gpu) or_return }
     else { own.start_cells(s,&p.fs,&p.engine.errors) or_return }
     own_assets(p) or_return
+    if p.game.open!=nil {
+        p.game.open(p,name) or_return
+        p.own.playing=s.match
+    }
     c.set(&p.shell.console,"mapname",name,.Engine) or_return
     return end_level(p)
 }
@@ -358,14 +407,23 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     animate_console(p,elapsed)
     begin_frame(p) or_return
     if p.own.walking {
-        own.move_cells(s,&p.engine.errors) or_return
-        own.tick(s,h,i32(p.wall),elapsed)
-        own.view(s,&m.render,&m.config,h) or_return
+        if p.own.playing {
+            p.game.step(p,elapsed)
+            p.game.view(p) or_return
+        } else {
+            own.move_cells(s,&p.engine.errors) or_return
+            own.tick(s,h,i32(p.wall),elapsed)
+            own.view(s,&m.render,&m.config,h) or_return
+        }
     }
-    own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
-    own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height),h) or_return
+    if !p.own.playing || s.page!=.Walk {
+        own.draw(own.canvas(&m.render,s,m.config.width,m.config.height),h,elapsed) or_return
+        own.draw_ride_text(own.canvas(&m.render,s,m.config.width,m.config.height),h) or_return
+    }
+    if s.page==.Match do p.game.overlay(p) or_return
     present(p) or_return
     ride_sound(p)
+    if p.game.sound!=nil do p.game.sound(p)
     pump(p)
     return .None
 }
@@ -380,7 +438,9 @@ own_pointer :: proc(p:^Program,ev:^sdl.Event) {
     w,h:i32
     if !sdl.GetWindowSize(p.display.window,&w,&h) || w<=0 || h<=0 do return
     d:=own.canvas(nil,s,w,h)
-    own.pointer(s,(x-d.left)/d.scale,(y-d.top)/d.scale)
+    x,y=(x-d.left)/d.scale,(y-d.top)/d.scale
+    if s.page==.Match do p.game.pointer(p,x,y)
+    else do own.pointer(s,x,y)
 }
 
 own_mouse_mode :: proc(p:^Program)->bool {
@@ -399,5 +459,8 @@ end_own :: proc(p:^Program) {
     p.shell.module_key=p.own.key
     own.clear(&p.own.session)
     p.own.walking=false
+    if p.shell.seats.listen do p.shell.seats={}
+    if p.game.close!=nil do p.game.close(p)
+    p.own.playing=false
     p.own.machine={}
 }

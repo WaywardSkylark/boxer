@@ -6,10 +6,16 @@ layout(location=2) in vec4 vertex_color;
 layout(location=0) out vec2 uv;
 layout(location=1) out vec4 color;
 layout(location=2) flat out uint test;
+#ifdef SHINE
+layout(location=6) flat out uint finish;
+#endif
 #ifdef SUN
 layout(location=3) out vec3 sunPosition;
 layout(location=4) out vec3 sunNormal;
 layout(location=5) flat out float beam;
+#endif
+#ifdef CURVED
+layout(location=3) in vec3 surfaceNormal;
 #endif
 void main() {
     gl_Position = camera.mvp * vec4(position,1);
@@ -18,6 +24,22 @@ void main() {
     beam=1.;
     sunPosition=position; sunNormal=vec3(0);
 #endif
+#ifdef CURVED
+    sunNormal=surfaceNormal;
+#endif
     color = vertex_color;
     test = camera.options & 7u;
+#ifdef SHINE
+    finish = camera.options >> 8;
+#if defined(FINISH) && !defined(CURVED)
+    // Decode two 12-bit octahedral coordinates before interpolation.
+    if ((finish&1024u)!=0u) {
+        uvec3 b=uvec3(vertex_color.rgb*255.+.5);
+        vec2 xy=vec2(b.x|((b.z&15u)<<8),b.y|((b.z>>4)<<8))*(2./4095.)-1.;
+        vec3 n=vec3(xy,1.-abs(xy.x)-abs(xy.y));
+        n.xy+=mix(vec2(1.),vec2(-1.),greaterThanEqual(xy,vec2(0.)))*max(-n.z,0.);
+        sunNormal=normalize(n);
+    }
+#endif
+#endif
 }

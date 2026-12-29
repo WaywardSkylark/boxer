@@ -39,7 +39,7 @@ walk_controls :: proc(t:^testing.T) {
     testing.expect(t,display(p,false)==.None)
     defer close_display(p)
     con:=&h.console
-    testing.expect(t,pad_settings(con)==.None)
+    testing.expect(t,pad_settings(con)==.None && graphics_settings(con)==.None)
     c.get(con,"r_swapInterval","0",c.ARCHIVE)
     testing.expect(t,own_settings(p)==.None && !sh.enabled(h,"r_swapInterval"))
     p.own.menu,p.own.missing_game,p.own.walking=true,true,true

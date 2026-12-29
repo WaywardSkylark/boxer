@@ -17,7 +17,7 @@ greyscale :: proc(r:^Renderer) -> f32 {
 }
 
 needs_gamma :: proc(r:^Renderer) -> bool {
-	return r.gamma!=1 || display_bits(r)!=0 || greyscale(r)!=0
+	return r.target.night.copy || r.gamma!=1 || display_bits(r)!=0 || greyscale(r)!=0
 }
 
 set_gamma :: proc(r:^Renderer,value:f32) {

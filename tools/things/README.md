@@ -16,6 +16,18 @@ build/things memory
 
 Times in milliseconds cover the step, picture list and object entry and exit separately. Parsing the map, building the collision mesh and auditing IDs are outside those timings. The 99th percentile targets are 2.0 ms awake, 0.4 ms at rest, 0.4 ms for the list and 1.0 ms per cell operation.
 
+A single run says little about the 99th percentile on a machine that does anything else: single runs gave 13 to 15 ms where the
+fastest of 16 gave 1.65. Every run does the same steps, so compare the fastest time of each step over many runs. The times of the steps
+came from a private copy, as `full` prints only the summary of one run. 50 awake, 16 runs, 28 December 2026, milliseconds:
+
+| Processor | middle | 99th percentile | worst |
+|---|---:|---:|---:|
+| Ryzen 7 PRO 2700U | 1.34 | 1.65 | 1.99 |
+| the same, another 16 | 1.33 | 1.68 | 2.34 |
+| A10-8700P | 1.84 | 2.22 | 2.49 |
+
+The last is over the target of 2.0. It was accepted as an eighth of a frame.
+
 - `Def.room` asks for the memory of all objects at the start, about 0.1 s for 10,000. Without it a cell takes 2 to 3 ms whenever
   a list has to grow.
 - Lifts in cells that aren't near move four times a second, unless a loose thing is on them.

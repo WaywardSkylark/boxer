@@ -13,7 +13,7 @@ import ms "../render/mapscene"
 import sh "../shell"
 import "move"
 
-Page :: enum { Main, Maps, Settings, Pause, Walk }
+Page :: enum { Main, Maps, Settings, Pause, Walk, Match } // Match: a mode's own page, which it draws itself
 Map :: struct { name,title:string, shot:api.Handle }
 Session :: struct {
     hand:Hand,
@@ -21,9 +21,12 @@ Session :: struct {
     flare:api.Handle,
     barrels:[Tool]api.Handle,
     page:Page,
+    play_label,setup_label:string,
+    match:bool, // a mode has such a page. It is the first row of the main menu
     selected,first:int,
     maps:[dynamic]Map,
     background,font,white,cursor:api.Handle,
+    solid,glow:api.Handle, // for coloured faces in the world: hiding what is behind them, and shining over it
     cue:int,
     sounds:[4]i32,
     x,y:f32,
@@ -101,11 +104,11 @@ catalog :: proc(s:^Session,fs:^files.System,r:^api.Calls)->core.Kind {
 
 count :: proc(s:^Session)->int {
     switch s.page {
-    case .Main: return 3
+    case .Main: return 3+int(s.match)
     case .Pause: return 4
     case .Settings: return 6
     case .Maps: return len(s.maps)+1
-    case .Walk: return 0
+    case .Walk,.Match: return 0
     }
     return 0
 }
@@ -156,7 +159,7 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
     switch {
     case back || k==num("PAD0_START") && s.page==.Pause:
         if s.page==.Pause { page(s,.Walk) }
-        else if s.page!=.Main { page(s,.Main,int(s.page==.Settings)) }
+        else if s.page!=.Main { page(s,.Main,int(s.match)+int(s.page==.Settings)) }
     case k==num("UPARROW") || k==num("MWHEELUP") || k==num("PAD0_DPAD_UP") || k==num("PAD0_LEFTSTICK_UP"):
         s.pointing=false
         select_row(s,s.selected-1)
@@ -172,11 +175,12 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
         i:=s.selected
         switch s.page {
         case .Main:
-            if i==0 { page(s,.Maps) } else if i==1 { page(s,.Settings) } else { c.add(con,"quit\n") }
+            if s.match do i-=1
+            if i<0 { page(s,.Match) } else if i==0 { page(s,.Maps) } else if i==1 { page(s,.Settings) } else { c.add(con,"quit\n") }
         case .Settings:
-            if i==count(s)-1 { page(s,.Main,1) } else { adjust(s,con,mouse && s.x<515 ? -1 : 1) }
+            if i==count(s)-1 { page(s,.Main,int(s.match)+1) } else { adjust(s,con,mouse && s.x<515 ? -1 : 1) }
         case .Maps:
-            if i==len(s.maps) { page(s,.Main) }
+            if i==len(s.maps) { page(s,.Main,int(s.match)) }
             else { c.add(con,fmt.tprintf("map \"%s\"\n",s.maps[i].name)) }
         case .Pause:
             switch i {
@@ -185,7 +189,7 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
             case 2: c.add(con,"disconnect\n")
             case 3: c.add(con,"quit\n")
             }
-        case .Walk:
+        case .Walk,.Match:
         }
     }
 }

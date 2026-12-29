@@ -1,12 +1,29 @@
+// Specialized away on frames without local light.
+layout(constant_id=1) const bool pulses = false;
+struct Pulse { vec4 origin, colour, planes[6]; };
 layout(set=1,binding=0,std140) uniform Sun {
     mat4 clip;
     vec4 direction, warmth, sky, ground, shade;
     vec4 feet[36];
+    vec4 lamps[8];
+    Pulse lights[2];
 } sun;
 layout(set=1,binding=1) uniform sampler2D shadowMap;
 layout(location=3) in vec3 world;
 layout(location=4) in vec3 normal;
 layout(location=5) flat in float beam;
+vec3 pulse_light(vec3 base) {
+    vec3 sum=vec3(0.);
+    for (int i=0;i<2;i++) {
+        vec3 d=world-sun.lights[i].origin.xyz;
+        float fall=1.-dot(d,d)*sun.lights[i].origin.w;
+        if (fall<=0. || sun.lights[i].origin.w==0.) continue;
+        for (int j=0;j<int(sun.lights[i].colour.w);j++)
+            if (dot(vec4(world,1.),sun.lights[i].planes[j])<0.) fall=0.;
+        sum+=sun.lights[i].colour.rgb*(fall*fall);
+    }
+    return base*sum;
+}
 // Nearest sampling is sufficient even on devices without filtered depth.
 // Gather returns lower left, lower right, upper right, upper left.
 float visibility(bool part) {
@@ -19,8 +36,8 @@ float visibility(bool part) {
     vec2 f=fract(uv/texel-.5);
     vec4 depth=vec4(p.z-.0006);
     float seen;
-    if (part) {
-        // Bilinear interpolation of a 3x3 tent, for narrow limbs.
+    if (part || sun.shade.w>0.) {
+        // Bilinear interpolation of a 3x3 tent, for narrow limbs and long toy shadows.
         vec4 x=vec4(1.-f.x,2.-f.x,1.+f.x,f.x)*.25;
         vec4 y=vec4(1.-f.y,2.-f.y,1.+f.y,f.y)*.25;
         seen=dot(x.xyyx*y.yyxx,step(depth,textureGather(shadowMap,uv-texel)))

@@ -13,8 +13,9 @@ create_bindings :: proc(r: ^Renderer) -> engine.Kind {
 	check(r, vk.CreateDescriptorSetLayout(r.device, &set, nil, &r.set_layout), "CreateDescriptorSetLayout") or_return
 	push := [2]vk.PushConstantRange{{stageFlags={.VERTEX},size=68},{stageFlags={.FRAGMENT},offset=68,size=60}}
 	sun_layout(r) or_return
-	sets := [2]vk.DescriptorSetLayout{r.set_layout, r.sun_layout}
-	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 2,
+	// Both lighting tables use a uniform buffer and a sampled image.
+	sets := [4]vk.DescriptorSetLayout{r.set_layout, r.sun_layout, r.set_layout, r.sun_layout}
+	layout := vk.PipelineLayoutCreateInfo{sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = len(sets),
 		pSetLayouts = &sets[0], pushConstantRangeCount = 2, pPushConstantRanges = &push[0]}
 	check(r, vk.CreatePipelineLayout(r.device, &layout, nil, &r.layout), "CreatePipelineLayout") or_return
 	// Non-mipmapped images retain linear filtering across texture mode changes.
@@ -46,7 +47,7 @@ grow_pool :: proc(r: ^Renderer) -> engine.Kind {
 create_pass :: proc(r: ^Renderer) -> engine.Kind {
 	t := &r.target
 	final := r.window != nil ? vk.ImageLayout.PRESENT_SRC_KHR : vk.ImageLayout.TRANSFER_SRC_OPTIMAL
-	if t.gamma.pass!=0 do final=.SHADER_READ_ONLY_OPTIMAL
+	if t.night.enabled || t.gamma.pass!=0 do final=.SHADER_READ_ONLY_OPTIMAL
 	desc := [3]vk.AttachmentDescription{
 		{format = t.format, samples = {._1}, loadOp = .CLEAR, storeOp = .STORE,
 		 stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, initialLayout = .UNDEFINED, finalLayout = final},
@@ -78,13 +79,31 @@ create_pass :: proc(r: ^Renderer) -> engine.Kind {
 		{srcSubpass = 0, dstSubpass = vk.SUBPASS_EXTERNAL, srcStageMask = {.COLOR_ATTACHMENT_OUTPUT},
 		 srcAccessMask = {.COLOR_ATTACHMENT_WRITE}, dstStageMask = {.TRANSFER}, dstAccessMask = {.TRANSFER_READ}},
 	}
-	if t.gamma.pass!=0 {
+	if t.night.enabled || t.gamma.pass!=0 {
 		deps[1].dstStageMask={.FRAGMENT_SHADER}
 		deps[1].dstAccessMask={.SHADER_READ}
 	}
 	info := vk.RenderPassCreateInfo{sType = .RENDER_PASS_CREATE_INFO, attachmentCount = count, pAttachments = &desc[0],
-		subpassCount = 1, pSubpasses = &sub, dependencyCount = r.window == nil || t.gamma.pass!=0 ? 2 : 1, pDependencies = &deps[0]}
-	return check(r, vk.CreateRenderPass(r.device, &info, nil, &t.pass), "CreateRenderPass")
+		subpassCount = 1, pSubpasses = &sub, dependencyCount = r.window == nil || t.night.enabled || t.gamma.pass!=0 ? 2 : 1, pDependencies = &deps[0]}
+	if t.night.enabled {
+		// Keep both attachments for the HUD and the other split view.
+		desc[0].storeOp=.STORE
+		desc[1].storeOp=.STORE
+		desc[1].stencilStoreOp=.STORE
+		deps[0].srcStageMask+={.FRAGMENT_SHADER}
+		deps[0].srcAccessMask+={.SHADER_READ}
+		deps[0].dstAccessMask+={.COLOR_ATTACHMENT_READ,.DEPTH_STENCIL_ATTACHMENT_READ}
+	}
+	check(r, vk.CreateRenderPass(r.device, &info, nil, &t.pass), "CreateRenderPass") or_return
+	if t.night.enabled {
+		desc[0].loadOp=.LOAD
+		desc[0].initialLayout=desc[0].finalLayout
+		desc[1].loadOp=.LOAD
+		desc[1].stencilLoadOp=.LOAD
+		desc[1].initialLayout=desc[1].finalLayout
+		check(r,vk.CreateRenderPass(r.device,&info,nil,&t.night.resume),"Resume scene") or_return
+	}
+	return .None
 }
 
 // Vulkan requires an aligned word pointer and a byte count. Transmuting
@@ -120,12 +139,38 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	if l.scene==nil {return graphics(r,vert,frag,{},&r.target.pipeline)}
 	if l.format!=r.target.format do free_pipelines(r)
 	l.format=r.target.format
+	pages:Page_Shaders
+	defer free_pages(r,&pages)
 	instance_shader:vk.ShaderModule
-	sun_v,sun_c,sun_f:vk.ShaderModule
+	sun_v,sun_c,sun_f,toy_v,toy_f,shine_v,shine_f,shine_sun:vk.ShaderModule
 	defer {
+		vk.DestroyShaderModule(r.device,shine_v,nil)
+		vk.DestroyShaderModule(r.device,shine_f,nil)
+		vk.DestroyShaderModule(r.device,shine_sun,nil)
+		vk.DestroyShaderModule(r.device,toy_v,nil)
+		vk.DestroyShaderModule(r.device,toy_f,nil)
 		vk.DestroyShaderModule(r.device,sun_v,nil)
 		vk.DestroyShaderModule(r.device,sun_c,nil)
 		vk.DestroyShaderModule(r.device,sun_f,nil)
+	}
+	mat_v,mat_c,mat_n,mat_f,mat_sun:vk.ShaderModule
+	defer {
+		vk.DestroyShaderModule(r.device,mat_v,nil)
+		vk.DestroyShaderModule(r.device,mat_c,nil)
+		vk.DestroyShaderModule(r.device,mat_n,nil)
+		vk.DestroyShaderModule(r.device,mat_f,nil)
+		vk.DestroyShaderModule(r.device,mat_sun,nil)
+	}
+	if l.scene.has_finish && !l.loading {
+		mat_v=shader(r,#load("shaders/material.vert.spv")) or_return
+		mat_c=shader(r,#load("shaders/material_copies.vert.spv")) or_return
+		mat_f=shader(r,#load("shaders/material.frag.spv")) or_return
+		if l.scene.daylight.enabled do mat_sun=shader(r,#load("shaders/material_sun.frag.spv")) or_return
+	}
+	if l.shine.baked {
+		shine_v=shader(r,#load("shaders/shine.vert.spv")) or_return
+		shine_f=shader(r,#load("shaders/shine.frag.spv")) or_return
+		if l.scene.daylight.enabled do shine_sun=shader(r,#load("shaders/shine_sun.frag.spv")) or_return
 	}
 	if l.scene.daylight.enabled && !l.loading {
 		sun_v=shader(r,#load("shaders/sun_map.vert.spv")) or_return
@@ -137,20 +182,61 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 	defer if instance_shader!=0 do vk.DestroyShaderModule(r.device,instance_shader,nil)
 	for i in len(l.pipelines)..<len(l.scene.modes) {
 		p:vk.Pipeline
-		vs_module:=vert
-		if l.scene.modes[i].state&ms.INSTANCED!=0 {
+		if m:=l.scene.modes[i]; m.state&ms.PAGE!=0 {
+			page_pipeline(r,&pages,m,false,&p) or_return
+			append(&l.pipelines,p)
+			if sun_f!=0 {
+				lit:vk.Pipeline
+				page_pipeline(r,&pages,m,true,&lit) or_return
+				append(&l.lit,lit)
+				page_pipeline(r,&pages,m,true,&lit,true) or_return
+				append(&l.pulsed,lit)
+			}
+			continue
+		}
+		vs_module,fs_module:=vert,frag
+		finished:=mat_f!=0 && l.scene.modes[i].state&ms.FINISH!=0
+		if finished {
+			vs_module=l.scene.modes[i].state&ms.INSTANCED!=0 ? mat_c : mat_v
+			if l.scene.modes[i].state&ms.CURVED==ms.CURVED {
+				if mat_n==0 do mat_n=shader(r,#load("shaders/material_curved.vert.spv")) or_return
+				vs_module=mat_n
+			}
+			fs_module=mat_f
+		} else if l.scene.modes[i].state&ms.TOY!=0 {
+			if toy_v==0 {
+				toy_v=shader(r,#load("shaders/toy.vert.spv")) or_return
+				toy_f=shader(r,#load("shaders/toy.frag.spv")) or_return
+			}
+			vs_module,fs_module=toy_v,toy_f
+		} else if l.scene.modes[i].state&ms.INSTANCED!=0 {
 			if instance_shader==0 do instance_shader=shader(r,#load("shaders/copies.vert.spv")) or_return
 			vs_module=instance_shader
 		}
-		graphics(r,vs_module,frag,l.scene.modes[i],&p) or_return
+		wet:=shine_f!=0 && l.scene.modes[i].state&(ms.SHINE|ms.INSTANCED)==ms.SHINE
+		if wet {vs_module,fs_module=shine_v,shine_f}
+		graphics(r,vs_module,fs_module,l.scene.modes[i],&p) or_return
 		append(&l.pipelines,p)
 		if sun_f!=0 {
 			m:=l.scene.modes[i]
-			lit:vk.Pipeline
-			if m.state&(255|sh.DEPTH_OFF|sh.DEPTH_WRITE)==sh.DEPTH_WRITE {
-				graphics(r,m.state&ms.INSTANCED!=0 ? sun_c : sun_v,sun_f,m,&lit) or_return
+			lit,pulsed:vk.Pipeline
+			if finished {
+				fs_module=mat_sun
+			} else if wet {
+				fs_module=shine_sun
+			} else if m.state&ms.TOY!=0 {
+				// The ordinary toy pipeline already includes the sun.
+			} else if m.state&(255|sh.DEPTH_OFF|sh.DEPTH_WRITE)==sh.DEPTH_WRITE {
+				vs_module,fs_module=m.state&ms.INSTANCED!=0 ? sun_c : sun_v,sun_f
+			} else {
+				fs_module=0
+			}
+			if fs_module!=0 {
+				if m.state&ms.TOY==0 do graphics(r,vs_module,fs_module,m,&lit) or_return
+				graphics(r,vs_module,fs_module,m,&pulsed,pulses=true) or_return
 			}
 			append(&l.lit,lit)
+			append(&l.pulsed,pulsed)
 		}
 	}
 	return .None
@@ -170,16 +256,21 @@ blend_factor :: proc(n:u32,src:bool) -> vk.BlendFactor {
 	return .ONE
 }
 
-graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline,post:=false,casting:=false) -> engine.Kind {
+graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipeline,post:=false,casting:=false,effect:=Effect.None,pulses:=false) -> engine.Kind {
 	stages := [2]vk.PipelineShaderStageCreateInfo{
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.VERTEX}, module = vert, pName = "main"},
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
 	}
 	// With no discard, hidden fragments can fail depth before shading.
-	alpha_test:=b32((m.state>>28)&7!=0)
-	entry:=vk.SpecializationMapEntry{size=size_of(alpha_test)}
-	spec:=vk.SpecializationInfo{mapEntryCount=1,pMapEntries=&entry,dataSize=size_of(alpha_test),pData=&alpha_test}
-	if !post && r.level.scene!=nil && r.level.scene.air.enabled do stages[1].pSpecializationInfo=&spec
+	values:=[2]b32{b32((m.state>>28)&7!=0),b32(pulses)}
+	entries:=[2]vk.SpecializationMapEntry{{size=4},{constantID=1,offset=4,size=4}}
+	spec:=vk.SpecializationInfo{dataSize=size_of(values),pData=&values}
+	alpha:=!post && m.state&(ms.TOY|ms.FINISH|ms.PAGE)==0 && r.level.scene!=nil && r.level.scene.air.enabled
+	if alpha || pulses {
+		spec.mapEntryCount=u32(int(alpha)+int(pulses))
+		spec.pMapEntries=&entries[int(!alpha)]
+		stages[1].pSpecializationInfo=&spec
+	}
 	vertex := vk.PipelineVertexInputStateCreateInfo{sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO}
 	assembly := vk.PipelineInputAssemblyStateCreateInfo{sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST}
 	viewport := vk.PipelineViewportStateCreateInfo{sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1}
@@ -209,7 +300,18 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 	} else if r.level.scene != nil {
 		vertex.vertexBindingDescriptionCount, vertex.pVertexBindingDescriptions = 1, &bindings[0]
 		vertex.vertexAttributeDescriptionCount, vertex.pVertexAttributeDescriptions = 3, &attrs[0]
-		if m.state&ms.INSTANCED!=0 {
+		if m.state&ms.PAGE!=0 {
+			bindings[1]={binding=1,stride=size_of(ms.Draw_Vertex),inputRate=.VERTEX}
+			attrs[3]={3,1,.R32G32_SFLOAT,12}
+			attrs[4]={4,1,.R8G8B8A8_UNORM,20}
+			vertex.vertexBindingDescriptionCount=2
+			vertex.vertexAttributeDescriptionCount=5
+		} else if m.state&ms.CURVED==ms.CURVED {
+			bindings[1]={binding=1,stride=size_of(ms.Draw_Vertex),inputRate=.VERTEX}
+			attrs[3]={3,1,.R32G32B32_SFLOAT,0}
+			vertex.vertexBindingDescriptionCount=2
+			vertex.vertexAttributeDescriptionCount=4
+		} else if m.state&ms.INSTANCED!=0 {
 			#assert(size_of(ms.Copy_Vertex)==40 && size_of(ms.Pose)==84)
 			bindings[0].stride=size_of(ms.Copy_Vertex)
 			attrs[3]={3,0,.R32G32B32A32_SFLOAT,24}
@@ -256,6 +358,11 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		pVertexInputState = &vertex, pInputAssemblyState = &assembly, pViewportState = &viewport, pRasterizationState = &raster,
 		pMultisampleState = &multisample, pDepthStencilState = &depth, pColorBlendState = &blend, pDynamicState = &dynamic_info,
 		layout = r.layout, renderPass = post ? r.target.gamma.pass : r.target.pass, basePipelineIndex = -1}
+	if m.state&ms.TOY_DEPTH!=0 {
+		info.stageCount=1
+		attachment.colorWriteMask={}
+	}
+	if effect!=.None do effect_pipeline(r,effect,&info,&attachment,&multisample)
 	if casting {
 		info.stageCount=1;info.renderPass=r.level.sun.pass
 		blend.attachmentCount=0

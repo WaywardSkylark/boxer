@@ -13,6 +13,7 @@ FRAME_COUNT :: 2
 Frame :: struct {
 	cmd: vk.CommandBuffer,
 	done: vk.Fence,
+	timed: bool,         // its two times are written
 }
 
 Renderer :: struct {
@@ -28,7 +29,9 @@ Renderer :: struct {
 	depth_format: vk.Format,
 	graphics, present: u32,
 	timestamp_bits: u32,
-	timing_pool: vk.QueryPool,
+	clock: Timestamp_Clock,
+	timing_pool: vk.QueryPool, // two times for each frame
+	shown: struct {ms: f64, ready: bool, end: u64}, // of a picture on the screen
 	queue, present_queue: vk.Queue,
 	pool: vk.CommandPool,
 	frames: [FRAME_COUNT]Frame,

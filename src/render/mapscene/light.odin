@@ -202,7 +202,7 @@ project_lights :: proc(s:^Scene,g:^Group,first,count:int,e:^api.Entity=nil,head:
 		}
 		if len(s.indices)>start {
 			pass:=g.light_modes[int(l.additive)]
-			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false,g.shader_order,false,false})
+			append(&s.batches,Batch{DLIGHT,u32(start),u32(len(s.indices)-start),false,pass,i32(base),g.program.sort,false,g.shader_order,false,false,0})
 		}
 	}
 }

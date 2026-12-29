@@ -73,7 +73,7 @@ text :: proc(d:Canvas,x,y,size:f32,str:string,color:=api.Color{1,1,1,1})->core.K
 
 draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
     s,r:=d.s,d.r
-    if r.draw_stretch_pic==nil || d.scale<=0 do return .None
+    if r.draw_stretch_pic==nil || d.scale<=0 || s.page==.Match do return .None
     if s.page==.Walk {
         if sh.enabled(shell,"showmove") {
             p:=s.player
@@ -97,8 +97,8 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
         y:=174+f32(i-s.first)*61
         label,setting:string
         switch s.page {
-        case .Main: labels:=[3]string{"Maps","Settings","Quit"}; label=labels[i]
-        case .Pause: labels:=[4]string{"Resume","Start again","Main menu","Quit"}; label=labels[i]
+        case .Main: labels:=[4]string{s.play_label,"Maps","Settings","Quit"}; label=labels[i+int(!s.match)]
+        case .Pause: labels:=[4]string{"Resume","Start again",s.setup_label if s.match else "Main menu","Quit"}; label=labels[i]
         case .Settings:
             labels:=[6]string{"Mouse speed","Field of view","Volume","Full screen","Vertical sync","Back"}; label=labels[i]
             switch i {
@@ -110,7 +110,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
             }
         case .Maps:
             label=i<len(s.maps) ? s.maps[i].title : "Back"
-        case .Walk:
+        case .Walk,.Match:
         }
         color:=api.Color{1,1,1,1}
         if i==s.selected {

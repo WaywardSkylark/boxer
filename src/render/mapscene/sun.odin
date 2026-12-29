@@ -9,6 +9,8 @@ import "../../world"
 SUN_POSES :: 2048
 SUN_PARTS :: 1023 // capacity of Game.entities
 Sun :: struct {
+	pulses:[2]Pulse,
+	pulse_count:int,
 	covered:bool,
 	count:int,
 	feet:[12][3][4]f32,
@@ -24,6 +26,7 @@ Sun :: struct {
 
 prepare_sun :: proc(s:^Scene) {
 	a:=&s.daylight
+	if a.enabled do return
 	a.enabled=true
 	a.casters=make([dynamic]Pose,0,SUN_POSES)
 	a.draws=make([dynamic]Copy_Draw,0,2*len(s.copies.parts))

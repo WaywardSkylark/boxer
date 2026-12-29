@@ -150,3 +150,38 @@ inspection_lines :: proc(t:^testing.T) {
 	testing.expect(t,len(s.lines)==8)
 	for v in s.lines do testing.expect(t,abs(v.pos.x)==1 && abs(v.pos.y)==1 && v.pos.z==0)
 }
+
+@(test)
+adjacent_pictures :: proc(t:^testing.T) {
+	g:=Game{ready=true,config={width=640,height=480}}
+	defer shutdown(&g)
+	s:=&g.scene
+	h,status:=register_shader(&g,"$whiteimage")
+	testing.expect(t,status==.None && h>0)
+	reserve(&s.spans,4)
+	reserve(&s.indices,24)
+	reserve(&s.output,16)
+	reserve(&s.batches,4)
+	s.settings.overbright=1
+	begin_frame(&g,10)
+	for i in 0..<4 {
+		if i==2 {
+			r:=api.Refdef{width=640,height=480,fov_x=90,fov_y=70,flags=api.RDF_NOWORLDMODEL}
+			testing.expect(t,render_scene(&g,&r)==.None)
+		}
+		g.color={byte(10*i),100,255,byte(120+i)}
+		testing.expect(t,draw_stretch_pic(&g,f32(i),5,2,4,0,1,1,0,h)==.None)
+	}
+	testing.expect(t,len(s.spans)==3 && len(s.batches)==2)
+	for b,i in s.batches {
+		testing.expect(t,b.first==u32(i*12) && b.count==12 && b.base==i32(i*8))
+		for k,j in ([12]u32{0,1,2,0,2,3,4,5,6,4,6,7}) {
+			testing.expect(t,s.indices[i*12+j]==k)
+		}
+	}
+	for v,j in s.output {
+		i:=j/4
+		testing.expect_value(t,v.color,[4]byte{byte(5*i),50,127,byte(120+i)})
+		if j%4==2 do testing.expect(t,v.pos==Vec{f32(i+2),9,0} && v.uv==UV{1,0})
+	}
+}

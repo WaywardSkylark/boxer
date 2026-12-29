@@ -26,7 +26,7 @@ CELL_PARTS :: 64
 CELL_PAGE :: 8<<20
 CELL_UPLOAD :: 2<<20
 
-Cell_Draw :: struct { first,count:u32, mode,picture:int }
+Cell_Draw :: struct { first,count:u32, mode,picture:int, finish:u64 }
 Cell_Slot :: struct {
 	id:Cell_Handle,
 	mesh:Cell_Mesh,
@@ -146,7 +146,7 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 		if m==nil {return 0,.Invalid}
 		g:=&m.group
 		if !cell_group(g) {return 0,.Invalid}
-		draws[i]={part.first,part.count,g.passes[0].mode,g.passes[0].pictures[0]}
+		draws[i]={part.first,part.count,g.passes[0].mode,g.passes[0].pictures[0],g.passes[0].finish}
 	}
 	count:=len(mesh.parts)
 	page,offset,at,ok:=cell_space(store,size)
@@ -235,11 +235,15 @@ draw_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera) {
 		vk.CmdBindVertexBuffers(cmd,0,1,&buffer,&offset)
 		vk.CmdBindIndexBuffer(cmd,buffer,vk.DeviceSize(slot.offset+slot.index_at),.UINT32)
 		for part in slot.draws {
-			if last!=part.mode {
+			changed:=last!=part.mode
+			if changed {
 				last=part.mode
 				vk.CmdBindPipeline(cmd,.GRAPHICS,surface_pipeline(l,last,true))
-				options:=l.scene.modes[last].state>>28
 				vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&c.transform)
+			}
+			if changed || l.scene.modes[last].state&ms.FINISH!=0 {
+				options:=l.scene.modes[last].state>>28
+				if l.scene.modes[last].state&ms.FINISH!=0 do options|=bind_finish(r,cmd,part.finish)
 				vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 			}
 			id:=l.white

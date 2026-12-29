@@ -43,20 +43,22 @@ bind :: proc(r: ^Renderer, arena: ^Arena, image: vk.Image) -> engine.Kind {
 	return check(r, vk.BindImageMemory(r.device, image, block.memory, 0), "BindImageMemory")
 }
 
-view :: proc(r: ^Renderer, image: ^Image, format: vk.Format, aspect: vk.ImageAspectFlags, levels: u32) -> engine.Kind {
+view :: proc(r: ^Renderer, image: ^Image, format: vk.Format, aspect: vk.ImageAspectFlags, levels: u32, cube:=false) -> engine.Kind {
 	info := vk.ImageViewCreateInfo{sType = .IMAGE_VIEW_CREATE_INFO, image = image.handle, format = format, viewType = .D2,
 		subresourceRange = {aspectMask = aspect, levelCount = levels, layerCount = 1}}
+	if cube {info.viewType=.CUBE;info.subresourceRange.layerCount=6}
 	return check(r, vk.CreateImageView(r.device, &info, nil, &image.view), "CreateImageView")
 }
 
 make_image :: proc(r: ^Renderer, arena: ^Arena, image: ^Image, size: vk.Extent2D, format: vk.Format,
-                   usage: vk.ImageUsageFlags, aspect: vk.ImageAspectFlags, levels: u32 = 1, samples:=vk.SampleCountFlags{._1}) -> engine.Kind {
+                   usage: vk.ImageUsageFlags, aspect: vk.ImageAspectFlags, levels: u32 = 1, samples:=vk.SampleCountFlags{._1}, cube:=false) -> engine.Kind {
 	info := vk.ImageCreateInfo{sType = .IMAGE_CREATE_INFO, imageType = .D2, format = format,
 		extent = {size.width, size.height, 1}, mipLevels = levels, arrayLayers = 1, samples = samples,
 		tiling = .OPTIMAL, usage = usage, sharingMode = .EXCLUSIVE, initialLayout = .UNDEFINED}
+	if cube {info.flags={.CUBE_COMPATIBLE};info.arrayLayers=6}
 	check(r, vk.CreateImage(r.device, &info, nil, &image.handle), "CreateImage") or_return
 	bind(r, arena, image.handle) or_return
-	return view(r, image, format, aspect, levels)
+	return view(r, image, format, aspect, levels,cube)
 }
 
 destroy_image :: proc(d: vk.Device, image: Image) {

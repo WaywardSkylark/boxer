@@ -2,6 +2,7 @@
 package render
 
 import "core:mem"
+import "core:fmt"
 import "core:strings"
 import vk "vendor:vulkan"
 import sdl "vendor:sdl3"
@@ -11,8 +12,11 @@ import fs "../files"
 import engine "../core"
 
 Map_State :: struct {
+	grass:ms.Grass,
+	blades:Buffer,
 	sun:Sun_Map,
-	lit:[dynamic]vk.Pipeline,
+	shine:Reflection,
+	lit,pulsed:[dynamic]vk.Pipeline,
 	cells:Cell_Store,
 	model_vertices,model_indices:Buffer,
 	poses:[FRAME_COUNT]Buffer,
@@ -32,8 +36,11 @@ Map_State :: struct {
 }
 
 free_map :: proc(r: ^Renderer) {
+	delete(r.level.grass.patches)
+	free_buffer(r.device,&r.level.blades)
 	free_cells(r)
 	free_sun(r)
+	free_shine(r)
 	free_buffer(r.device,&r.level.model_vertices)
 	free_buffer(r.device,&r.level.model_indices)
 	for &b in r.level.poses do free_buffer(r.device,&b)
@@ -50,6 +57,8 @@ free_map :: proc(r: ^Renderer) {
 free_pipelines :: proc(r:^Renderer) {
 	for p in r.level.lit do vk.DestroyPipeline(r.device,p,nil)
 	delete(r.level.lit);r.level.lit=nil
+	for p in r.level.pulsed do vk.DestroyPipeline(r.device,p,nil)
+	delete(r.level.pulsed);r.level.pulsed=nil
 	for p in r.level.pipelines do vk.DestroyPipeline(r.device,p,nil)
 	delete(r.level.pipelines)
 	r.level.pipelines=nil
@@ -66,11 +75,16 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		check(r,vk.QueueWaitIdle(r.queue),"Finish loading views") or_return
 		for &b in l.vertices do free_buffer(r.device,&b)
 		for &b in l.indices do free_buffer(r.device,&b)
-		if level.reverse_depth || level.daylight.enabled do free_pipelines(r)
+		if level.reverse_depth || level.daylight.enabled || level.has_finish || level.shine!="" do free_pipelines(r)
 		l.loading=false
 	} else {
 		l.scene=level
 		l.white=add_picture(r,Pixels{1,1,[]byte{255,255,255,255}},false) or_return
+	}
+	{
+		blades:=ms.plant(level,&l.grass)
+		defer delete(blades)
+		if len(blades)>0 do upload_vertices(r,&l.blades,mem.slice_to_bytes(blades[:])) or_return
 	}
 	{
 		vertices:=ms.pack_world(level)
@@ -102,10 +116,13 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		defer delete(pixels)
 		l.fog=add_picture(r,Pixels{256,32,pixels},false,true) or_return
 	}
+	if level.shine!="" do load_shine(r,files) or_return
 	sync_images(r,files) or_return
 	// A level can have no external sources and still have atlas and
 	// built-in uploads. Build the window pipelines while those complete.
 	flush_uploads(r) or_return
+	// A new map brings a new immutable lamp table, even between two night maps.
+	if r.target.night.enabled || level.night.enabled do r.dirty=true
 	if r.window!=nil do prepare_target(r) or_return
 	if r.target.pass!=0 do create_pipeline(r) or_return
 	return check(r,vk.QueueWaitIdle(r.queue),"Finish map uploads")
@@ -124,6 +141,10 @@ intensify :: proc(rgba:[]byte,scale:f32) {
 sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 	l:=&r.level
 	level:=l.scene
+	if !l.loading && level.has_finish && l.shine.set==0 {
+		upload_room(r,{},nil) or_return
+		flush_uploads(r) or_return
+	}
 	start:=len(l.pictures)
 	if start==len(level.sources) {return .None}
 	grid_id := -1
@@ -139,17 +160,18 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 		p,found := load_source(files,source) or_return
 		defer delete(p.rgba)
 		if !found {
+			if source.flags&ms.FINISH_IMAGE!=0 do fmt.eprintln("Missing material picture",source.name)
 			if grid_id < 0 { grid_id = add_picture(r,p) or_return }
 			append(&l.pictures,grid_id)
 			l.missing += 1
 			continue
 		}
-		if level.settings.map_grey>0 && i>=level.map_first && i<level.map_end && !source.video {
+		if level.settings.map_grey>0 && i>=level.map_first && i<level.map_end && !source.video && source.flags&ms.FINISH_IMAGE==0 {
 			ms.desaturate(p.rgba,level.settings.map_grey)
 		}
 		// Sky and explicitly unscaled stages retain level zero.
 		base := picture_base(p, !source.video, source.flags&sh.PICMIP!=0 ? r.textures.picmip : 0,r.textures.weighted_mips)
-		if source.flags&sh.MIP!=0 do intensify(base.rgba,r.textures.intensity)
+		if source.flags&(sh.MIP|ms.TOY_IMAGE|ms.FINISH_IMAGE)==sh.MIP do intensify(base.rgba,r.textures.intensity)
 		id := add_picture(r,base,source.flags&sh.MIP!=0,source.flags&sh.CLAMP!=0) or_return
 		append(&l.pictures,id)
 	}
@@ -173,6 +195,17 @@ copy_geometry :: proc(ib,vb:^Buffer,indices,vertices:[]byte) -> bool {
 	copy((cast([^]byte)ib.mapped)[:len(indices)],indices)
 	copy((cast([^]byte)vb.mapped)[:len(vertices)],vertices)
 	return true
+}
+
+map_picture :: proc(l:^Map_State,picture:int)->int {
+	id:=l.white
+	if picture==ms.ATLAS {id=l.atlas}
+	else if picture==ms.FOG {id=l.fog}
+	else if picture==ms.DLIGHT {id=l.dlight}
+	else if picture<=ms.VIDEO {id=l.video[ms.VIDEO-picture].current}
+	else if picture>=0 {id=l.pictures[picture]}
+	if l.scene.settings.no_bind do id=l.dlight
+	return id
 }
 
 draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
@@ -199,13 +232,32 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	last:vk.Pipeline
 	camera:=&l.camera
 	span:=0
+	toys:=false
 	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
-	if len(s.spans)==0 do push_air(r,cmd,camera,vp,true)
+	if len(s.spans)==0 {
+		push_air(r,cmd,camera,vp,true)
+		if len(l.grass.patches)>0 do draw_grass(r,cmd,camera,vp.width)
+	}
 	for i in 0..=len(s.batches) {
-		for span<len(s.spans) && s.spans[span].first==i {
+		for {
+			// Panes need the baked world behind them. Finish a view before
+			// moving the viewport or submitting the first translucent effect.
+			if toys && (i==len(s.batches) || span<len(s.spans) && s.spans[span].first==i || s.batches[i].sort>3) {
+				draw_toys(r,cmd,camera,span-1,&vp)
+				toys=false
+				bound,last,index_buffer=0,0,0
+			}
+			if r.target.night.enabled && (i==len(s.batches) || span<len(s.spans) && s.spans[span].first==i) {
+				if span==0 && len(s.spans)==0 || span>0 && s.spans[span-1].world_view {
+					draw_night(r,cmd,camera,vp)
+					last=0
+				}
+			}
+			if span==len(s.spans) || s.spans[span].first!=i {break}
 			view:=&s.spans[span]
 			span+=1
 			camera=&view.camera
+			toys=view.world_view && len(s.toys.draws)>0
 			vp=vk.Viewport{x=f32(view.x),y=f32(view.y),width=f32(view.width),height=f32(view.height),maxDepth=1}
 			push_air(r,cmd,camera,vp,view.world_view)
 			vk.CmdSetViewport(cmd,0,1,&vp)
@@ -223,6 +275,11 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 					color.clearValue.color.float32={grey,grey,grey,1}
 					vk.CmdClearAttachments(cmd,1,&color,1,&area)
 				}
+			}
+			if view.world_view && len(l.grass.patches)>0 {
+				draw_grass(r,cmd,camera,vp.width)
+				bound=0
+				last=0
 			}
 			if view.world_view && (len(l.cells.slots)>0 || len(s.copies.draws)>0) {
 				draw_cells(r,cmd,camera)
@@ -250,16 +307,29 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 		mvp:=batch.sky ? camera.sky : camera.transform
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&mvp)
 		options:=s.modes[batch.mode].state>>28
+		if !l.loading && s.modes[batch.mode].state&ms.FINISH!=0 {
+			options|=bind_finish(r,cmd,batch.finish)
+			if s.modes[batch.mode].state&ms.CURVED==ms.CURVED {
+				delta:=vk.DeviceSize(batch.finish>>40)*size_of(ms.Draw_Vertex)
+				vk.CmdBindVertexBuffers(cmd,1,1,&l.fixed.handle,&delta)
+			}
+		} else if l.shine.baked && s.modes[batch.mode].state&ms.SHINE!=0 {
+			options|=((s.modes[batch.mode].state>>9)&127)<<8
+			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,3,1,&l.shine.set,0,nil)
+		}
 		// Alpha tests use 0, 1, 2 or 4. Sky uses the spare value 7.
 		if batch.sky && s.air.enabled do options=7
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
-		id:=l.white
-		if batch.picture==ms.ATLAS {id=l.atlas}
-		else if batch.picture==ms.FOG {id=l.fog}
-		else if batch.picture==ms.DLIGHT {id=l.dlight}
-		else if batch.picture<=ms.VIDEO {id=l.video[ms.VIDEO-batch.picture].current}
-		else if batch.picture>=0 {id=l.pictures[batch.picture]}
-		if s.settings.no_bind do id=l.dlight
+		picture:=batch.picture
+		if s.modes[batch.mode].state&ms.PAGE!=0 {
+			g:=&s.groups[picture]
+			picture=g.passes[0].pictures[0]
+			other:=map_picture(l,g.passes[1].pictures[0])
+			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,2,1,&r.pictures[other].set,0,nil)
+			delta:=vk.DeviceSize(g.passes[1].fixed-g.passes[0].fixed)*size_of(ms.Draw_Vertex)
+			vk.CmdBindVertexBuffers(cmd,1,1,&l.fixed.handle,&delta)
+		}
+		id:=map_picture(l,picture)
 		vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 		buffer:=batch.fixed ? l.fixed.handle : vb.handle
 		if buffer!=bound {
@@ -337,10 +407,14 @@ draw_models :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera,span:int) {
 	for draw in l.scene.copies.draws {
 		if draw.span!=span {continue}
 		part:=draw.part
-		if part.mode!=last {
+		changed:=part.mode!=last
+		if changed {
 			last=part.mode
 			vk.CmdBindPipeline(cmd,.GRAPHICS,surface_pipeline(l,last,true))
+		}
+		if changed || l.scene.modes[last].state&ms.FINISH!=0 {
 			options:=l.scene.modes[last].state>>28
+			if l.scene.modes[last].state&ms.FINISH!=0 do options|=bind_finish(r,cmd,part.finish)
 			vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		}
 		id:=l.white
@@ -350,5 +424,46 @@ draw_models :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera,span:int) {
 			image=id
 		}
 		vk.CmdDrawIndexed(cmd,part.count,draw.count,part.first,0,draw.first)
+	}
+}
+
+draw_toys :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera,span:int,vp:^vk.Viewport) {
+	l:=&r.level
+	buffers:=[2]vk.Buffer{l.model_vertices.handle,l.poses[r.next].handle}
+	offsets:[2]vk.DeviceSize
+	vk.CmdBindVertexBuffers(cmd,0,2,&buffers[0],&offsets[0])
+	vk.CmdBindIndexBuffer(cmd,l.model_indices.handle,0,.UINT32)
+	vk.CmdPushConstants(cmd,r.layout,{.VERTEX},0,64,&c.transform)
+	last,image,mask:= -1,-2,-2
+	// Each assembly has an opaque core, far walls, then near walls.
+	// Repeat at weapon depth only after the world assembly is complete.
+	// Record the closest resin surface only after blending, so even a
+	// single-sheet pane shields the toy from the air beyond it.
+	for pass in 0..<8 {
+		layer:=pass%4
+		if layer==3 && !l.scene.night.enabled do continue
+		for d in l.scene.toys.draws {
+			draw:=d.draw
+			if draw.span!=span || d.hand!=(pass>=4) || d.pane!=(layer!=0) do continue
+			if set_depth_range(vp,false,d.hand,l.scene.reverse_depth) do vk.CmdSetViewport(cmd,0,1,vp)
+			p:=draw.part
+			if layer==1 do p.mode=l.scene.toys.far_wall
+			if layer==3 do p.mode=l.scene.toys.depth
+			if p.mode!=last {
+				last=p.mode
+				vk.CmdBindPipeline(cmd,.GRAPHICS,surface_pipeline(l,last,true))
+			}
+			if image!=p.picture {
+				image=p.picture
+				id:=l.white if image<0 else l.pictures[image]
+				vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
+			}
+			if mask!=d.mask {
+				mask=d.mask
+				id:=l.white if mask<0 else l.pictures[mask]
+				vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,2,1,&r.pictures[id].set,0,nil)
+			}
+			vk.CmdDrawIndexed(cmd,p.count,draw.count,p.first,0,draw.first)
+		}
 	}
 }

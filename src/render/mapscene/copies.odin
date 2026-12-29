@@ -18,8 +18,9 @@ INSTANCED :: 0x1000000
 MAX_COPIES :: 65536
 Copy_Vertex :: struct { v:Draw_Vertex, normal:[4]f32 }
 Pose :: struct { origin:Vec, axis:api.Axes, light:api.Lighting }
-Part :: struct { mode,picture:int, first,count:u32 }
-Detail :: struct { first,count:int, lit:bool }
+Part :: struct { mode,picture:int, first,count:u32, finish:u64 }
+Pane :: struct { mesh:^md3.Surface, material:^Material }
+Detail :: struct { first,count:int, lit:bool, glass,end_glass:int }
 Copy_Model :: struct { details:[3]Detail }
 Copy_Draw :: struct { part:Part, first,count:u32, span:int }
 
@@ -29,6 +30,7 @@ Copy_State :: struct {
 	vertices:[dynamic]Copy_Vertex,
 	indices:[dynamic]u32,
 	parts:[dynamic]Part,
+	panes:[dynamic]Pane,
 	warned:map[Copy_Warning]bool,
 	places:[]Instance,
 	groups:[]Copies,
@@ -37,7 +39,7 @@ Copy_State :: struct {
 	draws:[dynamic]Copy_Draw,
 }
 free_copies :: proc(s:^Copy_State) {
-	delete(s.vertices);delete(s.indices);delete(s.parts)
+	delete(s.vertices);delete(s.indices);delete(s.parts);delete(s.panes)
 	delete(s.models);delete(s.warned)
 	for &b in s.buckets do delete(b)
 	delete(s.poses);delete(s.draws)
@@ -77,9 +79,12 @@ copy_surface :: proc(g:^Game,src:Source_Part,lit:^bool)->bool {
 	if m:=src.mesh; m!=nil {
 		indices=m.indices
 		non_zero_resize(&s.scratch,len(m.uv))
+		normals:[]Vec
+		if stage.state&FINISH!=0 do normals=finish_normals(s,m)
 		for &v,j in s.scratch {
 			v={uv=m.uv[j],color=255}
 			v.pos,v.normal=md3.vertex(&s.sines,m,j,0,0,0)
+			if normals!=nil do v.normal=normals[j]
 		}
 		vertices=s.scratch[:]
 	} else {
@@ -99,8 +104,19 @@ copy_surface :: proc(g:^Game,src:Source_Part,lit:^bool)->bool {
 	return true
 }
 
-// Register after register_model and before end_level. Accept only opaque
-// static triangle meshes. Surfaces sharing a material use one index range.
+// Only single-pass static alpha blends may accompany an instanced mesh.
+// Preserve the exclusions for animated textures, waves and deformations.
+copy_pane :: proc(m:^Material)->bool {
+	p:=&m.group.program
+	stage:=p.stages[0]
+	if p.sort<=3 || p.offset || p.count!=1 || p.deform_count!=0 ||
+	   stage.state&255!=0x65 || m.group.passes[0].pictures[0]<WHITE {return false}
+	if stage.rgb==.Diffuse do stage.rgb=.Identity
+	return fixed_stage(&stage,true)
+}
+
+// Register after register_model and before end_level. Opaque surfaces
+// sharing a material use one index range. Keep the panes in mesh order.
 prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 	s:=&g.scene
 	store:=&s.copies
@@ -109,8 +125,10 @@ prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 	if g.ready {return reject_copies(g,id,"level already finished")}
 	mesh:=g.models[id-1]
 	old_v,old_i,old_p,old_m:=len(store.vertices),len(store.indices),len(store.parts),len(s.modes)
+	old_glass:=len(store.panes)
 	complete:=false
 	defer if !complete {
+		resize(&store.panes,old_glass)
 		resize(&store.vertices,old_v);resize(&store.indices,old_i)
 		resize(&store.parts,old_p);resize(&s.modes,old_m)
 	}
@@ -119,6 +137,8 @@ prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 	defer delete(parts)
 	for level in 0..<max(1,mesh.levels.count) {
 		clear(&parts)
+		d:=&model.details[level]
+		d.glass=len(store.panes)
 		if mesh.inline_id!=0 {
 			b:=g.bsp.models[mesh.inline_id]
 			for i in b.first_surface..<b.first_surface+b.surfaces {
@@ -132,11 +152,16 @@ prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 			if len(m.frames)!=1 {return reject_copies(g,id,"requires a single frame per detail")}
 			for &surface in m.surfaces {
 				mat:=model_material(g,&surface,&api.Entity{},nil)
+				if copy_pane(mat) {
+					append(&store.panes,Pane{&surface,mat})
+					d.lit=true
+					continue
+				}
 				append(&parts,Source_Part{group=&mat.group,mesh=&surface})
 			}
 		}
 		if len(parts)==0 {return reject_copies(g,id,"no drawable surfaces")}
-		d:=&model.details[level]
+		d.end_glass=len(store.panes)
 		first:=len(store.parts)
 		for src,i in parts {
 			group:=src.group
@@ -152,7 +177,7 @@ prepare_copies :: proc(g:^Game,id:api.Handle)->bool {
 			state.state|=INSTANCED
 			pipeline:=mode(s,state)
 			if pipeline>=512 {return reject_copies(g,id,"pipeline limit")}
-			append(&store.parts,Part{pipeline,pass.pictures[0],u32(start),u32(len(store.indices)-start)})
+			append(&store.parts,Part{pipeline,pass.pictures[0],u32(start),u32(len(store.indices)-start),pass.finish})
 		}
 		d.first,d.count=first,len(store.parts)-first
 	}
@@ -217,7 +242,14 @@ collect_copies :: proc(g:^Game,c:^Camera) {
 				if !mesh_visible(c,&e,f,f) {continue}
 			}
 			pose:=Pose{origin=p.at,axis=e.axis}
-			if model.details[level].lit do pose.light=entity_inputs(s,&e,g.lights[:],false).light
+			d:=model.details[level]
+			if d.lit do pose.light=entity_inputs(s,&e,g.lights[:],false).light
+			if d.end_glass>d.glass {
+				inputs:=Inputs{entity=&e,light=pose.light}
+				for pane in store.panes[d.glass:d.end_glass] {
+					submit_surface(g,c,pane.mesh,pane.material,&inputs,0,0,0,-1)
+				}
+			}
 			append(&store.buckets[level],pose)
 		}
 		if casts do caster_group(s,model.details[0],first)

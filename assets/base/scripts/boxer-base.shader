@@ -31,6 +31,26 @@ white
 	}
 }
 
+// For shapes in the world made of coloured faces. The menu's white knows no depth: they would show through walls.
+solid
+{
+	cull none
+	{
+		map *white
+		rgbGen vertex
+	}
+}
+
+glow
+{
+	cull none
+	{
+		map *white
+		blendFunc add
+		rgbGen vertex
+	}
+}
+
 menu/background
 {
 	nopicmip

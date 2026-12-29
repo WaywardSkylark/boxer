@@ -43,10 +43,14 @@ pack_world :: proc(s:^Scene) -> []Draw_Vertex {
 		f.slot=u32(counts[f.picture])
 		counts[f.picture]+=int(f.count)
 	}
+	bent:=make([]bool,len(s.groups))
+	defer delete(bent)
+	for i in first..<last do if j:=s.faces[i].picture;j>=0 && s.w.surfaces[i].kind!=1 do bent[j]=true
 	total:=0
 	for &g,j in s.groups {
 		program:=&g.program
 		g.fixed_count=0
+		g.page,g.curved=0,0
 		if counts[j]<=0 || program.sort==1 || program.deform_count!=0 {continue}
 		for &p,i in program.stages[:program.count] {
 			g.passes[i].fixed=0
@@ -56,6 +60,12 @@ pack_world :: proc(s:^Scene) -> []Draw_Vertex {
 			g.passes[i].fixed=total+1
 			total+=counts[j]
 			g.fixed_count+=1
+		}
+		g.page=page_mode(s,&g)
+		if bent[j] do g.curved=curved_mode(s,&g)
+		if g.curved!=0 {
+			g.normals=total-(g.passes[0].fixed-1)
+			total+=counts[j]
 		}
 	}
 	out:=make([]Draw_Vertex,total)
@@ -73,6 +83,10 @@ pack_world :: proc(s:^Scene) -> []Draw_Vertex {
 			if pass.fixed==0 {continue}
 			base:=pass.fixed-1+int(f.slot)
 			write_stage(s,g,g,&p,pass.pictures[0],out[base:base+int(f.count)],s.vertices[f.start:f.start+f.count],nil,0)
+		}
+		if g.curved!=0 {
+			base:=g.passes[0].fixed-1+g.normals+int(f.slot)
+			for &v,k in s.vertices[f.start:f.start+f.count] do out[base+k].pos=v.normal
 		}
 	}
 	// Mixed groups need a second index range for the packed passes.
@@ -100,15 +114,21 @@ fixed_indices :: proc(s:^Scene,head,first,count:int) -> int {
 	return dest
 }
 
+fixed_look :: proc(g:^Group,i:int)->(mode:int,finish:u64) {
+	pass:=&g.passes[i]
+	if i==0 && g.curved!=0 do return g.curved,curved_finish(pass.finish,g.normals)
+	return pass.mode,pass.finish
+}
+
 Index_Range :: struct { first,count:u32 }
 
-// Without a PVS an entire slope may be in view. Store triangle lists in
-// mark order within each material, so a contiguous run takes one draw.
+// Store triangle lists in mark order within each material. Both cameras
+// can use the same indices even when their visible leaves differ.
 pack_indices :: proc(s:^Scene)->[]u32 {
 	delete(s.index_ranges)
 	s.index_ranges=nil
 	w:=s.w
-	if w==nil || w.visibility!=nil || len(s.models)>0 || len(w.models)==0 {return nil}
+	if w==nil || len(s.models)>0 || len(w.models)==0 {return nil}
 	offsets:=make([]u32,len(s.groups))
 	defer delete(offsets)
 	ranges:=make([]Index_Range,len(s.faces))
@@ -117,7 +137,7 @@ pack_indices :: proc(s:^Scene)->[]u32 {
 		f:=&s.faces[i]
 		if f.picture<0 || w.surfaces[i].kind!=3 {continue}
 		g:=&s.groups[f.picture]
-		if g.fixed_count!=1 || g.program.count!=1 || g.fog_mode>=0 || g.program.sort!=3 {continue}
+		if (g.page==0 && (g.fixed_count!=1 || g.program.count!=1)) || g.fog_mode>=0 || g.program.sort!=3 {continue}
 		ranges[i].count=u32(w.surfaces[i].indices)
 		offsets[f.picture]+=ranges[i].count
 	}
@@ -145,6 +165,7 @@ pack_indices :: proc(s:^Scene)->[]u32 {
 }
 
 resident_group :: proc(s:^Scene,g:^Group,head:int)->bool {
+	if g.page!=0 && !show_page(s) {return false}
 	if s.read_depth || len(s.lights)!=0 || s.index_ranges[head].count==0 {return false}
 	pass:=&g.passes[0]
 	begin:=len(s.batches)
@@ -154,10 +175,18 @@ resident_group :: proc(s:^Scene,g:^Group,head:int)->bool {
 		if len(s.batches)>begin {
 			b:=&s.batches[len(s.batches)-1]
 			if b.first+b.count==span.first {b.count+=span.count;continue}
+			// A PVS can scatter one material across many disjoint ranges.
+			// Keep the original single draw in that case.
+			if s.w.visibility!=nil {resize(&s.batches,begin);return false}
 		}
 		if len(s.batches)==cap(s.batches) {resize(&s.batches,begin);return false}
+		if g.page!=0 {
+			append(&s.batches,page_batch(s,g,head,span.first,span.count,true))
+			continue
+		}
+		look,finish:=fixed_look(g,0)
 		append(&s.batches,Batch{picture=pass.pictures[0],first=span.first,count=span.count,
-			mode=pass.mode,base=i32(pass.fixed-1),sort=g.program.sort,shader_order=g.shader_order,fixed=true,resident=true})
+			mode=look,base=i32(pass.fixed-1),sort=g.program.sort,shader_order=g.shader_order,fixed=true,resident=true,finish=finish})
 	}
 	return true
 }

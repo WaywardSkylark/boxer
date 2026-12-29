@@ -192,7 +192,17 @@ default is 2. These controls also take effect on `vid_restart`.
 | `r_intensity` | 1 | Multiplies RGB in mipmapped textures before generating mip levels. |
 | `r_greyscale` | 0 | Fades the entire frame to grey at 1. |
 | `r_mapGreyScale` | 0 | 1 desaturates map images, fog and baked light. Negative values affect baked light alone. |
-| `r_ext_multisample` | 0 | Try 4 for smoother edges. The renderer chooses a supported sample count. Higher counts use more graphics memory. |
+| `r_picmip` | 1, Boxer's own game 0 | How often pictures are halved before they are drawn. 0 draws them in full size. |
+| `r_ext_texture_filter_anisotropic` | 0, Boxer's own game 1 | 1 keeps floors and walls sharp at a flat angle, as far as `r_ext_max_anisotropy` (2, own game 8) allows. |
+| `r_ext_multisample` | 0, Boxer's own game -1 | Smooth edges: 2 or 4 samples for each dot, 0 for none. The renderer chooses a supported count. Higher counts use more graphics memory. |
+
+A profile written before Boxer's own game had its own values gets them once, where it still holds the old ones. What you
+set afterwards stays.
+
+With `r_ext_multisample -1` the machine has to show that it has room. 20 seconds of the first match of two are watched. If its
+pictures come in time, the next arena tries 2 samples. If that is in time too and the graphics card has room, the one after it tries 4.
+When pictures come late it goes back a step and tries no more. The console says what was decided. It is found out again for a larger or smaller picture, another rate of the screen, or two views after one.
+`r_smoothing` keeps the result. Empty it to measure once more.
 
 `r_lightmap 1` shows the lighting pass immediately. `r_dlightBacks 0`
 excludes triangles facing away from a projected light. `r_railWidth` (16),

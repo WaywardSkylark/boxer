@@ -57,11 +57,11 @@ flush_uploads :: proc(r: ^Renderer) -> engine.Kind {
 
 // A fence protects each reusable mapped range. A mip can span many ranges.
 // Copies and subsequent rendering are ordered on the same graphics queue.
-upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data: []byte, update:=false) -> engine.Kind {
+upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data: []byte, update:=false, layer:u32=0) -> engine.Kind {
 	ring := &r.upload
 	stride := w*4
 	barrier := vk.ImageMemoryBarrier{sType = .IMAGE_MEMORY_BARRIER, image = image,
-		subresourceRange = {aspectMask = {.COLOR}, baseMipLevel = level, levelCount = 1, layerCount = 1},
+		subresourceRange = {aspectMask = {.COLOR}, baseMipLevel = level, levelCount = 1, baseArrayLayer = layer, layerCount = 1},
 		srcQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
 		oldLayout = .UNDEFINED, newLayout = .TRANSFER_DST_OPTIMAL, dstAccessMask = {.TRANSFER_WRITE}}
 	src:=vk.PipelineStageFlags{.TOP_OF_PIPE}
@@ -86,7 +86,7 @@ upload_level :: proc(r: ^Renderer, image: vk.Image, level: u32, w, h: int, data:
 			vk.CmdPipelineBarrier(f.cmd, src, {.TRANSFER}, {}, 0, nil, 0, nil, 1, &barrier)
 		}
 		region := vk.BufferImageCopy{bufferOffset = vk.DeviceSize(offset),
-			imageSubresource = {aspectMask = {.COLOR}, mipLevel = level, layerCount = 1},
+			imageSubresource = {aspectMask = {.COLOR}, mipLevel = level, baseArrayLayer = layer, layerCount = 1},
 			imageOffset = {0, i32(y), 0}, imageExtent = {u32(w), u32(lines), 1}}
 		vk.CmdCopyBufferToImage(f.cmd, ring.buffer.handle, image, .TRANSFER_DST_OPTIMAL, 1, &region)
 		y += lines

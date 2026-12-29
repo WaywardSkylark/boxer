@@ -13,8 +13,10 @@ Sun_Params :: struct {
 	light:la.Matrix4f32,
 	direction,warmth,sky,ground,shade:[4]f32,
 	feet:[12][3][4]f32,
+	lamps:[8][4]f32,
+	pulses:[2]ms.Pulse,
 }
-#assert(size_of(Sun_Params)==(4+5+36)*16)
+#assert(size_of(Sun_Params)==(4+5+36+8+16)*16)
 Sun_Frame :: struct {
 	params,poses:Buffer,
 	sets:[2]vk.DescriptorSet,
@@ -146,6 +148,15 @@ record_sun :: proc(r:^Renderer,cmd:vk.CommandBuffer) {
 	f:=&a.frames[r.next]
 	shadow:=s.mode==2 && a.pass!=0 && len(s.draws)>0
 	p:=sun_params(s,shadow)
+	copy(p.pulses[:],s.pulses[:s.pulse_count])
+	if l.scene.toys.cast_done {
+		p.shade.w=1
+		n:=&l.scene.night
+		p.sky.w=f32(n.count)
+		for b,i in n.lights[:n.count] {
+			p.lamps[i]={b.origin.x,b.origin.y,b.origin.z,1}
+		}
+	}
 	(cast(^Sun_Params)f.params.mapped)^=p
 	vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,1,1,&f.sets[int(shadow)],0,nil)
 	if !shadow do return
@@ -170,6 +181,9 @@ record_sun :: proc(r:^Renderer,cmd:vk.CommandBuffer) {
 }
 
 surface_pipeline :: proc(l:^Map_State,i:int,world:bool)->vk.Pipeline {
-	if world && l.scene.daylight.mode>0 && i<len(l.lit) && l.lit[i]!=0 do return l.lit[i]
+	if world && l.scene.daylight.mode>0 && i<len(l.lit) {
+		if l.scene.daylight.pulse_count>0 && l.pulsed[i]!=0 do return l.pulsed[i]
+		if l.lit[i]!=0 do return l.lit[i]
+	}
 	return l.pipelines[i]
 }

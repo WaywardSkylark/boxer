@@ -16,6 +16,7 @@ import "../sound"
 // Stable address for VM callbacks, file systems and loopback endpoints.
 Program :: struct {
     own:Local,
+    game:Game,
     monitor:Monitor,
     display:^Display,
     overlay:Overlay,
@@ -274,6 +275,7 @@ menu :: proc(p:^Program,activate:=true)->core.Kind {
 }
 
 leave :: proc(p:^Program,keep_ui:=false)->core.Kind {
+    stop_seats(p) or_return
     end_own(p)
     p.shell.console.remote=false
     stop_downloads(p)
@@ -300,6 +302,7 @@ destroy :: proc(p:^Program) {
     if p.modules.shell!=nil do sh.shutdown(&p.modules)
     close_display(p)
     close_audio(&p.audio)
+    if p.game.destroy!=nil do p.game.destroy(p)
     close_voice(p)
     sv.destroy(&p.server)
     sh.destroy(&p.shell)

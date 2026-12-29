@@ -150,6 +150,53 @@ own_config_after_a_menu :: proc(t:^testing.T) {
     }
 }
 
+// Full pictures, the sharp filter and smoothing by proof: for a fresh start, once for a profile from before, never over a player's choice.
+@(test)
+own_graphics_and_profiles :: proc(t:^testing.T) {
+    home,err:=os.make_directory_temp("","graphics-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(home)
+    defer os.remove_all(home)
+    dir:=strings.concatenate({home,"/base"})
+    defer delete(dir)
+    testing.expect(t,os.make_directory(dir)==nil)
+    path:=strings.concatenate({dir,"/q3config.cfg"})
+    defer delete(path)
+    old:=string("seta r_picmip \"1\"\nseta r_ext_texture_filter_anisotropic \"0\"\nseta r_ext_max_anisotropy \"2\"\nseta r_ext_multisample \"0\"\n")
+    first:=strings.concatenate({old,"seta r_knownDefaults \"1\"\n"})
+    defer delete(first)
+    known:=strings.concatenate({old,"seta r_knownDefaults \"2\"\n"})
+    defer delete(known)
+    for v in ([]struct{text:string,own:bool,want:[4]string}{
+        {"",true,{"0","1","8","-1"}},
+        {old,true,{"0","1","8","-1"}},
+        {"seta r_picmip \"2\"\nseta r_ext_max_anisotropy \"4\"\nseta r_ext_multisample \"2\"\n",true,{"2","1","4","2"}},
+        {first,true,{"1","0","2","-1"}},
+        {known,true,{"1","0","2","0"}},
+        {old,false,{"1","0","2","0"}},
+    }) {
+        testing.expect(t,os.write_entire_file(path,transmute([]byte)v.text)==nil)
+        p:=new(Program)
+        defer free(p)
+        defer delete(p.script)
+        p.shell.owner=p
+        testing.expect(t,sh.init(&p.shell,&p.engine.errors)==.None)
+        defer sh.destroy(&p.shell)
+        con:=&p.shell.console
+        con.read=script
+        files.init(&p.fs,&p.engine.errors,home)
+        defer files.destroy(&p.fs)
+        testing.expect(t,files.add_game(&p.fs,home,"base")==.None)
+        c.get(con,"r_swapInterval","0",c.ARCHIVE)
+        testing.expect(t,pad_settings(con)==.None && graphics_settings(con)==.None)
+        p.own.menu=v.own
+        if v.own do testing.expect(t,own_settings(p)==.None)
+        testing.expect(t,execute_configs(p,false)==.None && graphics_settings(con)==.None)
+        for d,i in OWN_GRAPHICS do testing.expectf(t,get(p,d.name)==v.want[i],"%q: %s is %s",v.text,d.name,get(p,d.name))
+    }
+}
+
 @(test)
 separate_profile :: proc(t:^testing.T) {
     root,err:=os.make_directory_temp("","profile-*",context.allocator)

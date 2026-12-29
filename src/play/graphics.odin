@@ -33,7 +33,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         {"r_ext_texture_filter_anisotropic","0",c.ARCHIVE|c.LATCH},
         {"r_ext_max_anisotropy","2",c.ARCHIVE|c.LATCH},
         {"r_textureMode","GL_LINEAR_MIPMAP_LINEAR",c.ARCHIVE},
-        {"r_sun","2",c.ARCHIVE},
+        {"r_sun","2",c.ARCHIVE},{"r_night","1",c.ARCHIVE|c.LATCH},
         {"r_dynamiclight","1",c.ARCHIVE},{"r_fastsky","0",c.ARCHIVE},
         {"cg_shadows","1",c.ARCHIVE},{"r_flares","0",c.ARCHIVE},
         {"r_overBrightBits","1",c.ARCHIVE|c.LATCH},
@@ -41,7 +41,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
         {"r_lodscale","5",c.CHEAT},{"r_drawworld","1",c.CHEAT},
     }) {
         setting:=c.get(con,v.name,v.val,v.bits) or_return
-        if v.name=="r_ext_multisample" do c.check_range(con,setting,0,64,true)
+        if v.name=="r_ext_multisample" do c.check_range(con,setting,-1,64,true)
         if v.name=="r_picmip" do c.check_range(con,setting,0,16,true)
         if v.name=="r_intensity" do c.check_range(con,setting,1,255,false)
         if v.name=="r_mapOverBrightBits" do c.check_range(con,setting,0,8,true)
@@ -69,9 +69,10 @@ level_settings :: proc(p:^Program) {
     o.map_grey=clamp(sh.value(s,"r_mapGreyScale"),-1,1)
     o.grey=clamp(sh.value(s,"r_greyscale"),0,1)
     o.subdivisions=sh.value(s,"r_subdivisions")
+    o.no_night=!sh.enabled(s,"r_night")
     o.no_detail=!sh.enabled(s,"r_detailTextures")
     o.vertex_light=sh.enabled(s,"r_vertexLight")
-    d.textures={samples=number(p,"r_ext_multisample"),intensity=sh.value(s,"r_intensity"),weighted_mips=number(p,"r_simpleMipMaps")==0,
+    d.textures={samples=smoothing_samples(p),intensity=sh.value(s,"r_intensity"),weighted_mips=number(p,"r_simpleMipMaps")==0,
                 picmip=number(p,"r_picmip"),filter=render.filter_mode(get(p,"r_textureMode"))}
     if sh.enabled(s,"r_ext_texture_filter_anisotropic") {
         d.textures.anisotropy=sh.value(s,"r_ext_max_anisotropy")

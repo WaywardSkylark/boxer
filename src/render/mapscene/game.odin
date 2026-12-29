@@ -15,7 +15,7 @@ import sh "../script"
 Mesh :: struct { name:string, levels:md3.Levels, inline_id:int }
 Costume :: struct { name:string, skin:md3.Skin }
 Material :: struct { name:string, lm:int, remap:api.Handle, offset:f32, group:Group }
-Polygon :: struct { shader:api.Handle, first,count:int }
+Polygon :: struct { shader:api.Handle, first,count:int, triangles:bool }
 Game :: struct {
 	files:^fs.System,
 	video:[16]Video,
@@ -101,7 +101,7 @@ end_level :: proc(data:rawptr) -> engine.Kind {
 	g.beam=register_material(g,"$whiteimage",-4,true) or_return
 	s:=&g.scene
 	reserve(&g.entities,1023);reserve(&g.lights,32)
-	reserve(&g.polys,600);reserve(&g.verts,3000)
+	reserve(&g.polys,2400);reserve(&g.verts,12000)
 	for m in g.materials do material_fog(s,&m.group)
 	if g.default_model_material.group.program.count!=0 do material_fog(s,&g.default_model_material.group)
 	prepare_portals(g)
@@ -160,6 +160,7 @@ register_material :: proc(g:^Game,path:string,lm:int,mip:bool) -> (id:api.Handle
 	if body,ok:=sh.lookup(&g.scene.library,name);ok && sh.parse(body,p) {
 		log_shader(&g.scene,path)
 		sh.finish(p,g.scene.settings.no_detail)
+		prepare_finish(&g.scene,&m.group,body)
 	} else {
 		if !picture_exists(g.files,path) {
 			remember(g,.Shader,path)
@@ -217,6 +218,9 @@ register_model :: proc(data:rawptr,name:string) -> (id:api.Handle,kind:engine.Ki
 			for &surface in level.surfaces {
 				for &shader in surface.shaders {
 					shader.index=register_material(g,world.name(shader.name[:]),-1,true) or_return
+					if mat:=material(g,shader.index);mat!=nil && mat.group.program.stages[0].state&FINISH!=0 {
+						_=finish_normals(&g.scene,&surface)
+					}
 				}
 			}
 		}
@@ -361,10 +365,12 @@ in_pvs :: proc(data:rawptr,a,b:Vec) -> (bool,engine.Kind) {
 calls :: proc(g:^Game) -> api.Calls {
 	return {
 		data=g,begin_level=begin_level,load_world=load_world,end_level=end_level,
+		register_toy=register_toy,draw_toy=draw_toy,
 		register_model=register_model,register_skin=register_skin,register_shader=register_shader,
 		register_shader_no_mip=register_no_mip,register_font=register_font,remap_shader=remap_shader,
 		get_entity_token=get_entity_token,clear_scene=clear_scene,add_entity=add_entity,
-		add_polys=add_polys,add_light=add_light,light_for_point=light_for_point,
+		add_polys=add_polys,add_triangles=add_triangles,project_mark=project_mark,
+		add_light=add_light,pulse=pulse,light_for_point=light_for_point,
 		render_scene=render_scene,set_color=set_color,draw_stretch_pic=draw_stretch_pic,
 		lerp_tag=lerp_tag,model_bounds=model_bounds,in_pvs=in_pvs,mark_fragments=mark_fragments,
 	}

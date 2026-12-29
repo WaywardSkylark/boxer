@@ -33,7 +33,6 @@ register :: proc(l:^Levels,files:^fs.System,name:string) -> (found:bool,kind:eng
 		bytes:=fs.read(files,&f) or_return
 		defer delete(bytes)
 		load(&tmp.models[tmp.count],bytes[:],files.errors) or_return
-		if !drawable(&tmp.models[tmp.count]) {destroy(&tmp.models[tmp.count]);continue}
 		tmp.count+=1
 	}
 	if tmp.count==0 {return false,.None}

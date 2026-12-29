@@ -6,11 +6,12 @@ import world "../../world"
 import sh "../script"
 
 Mode :: struct { state:u32, cull:sh.Cull, offset:bool }
-Pass :: struct { mode:int, pictures:[8]int, fixed:int }
+Pass :: struct { mode:int, pictures:[8]int, fixed:int, finish:u64 }
 Group :: struct {
 	remap:^Group,
 	time_offset:f32,
 	fixed_count:int,
+	page,curved,normals:int,
 	shader_order:u16,
 	light_modes:[2]int,
 	shader,fog,fog_mode:int,
@@ -69,13 +70,16 @@ group :: proc(s:^Scene,shader,lightmap,fog:int) -> int {
 	// Otherwise coincident faces multiply both textures into the last lightmap.
 	key:=[3]int{shader,lm,fog}
 	if index,found:=s.lookup[key];found {return index}
+	flags:u32
 	g:=Group{shader=shader,fog=fog,fog_mode= -1}
 	name:=shader_stem(world.name(s.w.shaders[shader].name[:]))
 	if s.settings.single_shader {
 		g.program=sh.implicit("*default",-2)
 	} else if body,found:=sh.lookup(&s.library,name);found && sh.parse(body,&g.program) {
 		log_shader(s,name)
+		if s.shine!="" do flags=shine_flags(body)
 		sh.finish(&g.program,s.settings.no_detail)
+		prepare_finish(s,&g,body)
 	} else {
 		g.program=sh.implicit(name,lm)
 		if s.settings.fullbright {
@@ -87,6 +91,9 @@ group :: proc(s:^Scene,shader,lightmap,fog:int) -> int {
 	}
 	if s.settings.vertex_light do vertex_lighting(&g.program,lm)
 	register(s,&g.program,&g,lm>=0)
+	if flags!=0 && g.program.count>0 && g.program.stages[0].state==sh.DEPTH_WRITE {
+		g.passes[0].mode=mode(s,{sh.DEPTH_WRITE|flags,g.program.cull,g.program.offset})
+	}
 	brush_lights(s,&g)
 	if fog>=0 && (g.program.sort<=3 || g.program.contents&64!=0) {
 		state:u32=0x65
@@ -201,19 +208,25 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 	}
 	packed_first:=first
 	if fixed && compact do packed_first=fixed_indices(s,head,first,count)
-	for &p,i in program.stages[:program.count] {
+	stage_count:=program.count
+	if fixed && g.page!=0 && show_page(s) {
+		append(&s.batches,page_batch(s,g,head,u32(packed_first),u32(count),false))
+		stage_count=0
+	}
+	for &p,i in program.stages[:stage_count] {
 		pass:=&g.passes[i]
 		if s.settings.lightmap && i>0 && program.stages[i-1].lightmap {break}
 		image:=pass.pictures[animation(&p,t)]
 		if fixed && pass.fixed!=0 {
-			append(&s.batches,Batch{image,u32(packed_first),u32(count),false,pass.mode,i32(pass.fixed-1),program.sort,false,g.shader_order,true,false})
+			look,finish:=fixed_look(g,i)
+			append(&s.batches,Batch{image,u32(packed_first),u32(count),false,look,i32(pass.fixed-1),program.sort,false,g.shader_order,true,false,finish})
 			continue
 		}
 		base:=len(s.output)
 		non_zero_resize(&s.output,base+len(s.scratch))
 		dst:=s.output[base:]
 		write_stage(s,src,g,&p,image,dst,s.scratch[:],c,t)
-		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order,false,false})
+		append(&s.batches,Batch{image,u32(first),u32(count),false,pass.mode,i32(base),program.sort,false,g.shader_order,false,false,pass.finish})
 	}
 	if s.settings.tris || s.settings.normals do mesh_lines(s,first,count,nil)
 	if lit do project_lights(s,g,first,count,nil,head,!compact)
@@ -221,6 +234,6 @@ emit :: proc(s:^Scene,c:^Camera,src:^Group,head:int) {
 		fog:=&s.fogs[src.fog]
 		base:=len(s.output)
 		for &v in s.scratch do append(&s.output,Draw_Vertex{v.pos,fog_uv(fog,c,v.pos),fog.color})
-		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order,false,false})
+		append(&s.batches,Batch{FOG,u32(first),u32(count),false,g.fog_mode,i32(base),program.sort,false,g.shader_order,false,false,0})
 	}
 }

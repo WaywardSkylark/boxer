@@ -73,6 +73,7 @@ close_display :: proc(p:^Program) {
     if d==nil do return
     render.shutdown(&d.gpu)
     ms.shutdown(&d.scene)
+    if p.shell.seats.active do close_seats(p)
     if d.pad.device!=nil do sdl.CloseGamepad(d.pad.device)
     if d.window!=nil do sdl.DestroyWindow(d.window)
     delete(d.paste)
@@ -191,8 +192,10 @@ window_events :: proc(p:^Program)->core.Kind {
             p.quit=true
             return save_config(p)
         case .GAMEPAD_ADDED,.GAMEPAD_REMOVED,.GAMEPAD_REMAPPED: rescan=true
-        case .GAMEPAD_AXIS_MOTION,.GAMEPAD_BUTTON_DOWN,.GAMEPAD_BUTTON_UP,
-             .JOYSTICK_AXIS_MOTION,.JOYSTICK_BUTTON_DOWN,.JOYSTICK_BUTTON_UP:
+        case .GAMEPAD_AXIS_MOTION,.GAMEPAD_BUTTON_DOWN,.GAMEPAD_BUTTON_UP:
+            if p.shell.seats.active do seat_event(p,&ev)
+            continue
+        case .JOYSTICK_AXIS_MOTION,.JOYSTICK_BUTTON_DOWN,.JOYSTICK_BUTTON_UP:
             // Poll only the selected controller once. SDL also emits raw
             // joystick events for the same physical buttons and axes.
             continue
@@ -313,6 +316,7 @@ present :: proc(p:^Program)->core.Kind {
         drawn:=render.game_frame(&d.gpu,&d.scene) or_return
         when BENCH do mark(.Submit)
         if drawn do graphics_stats(p)
+        if drawn do watch_smoothing(p) or_return
         if drawn && d.shot.pending do save_shot(p)
         if !drawn do sdl.Delay(8)
         if c.find(&p.shell.console,"r_fullscreen").modified {

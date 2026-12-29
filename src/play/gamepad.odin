@@ -9,6 +9,7 @@ import "../core"
 import sh "../shell"
 
 Pad :: struct {
+    devices:[2]^sdl.Gamepad,
     device:^sdl.Gamepad,
     buttons:[21]bool,
     directions:[10]bool,
@@ -47,6 +48,7 @@ scan_pads :: proc(p:^Program)->core.Kind {
         index=0
         c.set_number(con,"in_joystickNo",0) or_return
     }
+    if p.shell.seats.active { scan_seats(p,ids[:count],index); return .None }
     id:sdl.JoystickID
     if count>0 && number(p,"in_joystick")!=0 do id=ids[index]
     if pad.device!=nil {
@@ -197,6 +199,7 @@ pad_state :: proc(p:^Program,buttons:[21]bool,axes:[6]i16) {
 }
 
 poll_pad :: proc(p:^Program) {
+    if p.shell.seats.active { poll_seats(p); return }
     pad:=&p.display.pad
     if pad.device==nil do return
     buttons:[21]bool

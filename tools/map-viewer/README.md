@@ -128,6 +128,8 @@ accounted for 205,081 pixels on ojfc-16. The viewer now draws ordinary
 stages and clears uncovered map pixels to black. PNGs have opaque alpha,
 so the blend factors on metal edges no longer show through in viewers.
 
+Compared with separate texture and lightmap passes, the single pass changed eight of 1,728,000 pixels by more than 1/255 here. Two on q3dm17 at (336,369) and (623,369) changed by up to 52/255, five on q3dm8 and one on q3ctf3 by 2/255.
+
 The lightmap overbright calculation agrees with the reference. The
 previous positive bias came from rounding each mip average up at half
 steps and blending between mip levels. The viewer now truncates integer

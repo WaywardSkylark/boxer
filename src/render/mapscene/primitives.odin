@@ -31,6 +31,17 @@ draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> e
 		if s.reverse_depth do c.transform[2,3]=1
 		append(&s.spans,Span{len(s.batches),c,0,0,g.config.width,g.config.height,false,false,0})
 	}
+	// Ordinary UI pictures have a single vertex colour and unmodified UVs.
+	// Build the final vertices directly and keep adjacent quads in draw order.
+	p:=&m.group.program
+	stage:=&p.stages[0]
+	if p.count==1 && p.deform_count==0 && stage.tc==.Texture && stage.mod_count==0 &&
+	   stage.rgb==.Vertex && stage.alpha==.Vertex && stage.animation<=1 && !stage.video {
+		color:=g.color
+		for i in 0..<3 do color[i]>>=s.settings.overbright
+		picture_quad(s,&m.group,color,x,y,w,h,s1,t1,s2,t2)
+		return .None
+	}
 	clear(&s.scratch)
 	first:=len(s.indices)
 	quad(s,{{x,y,0},{x+w,y,0},{x+w,y+h,0},{x,y+h,0}},{0,0,1},
@@ -39,16 +50,45 @@ draw_stretch_pic :: proc(data:rawptr,x,y,w,h,s1,t1,s2,t2:f32,id:api.Handle) -> e
 	return .None
 }
 
+picture_quad :: proc(s:^Scene,group:^Group,color:[4]byte,x,y,w,h,s1,t1,s2,t2:f32) {
+	base,first:=len(s.output),len(s.indices)
+	if base+4>cap(s.output) || first+6>cap(s.indices) {overflow(s);return}
+	pass:=&group.passes[0]
+	image:=pass.pictures[0]
+	b:^Batch
+	if len(s.batches)>s.spans[len(s.spans)-1].first {
+		last:=&s.batches[len(s.batches)-1]
+		if last.picture==image && last.mode==pass.mode && last.sort==group.program.sort &&
+		   last.first+last.count==u32(first) {b=last}
+	}
+	if b==nil {
+		if len(s.batches)==cap(s.batches) {overflow(s);return}
+		append(&s.batches,Batch{picture=image,first=u32(first),mode=pass.mode,base=i32(base),
+		       sort=group.program.sort,shader_order=group.shader_order,finish=pass.finish})
+		b=&s.batches[len(s.batches)-1]
+	}
+	k:=u32(base-int(b.base))
+	append(&s.indices,k,k+1,k+2,k,k+2,k+3)
+	b.count+=6
+	append(&s.output,Draw_Vertex{{x,y,0},{s1,t1},color},Draw_Vertex{{x+w,y,0},{s2,t1},color},
+	       Draw_Vertex{{x+w,y+h,0},{s2,t2},color},Draw_Vertex{{x,y+h,0},{s1,t2},color})
+}
+
 polygons :: proc(g:^Game,c:^Camera) {
 	s:=&g.scene
 	for p in g.polys {
 		m:=material(g,p.shader)
 		first:=len(s.indices)
 		if m==nil {continue}
-		if (p.count-2)*3>cap(s.indices)-first {overflow(s);continue}
+		indices:=p.count if p.triangles else (p.count-2)*3
+		if indices>cap(s.indices)-first {overflow(s);continue}
 		clear(&s.scratch)
 		for v in g.verts[p.first:p.first+p.count] do append(&s.scratch,Vertex{pos=v.xyz,uv=v.st,color=v.modulate})
-		for i in 2..<p.count do append(&s.indices,0,u32(i-1),u32(i))
+		if p.triangles {
+			for i in 0..<p.count do append(&s.indices,u32(i))
+		} else {
+			for i in 2..<p.count do append(&s.indices,0,u32(i-1),u32(i))
+		}
 		box:=api.Bounds{s.scratch[0].pos,s.scratch[0].pos}
 		for &v in s.scratch {
 			for x,i in v.pos {
@@ -196,6 +236,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 		if !sub && !s.settings.no_entities {
 			scaled_parts(g)
 			if len(s.copies.groups)>0 do collect_copies(g,&c)
+			if len(s.toys.queue)>0 do collect_toys(s,&c)
 		}
 	}
 	if !s.settings.no_entities do for &e in g.entities {

@@ -16,15 +16,19 @@ SKY_FACE :: -3
 NODRAW :: 0x80
 Source :: struct { name: string, flags: int, video:bool }
 Face :: struct {
-	picture, next: int,
+	picture, next, mark_first: int,
 	start,count,slot: u32,
 	grid: ^Patch,
 	stamp: u64,
 }
-Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool }
+Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool, finish:u64 }
 Scene :: struct {
 	daylight:Sun,
+	toys:Toys,
 	air: Atmosphere,
+	shine:string,
+	has_finish:bool,
+	night: Night,
 	copies:Copy_State,
 	owner:^Game,
 	reverse_depth:bool,
@@ -43,6 +47,7 @@ Scene :: struct {
 	pvs_origin:^Vec,
 	text:[8][32]byte,
 	sines: md3.Sines,
+	polished: map[^md3.Surface][]Vec,
 	lights: []Light,
 	light_left: int,
 	w: ^world.World,
@@ -64,6 +69,7 @@ Scene :: struct {
 	map_first, map_end:int,
 	faces: []Face,
 	light_bounds: []Light_Bounds,
+	mark_bounds:[dynamic]Mark_Box,
 	index_ranges: []Index_Range,
 	vertices: [dynamic]Vertex,
 	indices: [dynamic]u32,
@@ -83,7 +89,10 @@ Scene :: struct {
 }
 
 destroy :: proc(s: ^Scene) {
+	for _,normals in s.polished do delete(normals)
+	delete(s.polished)
 	free_copies(&s.copies)
+	delete(s.toys.models);delete(s.toys.queue);delete(s.toys.draws)
 	delete(s.daylight.casters);delete(s.daylight.draws);delete(s.daylight.moving)
 	sh.destroy(&s.library)
 	delete(s.clouds)
@@ -103,6 +112,7 @@ destroy :: proc(s: ^Scene) {
 	delete(s.lines)
 	delete(s.index_ranges)
 	delete(s.light_bounds)
+	delete(s.mark_bounds)
 	delete(s.faces)
 	delete(s.vertices)
 	delete(s.indices)
@@ -181,7 +191,11 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	s.w, s.cluster, s.tile_count = w,-2,1
 	s.map_first=len(s.sources)
 	s.grid=grid_for_world(w)
+	s.shine=shine_name(w.entities)
 	s.air=atmosphere(w.entities)
+	s.night={}
+	if !game_owned || !s.settings.no_night do s.night=night_settings(w.entities)
+	s.toys.key=toy_key(w.entities,&s.night)
 	md3.init_sines(&s.sines)
 	for s.tile_count*s.tile_count < len(w.lightmaps) do s.tile_count *= 2
 	if !game_owned do s.settings=defaults
@@ -298,6 +312,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 			}
 		}
 	}
+	if game_owned do bound_marks(s)
 	s.heads = make([]int,len(s.groups))
 	s.max_vertices+=LIGHT_VERTICES
 	s.max_indices+=LIGHT_VERTICES

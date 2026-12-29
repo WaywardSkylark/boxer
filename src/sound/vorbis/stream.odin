@@ -5,8 +5,8 @@ package vorbis
 import s ".."
 
 // stb_vorbis as the compiler distribution ships it. The build scripts put the
-// compiled decoder in build/.
-when ODIN_OS==.Windows { LIB::"../../../build/stb_vorbis.lib" } else { LIB::"../../../build/stb_vorbis.o" }
+// compiled decoder in build/ unless a client supplies its own object.
+when ODIN_OS==.Windows { LIB::#config(BOXER_VORBIS, "../../../build/stb_vorbis.lib") } else { LIB::#config(BOXER_VORBIS, "../../../build/stb_vorbis.o") }
 when !#exists(LIB) { #panic("The Vorbis decoder is not built. Run ./build.sh or .\\build.ps1 once first.") }
 foreign import lib { LIB }
 

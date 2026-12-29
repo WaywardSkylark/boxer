@@ -44,12 +44,3 @@ load :: proc(dst:^Model,bytes:[]byte,errors:^engine.Errors) -> engine.Kind {
 	dst^=view
 	return .None
 }
-
-// R_LoadMD3 also enforces the smaller GL1 tessellation buffer limits.
-// Oversized geometry is a missing model, not a malformed file.
-drawable :: proc(m:^Model) -> bool {
-	for &s in m.surfaces {
-		if len(s.uv)>=1000 || len(s.indices)>=6000 {return false}
-	}
-	return true
-}

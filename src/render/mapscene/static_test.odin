@@ -122,6 +122,19 @@ resident_ranges :: proc(t:^testing.T) {
 	s.faces[2].next=1
 	testing.expect(t,resident_group(&s,g,2))
 	testing.expect(t,len(s.batches)==2 && s.batches[1].first==6)
+	// A second camera sees different leaves. Keep the original buffer and
+	// fall back for the group if a hole would cost another draw.
+	w.visibility=[]byte{1}
+	visible:=pack_indices(&s)
+	defer delete(visible)
+	testing.expect(t,len(visible)==len(data))
+	for x,j in visible do testing.expect(t,data[j]==x)
+	clear(&s.batches)
+	testing.expect(t,!resident_group(&s,g,2) && len(s.batches)==0)
+	s.faces[2].next= -1
+	testing.expect(t,resident_group(&s,g,2))
+	testing.expect(t,resident_group(&s,g,1))
+	testing.expect(t,len(s.batches)==2 && s.batches[0].first==0 && s.batches[1].first==6)
 	s.read_depth=true
 	testing.expect(t,!resident_group(&s,g,2))
 }
