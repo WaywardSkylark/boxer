@@ -52,9 +52,9 @@ open_window :: proc(p:^Program)->core.Kind {
     available_modes(p,id) or_return
     d.mode=requested_mode(p,id)
     d.windowed=d.mode
-    title:="Boxer"
+    title:=game_name(p.game)
     if style:=p.game.options.style; style!=nil && style.title!="" {
-        title=style.title
+        if p.game.name=="" do title=style.title
         if style.subtitle!="" do title=fmt.tprintf("%s: %s",title,style.subtitle)
     }
     caption:=strings.clone_to_cstring(title)

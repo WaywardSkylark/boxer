@@ -8,6 +8,7 @@ import "../own"
 // Optional local game. Its caller owns data until destroy returns. The
 // engine still runs its own maps when the game declines a level.
 Game :: struct {
+    name:string, // short application name and profile directory component
     data:rawptr,
     options:own.Options,
     settings:proc(^c.Console)->core.Kind,
@@ -24,4 +25,8 @@ Game :: struct {
     live:proc(^Program)->bool,
     close:proc(^Program),
     destroy:proc(^Program),
+}
+
+game_name :: proc(game:Game)->string {
+    return game.name if game.name!="" else "Boxer"
 }

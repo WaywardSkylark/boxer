@@ -22,7 +22,7 @@ dedicated :: proc(args:[]string)->bool {
     return result
 }
 
-home_directory :: proc(args:[]string)->string {
+home_directory :: proc(args:[]string,game:=Game{})->string {
     for i:=len(args)-3;i>=0;i-=1 {
         if c.same(args[i],"+set") && c.same(args[i+1],"fs_homepath") do return strings.clone(args[i+2])
     }
@@ -30,7 +30,8 @@ home_directory :: proc(args:[]string)->string {
     root:=os.get_env(key,context.allocator)
     defer delete(root)
     if root=="" do return ""
-    return strings.concatenate({root,ODIN_OS==.Windows ? "/boxer" : "/.local/share/boxer"})
+    folder:=strings.to_lower(game_name(game),context.temp_allocator)
+    return strings.concatenate({root,ODIN_OS==.Windows ? "/" : "/.local/share/",folder})
 }
 
 // Keep fractional milliseconds for the limiter. The simulation still gets
@@ -104,7 +105,7 @@ prepare_home :: proc(home:string)->bool {
 }
 
 run :: proc(args:[]string,game:=Game{})->bool {
-    home:=home_directory(args)
+    home:=home_directory(args,game)
     defer delete(home)
     if !prepare_home(home) {
         fmt.eprintln("Cannot create client home directory")
@@ -131,7 +132,7 @@ run :: proc(args:[]string,game:=Game{})->bool {
         fmt.eprint(text)
         // Started from a file manager there is no terminal to read. The game
         // window is gone by now, a full-screen one would cover the message.
-        sdl.ShowSimpleMessageBox({.ERROR},"Boxer",fmt.ctprint(text),nil)
+        sdl.ShowSimpleMessageBox({.ERROR},fmt.ctprint(game_name(game)),fmt.ctprint(text),nil)
     }
     return err==.None
 }
