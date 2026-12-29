@@ -81,7 +81,10 @@ void main() {
     vec3 paint=pigment*diffuse+shine*(.22+.54*rim)*gloss*scale;
     // Keep the pigment readable even when the baked light is amber.
     vec3 lamp=mix(spec,vec3(max(spec.r,max(spec.g,spec.b))),.58);
-    vec3 metal=(pigment*(.39+lamp*(.45+.42*sunlit))+.32*glint)*local*scale;
+    // A baked room needs only a small neutral return to keep dark brass
+    // legible. Retain the full studio fill for the fallback horizon.
+    vec3 reflected=room.eye.w>0. ? .39+lamp*(.45+.42*sunlit) : lamp+.10;
+    vec3 metal=(pigment*reflected+.32*glint)*local*scale;
     vec3 c=mix(paint,metal,m.b)*surface_occlusion(m.r);
     c+=pigment*m.a*1.7*scale;
     float alpha=1.;
