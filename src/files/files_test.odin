@@ -404,3 +404,44 @@ filtered_paths :: proc(t:^testing.T) {
     defer free_list(hidden)
     testing.expect(t,len(hidden)==0)
 }
+
+@(test)
+attached_archive :: proc(t:^testing.T) {
+    testing.expect(t,!attached())
+    root,err:=os.make_directory_temp("","attached-*",context.allocator)
+    if err!=nil { testing.expect(t,false);return }
+    defer delete(root)
+    defer os.remove_all(root)
+    path:=strings.concatenate({root,"/program"})
+    defer delete(path)
+    plain:=[]byte{1,2,3}
+    zip:=fixture("a",plain,plain,0)
+    defer delete(zip)
+    prefix:=8
+    data:=make([]byte,prefix+len(zip)+12)
+    defer delete(data)
+    copy(data[prefix:],zip)
+    end:=data[len(data)-34:]
+    dir:=data[prefix+34:len(data)-34]
+    endian.unchecked_put_u32le(dir[42:],u32(prefix))
+    endian.unchecked_put_u32le(end[16:],u32(prefix+34))
+    endian.unchecked_put_u16le(end[20:],12)
+    copy(end[22:],transmute([]byte)string("Pakdin01"))
+    endian.unchecked_put_u32le(end[30:],hash.crc32(dir))
+    for i in 0..<4 {
+        b:=data
+        if i==1 do b=data[:prefix]
+        if i==2 do b=data[:len(data)-1]
+        if i==3 do dir[46]='b'
+        testing.expect(t,os.write_entire_file(path,b)==nil)
+        p:Pak
+        ok:=open_pak(&p,path,0,prefix)
+        testing.expect(t,ok==(i==0))
+        if !ok do continue
+        defer close_pak(&p)
+        testing.expect(t,len(p.mapping)==len(data))
+        member,valid:=extract(&p,p.entries[0])
+        defer delete(member)
+        testing.expect(t,valid && string(member[:])==string(plain))
+    }
+}

@@ -26,18 +26,46 @@ Codec :: struct {
     library:dynlib.Library,
 }
 
-load :: proc(x:^Codec)->bool {
-    path:string=NAME
-    when ODIN_OS==.Windows {
-        // Only the copy beside the program, never one from the current folder.
-        dir,err:=os.get_executable_directory(context.temp_allocator)
-        if err!=nil do return false
-        path,_=filepath.join({dir,NAME},context.temp_allocator)
+STATIC :: #config(BOXER_OPUS,"")
+when STATIC!="" {
+    foreign import lib { STATIC }
+    @(default_calling_convention="c",link_prefix="opus_",private)
+    foreign lib {
+        encoder_create :: proc(rate,channels,application:i32,error:^i32)->^Encoder ---
+        encoder_ctl :: proc(e:^Encoder,request:i32,#c_vararg args:..any)->i32 ---
+        encoder_destroy :: proc(e:^Encoder) ---
+        encode :: proc(e:^Encoder,pcm:[^]i16,frames:i32,data:[^]byte,size:i32)->i32 ---
+        decoder_create :: proc(rate,channels:i32,error:^i32)->^Decoder ---
+        decoder_ctl :: proc(d:^Decoder,request:i32,#c_vararg args:..any)->i32 ---
+        decoder_destroy :: proc(d:^Decoder) ---
+        decode :: proc(d:^Decoder,data:[^]byte,size:i32,pcm:[^]i16,frames,fec:i32)->i32 ---
     }
-    n,ok:=dynlib.initialize_symbols(x,path,"opus_","library")
-    if ok && n==8 do return true
-    unload(x)
-    return false
+}
+
+load :: proc(x:^Codec)->bool {
+    when STATIC!="" {
+        x.encoder_create=encoder_create
+        x.encoder_ctl=encoder_ctl
+        x.encoder_destroy=encoder_destroy
+        x.encode=encode
+        x.decoder_create=decoder_create
+        x.decoder_ctl=decoder_ctl
+        x.decoder_destroy=decoder_destroy
+        x.decode=decode
+        return true
+    } else {
+        path:string=NAME
+        when ODIN_OS==.Windows {
+            // Only the copy beside the program, never one from the current folder.
+            dir,err:=os.get_executable_directory(context.temp_allocator)
+            if err!=nil do return false
+            path,_=filepath.join({dir,NAME},context.temp_allocator)
+        }
+        n,ok:=dynlib.initialize_symbols(x,path,"opus_","library")
+        if ok && n==8 do return true
+        unload(x)
+        return false
+    }
 }
 
 unload :: proc(x:^Codec) {

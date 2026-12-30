@@ -151,6 +151,13 @@ run :: proc(e: ^core.Engine,args: []string) -> core.Kind {
 }
 
 start :: proc(game:=play.Game{}) {
+    if files.attached() && len(os.args)==2 && os.args[1]=="--licenses" {
+        data,ok:=files.licenses()
+        if !ok { fmt.eprintln(files.DAMAGED);os.exit(1) }
+        defer delete(data)
+        when ODIN_OS==.Windows { show_notices(data[:]) } else { fmt.print(string(data[:])) }
+        return
+    }
     if !play.dedicated(os.args[1:]) {
         if !play.run(os.args[1:],game) do os.exit(1)
         return

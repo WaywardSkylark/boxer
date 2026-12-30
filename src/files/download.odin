@@ -55,7 +55,7 @@ download_source :: proc(fs:^System,path,listed,checksums:string)->(pak:^Pak,size
         if !same(name,path[:len(path)-4]) do continue
         slash:=strings.index_byte(name,'/')
         for m in fs.order {
-            if m.pak==nil || !same(m.game,name[:slash]) || !same(m.name,name[slash+1:]) || m.pak.sum!=sum do continue
+            if m.pak==nil || m.pak.mapping!=nil || !same(m.game,name[:slash]) || !same(m.name,name[slash+1:]) || m.pak.sum!=sum do continue
             n,err:=os.file_size(m.pak.file)
             if err==nil && n>0 && n<=DOWNLOAD_LIMIT do return m.pak,int(n)
         }

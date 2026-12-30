@@ -19,6 +19,7 @@ Entry :: struct {
 
 Pak :: struct {
 	file: ^os.File,
+	mapping: []byte,
 	directory: []byte,
 	start: int,
 	entries: []Entry,
@@ -30,6 +31,7 @@ Pak :: struct {
 }
 
 close_pak :: proc(p: ^Pak) {
+	if p.mapping != nil do unmap_program(p.mapping)
 	if p.file != nil do os.close(p.file)
 	delete(p.directory)
 	for e in p.entries {
@@ -56,7 +58,7 @@ read_at :: proc(f: ^os.File, at: int, dst: []byte) -> bool {
 	return err == nil && n == len(dst)
 }
 
-open_pak :: proc(p: ^Pak, path: string, feed: i32) -> (ok: bool) {
+open_pak :: proc(p: ^Pak, path: string, feed: i32, prefix := 0) -> (ok: bool) {
 	defer if !ok do close_pak(p)
 	f, err := os.open(path)
 	if err != nil { return false }
@@ -77,7 +79,17 @@ open_pak :: proc(p: ^Pak, path: string, feed: i32) -> (ok: bool) {
 		   length > MAX_DIRECTORY || count*46 > length { return false }
 		p.directory = make([]byte, length)
 		if !read_at(f, p.start, p.directory) { return false }
-		return parse_directory(p, count, base, feed)
+		if prefix != 0 {
+			if prefix < 1 || prefix+30 > p.start || base != 0 || len(end)!=34 ||
+			   string(end[22:30])!="Pakdin01" || hash.crc32(p.directory)!=long(end,30) { return false }
+			p.mapping=map_program(f,int(size))
+			if p.mapping==nil || long(p.mapping,prefix)!=0x04034b50 { return false }
+		}
+		if !parse_directory(p,count,base,feed) do return false
+		if prefix!=0 {
+			for e in p.entries do if e.offset<prefix do return false
+		}
+		return true
 	}
 	return false
 }
@@ -148,12 +160,20 @@ extract :: proc(p: ^Pak, e: Entry) -> (data: [dynamic]byte, ok: bool) {
 	   int(long(h[:], 18)) != e.packed || int(long(h[:], 22)) != e.size) { return nil, false }
 	at := e.offset+30+len(e.name)+int(word(h[:], 28))
 	if at+e.packed > p.start { return nil, false }
-	src := make([dynamic]byte, e.packed)
-	defer if e.method != 0 || !ok do delete(src)
-	if !read_at(p.file, at, src[:]) { return nil, false }
-	if e.method == 0 {
-		if hash.crc32(src[:]) != e.crc { return nil, false }
-		return src, true
+	owned: [dynamic]byte
+	defer if e.method != 0 || !ok do delete(owned)
+	src: []byte
+	if p.mapping!=nil {
+		src=p.mapping[at:at+e.packed]
+	} else {
+		owned=make([dynamic]byte,e.packed)
+		src=owned[:]
+		if !read_at(p.file,at,src) do return nil,false
+	}
+	if e.method==0 {
+		if hash.crc32(src)!=e.crc do return nil,false
+		if p.mapping!=nil do append(&owned,..src)
+		return owned,true
 	}
 	out: [dynamic]byte
 	err := deflate.decompress_raw_from_bytes(&out, src[:], e.size, {max_output_size = max(1, e.size)})

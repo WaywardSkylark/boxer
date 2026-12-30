@@ -34,7 +34,7 @@ choose_base :: proc(p:^Program)->core.Kind {
     name:=get(p,"com_basegame")
     if name=="" {
         name="baseq3"
-        if os.is_directory(fmt.tprintf("%s/base",root)) {
+        if files.attached() || os.is_directory(fmt.tprintf("%s/base",root)) {
             name="base"
         } else if dir,err:=os.get_executable_directory(context.temp_allocator); err==nil && os.is_directory(fmt.tprintf("%s/base",dir)) {
             name="base"

@@ -45,10 +45,14 @@ mount_games :: proc(p:^Program,mod:string)->core.Kind {
     defer { for &fs in next do files.destroy(&fs) }
     for &fs,i in next {
         files.init(&fs,i==0 ? &p.engine.errors : &p.local.errors,path)
-        for game in ([2]string{base_game(p),mod}) {
-            if game=="" do continue
-            files.add_game(&fs,base,game) or_return
-            if path!="" && path!=base do files.add_game(&fs,path,game) or_return
+        if files.attached() {
+            files.mount_attached(&fs,base_game(p)) or_return
+        } else {
+            for game in ([2]string{base_game(p),mod}) {
+                if game=="" do continue
+                files.add_game(&fs,base,game) or_return
+                if path!="" && path!=base do files.add_game(&fs,path,game) or_return
+            }
         }
         files.set_pure(&fs,nil)
     }
