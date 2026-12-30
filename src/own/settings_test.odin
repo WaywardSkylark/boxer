@@ -106,3 +106,11 @@ stick_click_before_rim :: proc(t:^testing.T) {
     testing.expect(t,pad_at(&o,525,424)==len(PAD)+8)
     testing.expect(t,pad_at(&o,470,467)==len(PAD)+7)
 }
+
+@(test)
+game_sound_rows :: proc(t:^testing.T) {
+    o:=Settings{tab=.Sound}
+    testing.expect(t,len(option_rows(&o))==len(SOUND))
+    o.spec.sound=[]Setting{SOUND[0],SOUND[1],{"Effects","effects","",0,1,0.05,{}}}
+    testing.expect_value(t,option_rows(&o)[2].name,"effects")
+}

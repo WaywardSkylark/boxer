@@ -16,6 +16,7 @@ Setting :: struct { label,name,help:string, low,high,step:f32, labels:[2]string 
 Options :: struct {
     actions:[]Action,
     game:[]Setting,
+    sound:[]Setting, // optional replacement for the standard Sound tab
     style:^Style,
     sticks:bool,
     // The first actions are stick directions. An optional second
@@ -105,7 +106,9 @@ register_options :: proc(con:^c.Console,spec:Options)->core.Kind {
 option_rows :: proc(o:^Settings)->[]Setting {
     switch o.tab {
     case .Video:return VIDEO[:]
-    case .Sound:return SOUND[:]
+    case .Sound:
+        if len(o.spec.sound)>0 do return o.spec.sound
+        return SOUND[:]
     case .Keys:return MOUSE[:]
     case .Pad:
         if o.sticks do return STICKS[:]
