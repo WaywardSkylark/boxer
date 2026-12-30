@@ -24,6 +24,8 @@ Session :: struct {
     settings:Settings,
     menu_art:struct { paper,logo,illustration,pause:api.Handle },
     play_label,setup_label:string,
+    extra_label:string, // optional second entry into the game page
+    extra:bool,
     match:bool, // a mode has such a page. It is the first row of the main menu
     selected,first:int,
     maps:[dynamic]Map,
@@ -104,9 +106,11 @@ catalog :: proc(s:^Session,fs:^files.System,r:^api.Calls)->core.Kind {
     return .None
 }
 
+game_rows :: proc(s:^Session)->int { return int(s.match)+int(s.match && s.extra_label!="") }
+
 count :: proc(s:^Session)->int {
     switch s.page {
-    case .Main: return 3+int(s.match)
+    case .Main: return 3+game_rows(s)
     case .Pause: return 5
     case .Settings: return option_count(&s.settings)
     case .Maps: return len(s.maps)+1
@@ -151,7 +155,7 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
     switch {
     case back || k==num("PAD0_START") && s.page==.Pause:
         if s.page==.Pause { page(s,.Walk) }
-        else if s.page!=.Main { page(s,.Main,int(s.match)) }
+        else if s.page!=.Main { page(s,.Main,game_rows(s)) }
     case k==num("UPARROW") || k==num("MWHEELUP") || k==num("PAD0_DPAD_UP") || k==num("PAD0_LEFTSTICK_UP"):
         s.pointing=false
         select_row(s,s.selected-1)
@@ -165,11 +169,12 @@ key :: proc(s:^Session,con:^c.Console,k:int) {
         i:=s.selected
         switch s.page {
         case .Main:
-            if s.match do i-=1
+            i-=game_rows(s)
+            s.extra=i<0 && s.selected==1
             if i<0 { page(s,.Match) } else if i==0 { page(s,.Maps) } else if i==1 { open_settings(s,con) } else { c.add(con,"quit\n") }
         case .Settings:
         case .Maps:
-            if i==len(s.maps) { page(s,.Main,int(s.match)) }
+            if i==len(s.maps) { page(s,.Main,game_rows(s)) }
             else { c.add(con,fmt.tprintf("map \"%s\"\n",s.maps[i].name)) }
         case .Pause:
             switch i {

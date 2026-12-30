@@ -50,3 +50,18 @@ menu_paths :: proc(t:^testing.T) {
     key(&s,con,27)
     testing.expect(t,s.selected==2)
 }
+
+@(test)
+optional_game_entry :: proc(t:^testing.T) {
+    s:=Session{match=true,play_label="Play",extra_label="Review"}
+    testing.expect(t,count(&s)==5 && menu_label(&s,1)=="Review" && menu_label(&s,2)=="Maps")
+    s.selected=1
+    key(&s,nil,13)
+    testing.expect(t,s.page==.Match && s.extra)
+    page(&s,.Main)
+    key(&s,nil,13)
+    testing.expect(t,s.page==.Match && !s.extra)
+    s.extra_label=""
+    page(&s,.Main)
+    testing.expect(t,count(&s)==4 && menu_label(&s,1)=="Maps")
+}

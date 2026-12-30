@@ -131,7 +131,10 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
 menu_label :: proc(s:^Session,i:int)->string {
     label:string
     switch s.page {
-    case .Main: labels:=[4]string{s.play_label,"Maps","Settings","Quit"}; label=labels[i+int(!s.match)]
+    case .Main:
+        if i<game_rows(s) do return s.play_label if i==0 else s.extra_label
+        labels:=[3]string{"Maps","Settings","Quit"}
+        label=labels[i-game_rows(s)]
     case .Pause: labels:=[5]string{"Resume","Start again",s.setup_label if s.match else "Main menu","Settings","Quit"}; label=labels[i]
     case .Maps:
         label=i<len(s.maps) ? s.maps[i].title : "Back"
@@ -144,7 +147,7 @@ menu_label :: proc(s:^Session,i:int)->string {
 menu_bounds :: proc(s:^Session)->(x,y,w,h:f32) {
     if themed(s) {
         if s.page==.Pause do return 72,194,330,61
-        if s.page==.Main do return 86 if s.menu_art.illustration!=0 else 450,300,380,74
+        if s.page==.Main do return 86 if s.menu_art.illustration!=0 else 450,300,380,65 if game_rows(s)==2 else 74
     }
     return 96,174,540,61
 }
