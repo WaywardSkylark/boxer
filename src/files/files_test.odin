@@ -275,9 +275,12 @@ bounded_append :: proc(t:^testing.T) {
         testing.expect(t,read_err==nil && len(data)==(i==1 ? 402 : 201) && data[200]=='!')
     }
     a:=open_append(&fs,name)
+    testing.expect(t,open_append(&fs,name,exclusive=true)==nil)
     big:=make([]byte,256*1024+1)
     defer delete(big)
     testing.expect(t,!append_bytes(a,big) && !close_append(a) && e.pending==.None)
+    testing.expect(t,!remove_home(&fs,"baseq3/../nested/out.log") && os.exists(path))
+    testing.expect(t,remove_home(&fs,name) && !os.exists(path) && !remove_home(&fs,name))
 }
 
 @(test)

@@ -36,7 +36,7 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 	return ok
 }
 
-parent :: proc(home,path:string)->(result:l.Fd,rest:string,ok:bool) {
+parent :: proc(home,path:string,create:=true)->(result:l.Fd,rest:string,ok:bool) {
 	root := strings.clone_to_cstring(home)
 	defer delete(root)
 	flags := l.Open_Flags{.DIRECTORY, .NOFOLLOW, .CLOEXEC}
@@ -49,8 +49,10 @@ parent :: proc(home,path:string)->(result:l.Fd,rest:string,ok:bool) {
 		if slash < 0 { break }
 		part := strings.clone_to_cstring(rest[:slash])
 		defer delete(part)
-		made := l.mkdirat(dir, part, {.IRUSR, .IWUSR, .IXUSR})
-		if made != .NONE && made != .EEXIST { return 0,"",false }
+		if create {
+			made := l.mkdirat(dir, part, {.IRUSR, .IWUSR, .IXUSR})
+			if made != .NONE && made != .EEXIST { return 0,"",false }
+		}
 		child, e := l.openat(dir, part, flags)
 		if e != .NONE { return 0,"",false }
 		l.close(dir)
@@ -61,7 +63,7 @@ parent :: proc(home,path:string)->(result:l.Fd,rest:string,ok:bool) {
 }
 
 Append_File :: l.Fd
-append_file :: proc(home,path:string)->(Append_File,bool) {
+append_file :: proc(home,path:string,exclusive:bool)->(Append_File,bool) {
     dir,rest,ok:=parent(home,path)
     if !ok do return 0,false
     defer l.close(dir)
@@ -70,7 +72,9 @@ append_file :: proc(home,path:string)->(Append_File,bool) {
     info:l.Stat
     status:=l.fstatat(dir,name,&info,{.SYMLINK_NOFOLLOW})
     if status!=.ENOENT && (status!=.NONE || info.mode & l.S_IFMT!=l.S_IFREG || info.nlink!=1) do return 0,false
-    f,err:=l.openat(dir,name,{.WRONLY,.APPEND,.CREAT,.NOFOLLOW,.NONBLOCK,.CLOEXEC},{.IRUSR,.IWUSR})
+    flags:=l.Open_Flags{.WRONLY,.APPEND,.CREAT,.NOFOLLOW,.NONBLOCK,.CLOEXEC}
+    if exclusive do flags+={.EXCL}
+    f,err:=l.openat(dir,name,flags,{.IRUSR,.IWUSR})
     if err!=.NONE do return 0,false
     if l.fstat(f,&info)!=.NONE || info.mode & l.S_IFMT!=l.S_IFREG || info.nlink!=1 {
         l.close(f)
@@ -118,4 +122,16 @@ end_target :: proc(d:^Download,publish:bool)->bool {
     if publish && l.renameat2(t.dir,t.tmp,t.dir,t.dest,{.NOREPLACE})==.NONE do return true
     l.unlinkat(t.dir,t.tmp,{})
     return false
+}
+
+@(private)
+remove_regular :: proc(home,path:string)->bool {
+    dir,rest,ok:=parent(home,path,false)
+    if !ok do return false
+    defer l.close(dir)
+    name:=strings.clone_to_cstring(rest)
+    defer delete(name)
+    info:l.Stat
+    if l.fstatat(dir,name,&info,{.SYMLINK_NOFOLLOW})!=.NONE || info.mode & l.S_IFMT!=l.S_IFREG || info.nlink!=1 { return false }
+    return l.unlinkat(dir,name,{})==.NONE
 }

@@ -65,7 +65,7 @@ replace_home :: proc(home, path: string, data: []byte) -> bool {
 }
 
 Append_File :: w.HANDLE
-append_file :: proc(home,path:string)->(Append_File,bool) {
+append_file :: proc(home,path:string,exclusive:bool)->(Append_File,bool) {
     h,held:=hold(home)
     if !held do return nil,false
     defer release(h)
@@ -73,7 +73,7 @@ append_file :: proc(home,path:string)->(Append_File,bool) {
         child:=strings.join([]string{home,path[:slash]},"\\")
         defer delete(child)
         _=os.make_directory(child)
-        return append_file(child,path[slash+1:])
+        return append_file(child,path[slash+1:],exclusive)
     }
     name:=strings.join([]string{home,path},"\\")
     defer delete(name)
@@ -81,7 +81,7 @@ append_file :: proc(home,path:string)->(Append_File,bool) {
     defer delete(dest)
     if len(dest)==0 do return nil,false
     f:=w.CreateFileW(w.wstring(raw_data(dest)),w.GENERIC_WRITE|w.FILE_READ_ATTRIBUTES,
-        w.FILE_SHARE_READ,nil,w.OPEN_ALWAYS,w.FILE_FLAG_OPEN_REPARSE_POINT,nil)
+        w.FILE_SHARE_READ,nil,w.CREATE_NEW if exclusive else w.OPEN_ALWAYS,w.FILE_FLAG_OPEN_REPARSE_POINT,nil)
     if f==w.INVALID_HANDLE_VALUE do return nil,false
     info:w.BY_HANDLE_FILE_INFORMATION
     if !w.GetFileInformationByHandle(f,&info) || info.nNumberOfLinks!=1 ||
@@ -144,4 +144,29 @@ end_target :: proc(d:^Download,publish:bool)->bool {
     }
     os.remove(d.temp)
     return false
+}
+
+@(private)
+remove_regular :: proc(home,path:string)->bool {
+    root,ok:=hold(home)
+    if !ok do return false
+    defer release(root)
+    if slash:=strings.index_byte(path,'/'); slash>=0 {
+        child:=strings.join([]string{home,path[:slash]},"\\")
+        defer delete(child)
+        return remove_regular(child,path[slash+1:])
+    }
+    name:=strings.join([]string{home,path},"\\")
+    defer delete(name)
+    wide:=w.utf8_to_utf16(name,context.allocator)
+    defer delete(wide)
+    if len(wide)==0 do return false
+    leaf:=w.wstring(raw_data(wide))
+    f:=w.CreateFileW(leaf,w.FILE_READ_ATTRIBUTES,w.FILE_SHARE_READ|w.FILE_SHARE_DELETE,nil,w.OPEN_EXISTING,w.FILE_FLAG_OPEN_REPARSE_POINT,nil)
+    if f==w.INVALID_HANDLE_VALUE do return false
+    defer w.CloseHandle(f)
+    info:w.BY_HANDLE_FILE_INFORMATION
+    if !w.GetFileInformationByHandle(f,&info) || info.nNumberOfLinks!=1 ||
+       info.dwFileAttributes & (w.FILE_ATTRIBUTE_DIRECTORY|w.FILE_ATTRIBUTE_REPARSE_POINT)!=0 { return false }
+    return bool(w.DeleteFileW(leaf))
 }

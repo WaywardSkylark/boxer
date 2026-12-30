@@ -19,8 +19,8 @@ Append_Stream :: struct {
     flush,failed,closing:bool,
 }
 
-open_append :: proc(fs:^System,path:string,truncate:=false)->^Append_Stream {
-    if fs.home=="" || !mutable(path) do return nil
+open_append :: proc(fs:^System,path:string,truncate:=false,exclusive:=false)->^Append_Stream {
+    if truncate && exclusive || fs.home=="" || !mutable(path) do return nil
     if sync.atomic_add(&stream_count,1)>=8 {
         sync.atomic_sub(&stream_count,1)
         return nil
@@ -28,7 +28,7 @@ open_append :: proc(fs:^System,path:string,truncate:=false)->^Append_Stream {
     opened:=false
     defer if !opened do sync.atomic_sub(&stream_count,1)
     if truncate && !replace_home(fs.home,path,nil) do return nil
-    f,ok:=append_file(fs.home,path)
+    f,ok:=append_file(fs.home,path,exclusive)
     if !ok do return nil
     a:=new(Append_Stream)
     a.file=f

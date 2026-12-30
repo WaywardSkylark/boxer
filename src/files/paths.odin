@@ -97,3 +97,9 @@ disk_path :: proc(full: string, prefix: int, want: os.File_Type) -> bool {
 try_write_home :: proc(fs:^System,path:string,data:[]byte)->bool {
 	return fs.home!="" && mutable(path) && replace_home(fs.home,path,data)
 }
+
+// Remove a regular file under the profile only. Never follow a link,
+// remove a directory, or fall back to a file in the installation.
+remove_home :: proc(fs:^System,path:string)->bool {
+    return fs.home!="" && mutable(path) && remove_regular(fs.home,path)
+}
