@@ -147,7 +147,7 @@ menu_label :: proc(s:^Session,i:int)->string {
 menu_bounds :: proc(s:^Session)->(x,y,w,h:f32) {
     if themed(s) {
         if s.page==.Pause do return 72,194,330,61
-        if s.page==.Main do return 86 if s.menu_art.illustration!=0 else 450,300,380,65 if game_rows(s)==2 else 74
+        if s.page==.Main do return 86 if s.menu_art.illustration!=0 else 450,300,380,74 if game_rows(s)<2 else 65 if s.message=="" else 55
     }
     return 96,174,540,61
 }
