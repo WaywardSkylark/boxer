@@ -12,8 +12,8 @@ import "../../src/bodies"
 import "../../src/lib/physics"
 
 // Practice: a body from a file changes one or two of its habits a little, walks the same grounds from the same starts with and
-// without the change, and keeps what was better. Better is more speed for each joule a metre, with no more falls on any ground and
-// nothing gained that its drives did not give. It only learns to waste less: no habit makes a drive stronger.
+// without the change, and keeps what was better. Better is fewer falls, or more speed for each joule a metre, with no more falls on
+// any ground and nothing gained that its drives did not give. It only learns to waste less: no habit makes a drive stronger.
 // After Kohl and Stone 2004, who let a robot dog compare slightly changed walks on the floor; here one change at a time.
 
 HABIT_COUNT :: 10
@@ -46,16 +46,16 @@ within :: proc(i:int,v:f64)->f64 {
 PRACTISED :: bit_set[Section]{.Level,.Up,.Wet,.Shoves}
 JUDGED_FROM :: 50 // the first start of the judging. Practice uses 0 to 39
 
-Ride :: struct {
+Outcome :: struct {
     using tried:Tried,
     work,extra:f64, // joules its drives gave, and what it gained beyond them: above 0 is energy from nowhere
     short:[bodies.TURNS]f64, // seconds each joint of a leg could not give what was asked
 }
-Batch :: struct { file:string, habits:bodies.Habits, kinds:[]Section, first,starts,sub:int, target,dt:f64, rides:[]Ride, next:int }
+Batch :: struct { file:string, habits:bodies.Habits, kinds:[]Section, first,starts,sub:int, target,dt:f64, rides:[]Outcome, next:int }
 
 rate :: proc(b:^Batch,count:int) {
     b.next=0
-    b.rides=make([]Ride,len(b.kinds)*b.starts)
+    b.rides=make([]Outcome,len(b.kinds)*b.starts)
     threads:=make([]^thread.Thread,count,context.temp_allocator)
     for &t in threads do t=thread.create_and_start_with_data(b,proc(data:rawptr) {
         b:=cast(^Batch)data
@@ -89,7 +89,7 @@ rate :: proc(b:^Batch,count:int) {
 }
 
 Sum :: struct { runs,through:int, metres,seconds,joules,work,extra:f64 }
-sum_of :: proc(rides:[]Ride)->(s:Sum) {
+sum_of :: proc(rides:[]Outcome)->(s:Sum) {
     for r in rides {
         s.runs+=1
         if r.end==.Through do s.through+=1
@@ -112,6 +112,8 @@ better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
     }
     a,b:=sum_of(kept.rides),sum_of(tried.rides)
     if b.extra>0.05*b.work do return false,fmt.tprintf("%.0f J from nowhere, of %.0f J worked",b.extra,b.work)
+    // More starts through, on no ground fewer, at no worse a price: that is better by itself.
+    if b.through>a.through && worth_of(b)>=worth_of(a)*(1-margin) do return true,""
     if !(worth_of(b)>worth_of(a)*(1+margin)) do return false,"no better"
     return true,""
 }

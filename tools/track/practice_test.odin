@@ -18,11 +18,11 @@ habits_stay_within_sense :: proc(t:^testing.T) {
 @(test)
 practice_keeps_only_what_is_better :: proc(t:^testing.T) {
     kinds:=[]Section{.Level,.Wet}
-    ride :: proc(seconds,joules:f64,end:=type_of(Tried{}.end).Through,extra:=0.0)->Ride {
+    ride :: proc(seconds,joules:f64,end:=type_of(Tried{}.end).Through,extra:=0.0)->Outcome {
         return {tried={end=end,metres=100,seconds=seconds,joules=joules},work=joules,extra=extra}
     }
     kept:=Batch{kinds=kinds,starts=1,rides={ride(100,50000),ride(100,50000)}}
-    try :: proc(kept:^Batch,rides:[]Ride)->(bool,string) {
+    try :: proc(kept:^Batch,rides:[]Outcome)->(bool,string) {
         b:=kept^
         b.rides=rides
         return better(kept,&b,0.01)
@@ -37,6 +37,11 @@ practice_keeps_only_what_is_better :: proc(t:^testing.T) {
     testing.expectf(t,!yes && why=="falls more on wet","a fall is never paid for by speed: %s",why)
     yes,_=try(&kept,{ride(80,30000,extra=4000),ride(80,30000)})
     testing.expect(t,!yes) // energy from nowhere is a fault, not a talent
+    fell:=Batch{kinds=kinds,starts=1,rides={ride(100,50000),ride(100,50000,.Fell)}}
+    yes,_=try(&fell,{ride(100,50000),ride(100,50000)})
+    testing.expect(t,yes) // as fast and as dear, but it stays up
+    yes,_=try(&fell,{ride(100,80000),ride(100,80000)})
+    testing.expect(t,!yes) // staying up at any price is not
 }
 
 @(test)

@@ -60,8 +60,9 @@ build/track practice build/human-practised.json5 out=build/human-practised.json5
 A body from a file changes one or two of its habits (docs/bodies.md) by `step=0.05` of their size, walks four grounds (level, 15 degrees up, wet, shoves) from
 the same four starts with and without the change, and keeps the change when it was better. What was kept is tried once more the same way.
 
-- **Better**: more metres a second for each joule a metre, by more than `margin=0.01`; no fewer starts through on any of the four grounds; and no more than
-  5 % of the drives' work gained from nowhere (as tools/bodies/walk_test.odin counts it). A fall is never paid for by speed.
+- **Better**: more starts through at no worse a price, or more metres a second for each joule a metre by more than `margin=0.01`; never fewer starts through
+  on any of the four grounds; and no more than 5 % of the drives' work gained from nowhere (as tools/bodies/walk_test.odin counts it). A fall is never paid
+  for by speed.
 - **Judging** is on all ten grounds from starts 50 on. Practice uses starts 0 to 39, other ones each round, and never sees six of the grounds. Before, after and
   every `judge=10` rounds; the table says which grounds were never practised.
 - A habit stays between 0.6 and 1.5 of what every body starts with. No habit touches a drive, a mass or the grip.
