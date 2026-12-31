@@ -115,6 +115,10 @@ How a body steps, as far as that is habit and not build. The plan may have `habi
 
 Every habit is a positive number; `straight` and `rolls` are at most 1, `rises` is below 1. `build/track practice FILE.json5` finds better ones by trying (tools/track/README.md).
 
+## Slippery ground
+The mover's `grip` is the ground's, said by the caller. `skids` adds up what the feet asked along the ground beyond what it held, in newton seconds: a body
+knows by it that it slipped. `trusts` is the grip it plans its turns with; left at 0 it is the ground's own, as if the body always knew what it walks on.
+
 ## Try it
 ```sh
 mkdir -p build && odin build tools/track -o:speed -out:build/track

@@ -74,6 +74,22 @@ there: luck adds up otherwise. What was kept is tried once more the same way.
 - At the end: which joints were short on the level, and each start of the judging that did not get through, with how it ended.
 - `target=` is the speed asked for. Ask for more than it does today and practice is about speed; ask for what it does and it is about energy.
 
+- `ground=7 grip=0.05 aim=grip` practises on one ground (numbered as the course prints them), with the wet part this slippery, for a **careful walk**: one
+  whose feet ask less along the ground than it holds, at no less than nine tenths of the speed.
+
+## Remembering
+
+```sh
+build/track remember assets/bodies/human.json5 careful=build/human-careful.json5 grip=0.05
+```
+
+A body crosses a slippery stretch nobody told it about, several times, beside a fresh one each time. What its feet asked along the ground and did not get,
+in seconds of its own weight for ten metres, is its slip; more than 0.05, or a fall, is one event "it happened" for its memory (docs/memory.md), a clean
+crossing one "it did not". At each approach the memory is asked first and its line is printed. Warned, it takes the stretch with the habits of
+`careful=` (a body practised with `aim=grip`) and no faster than `slow=` times the speed asked. The fresh one has no memory of the place and walks as always.
+
+The feet of such a body don't slide: the ground only gives less than was asked. So a slip here costs speed and balance, and no foot ends up elsewhere.
+
 ## A new body
 
 `build/track try FILE.json5 speed=1` lets a body from a file stand and walk on the flat, says what is too weak and draws it. See docs/bodies.md.
