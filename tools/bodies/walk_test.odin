@@ -3,6 +3,7 @@
 package bodies_test
 
 import "core:fmt"
+import "core:math/linalg"
 import "core:strings"
 import "core:testing"
 import "../../src/bodies"
@@ -134,4 +135,78 @@ springs_throw_the_legs :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(sprung.went - plain.went) < 0.5, "%.2f m, %.2f without springs", sprung.went, plain.went)
 	testing.expectf(t, abs(sprung.open) < 1e-6, "%.3f J not in the book", sprung.open)
 	testing.expectf(t, sprung.extra < plain.extra + 0.015 * plain.work, "%.0f J from nowhere, %.0f without springs, of %.0f", sprung.extra, plain.extra, plain.work)
+}
+
+// Where a foot finds no hold, at the edge of a pit, the leg has no speed from the ground that wasn't there: braking it would pay.
+@(test)
+nothing_from_nowhere_at_a_pit :: proc(t: ^testing.T) {
+	extra, work: f64
+	for start in 0 ..< 8 {
+		b: bodies.Body
+		problem := bodies.read(&b, transmute([]byte)HUMAN)
+		defer bodies.destroy(&b)
+		testing.expect_value(t, problem.text, "")
+		// Longer steps than its own: it comes over the edge at full speed.
+		b.plan.habits.swings[0], b.plan.habits.keeps = 1.3125, 0.525
+		w: physics.World
+		_ = physics.init(&w, {gravity = {0, 0, -9.8 * M}, metre = M, sub_steps = 4})
+		defer physics.destroy(&w)
+		ground := [?]physics.Shape{
+			{solid = physics.Box{{8 * M, 12 * M, M}}, place = {at = {2 * M, 0, -M}, turn = 1}, friction = 0.8},
+			{solid = physics.Box{{M, 12 * M, M}}, place = {at = {10.5 * M, 0, -2 * M}, turn = 1}, friction = 0.8},
+			{solid = physics.Box{{8 * M, 12 * M, M}}, place = {at = {19 * M, 0, -M}, turn = 1}, friction = 0.8},
+		}
+		_, _ = physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+		m: bodies.Mover
+		problem = bodies.start(&m, &w, &b, 100, 0, M)
+		testing.expect_value(t, problem.text, "")
+		has :: proc(m: ^bodies.Mover, w: ^physics.World) -> f64 {
+			at := bodies.seen(m, w, M)
+			return m.mass * (at.speed.x * at.speed.x + at.speed.y * at.speed.y + at.speed.z * at.speed.z) / 2 + m.mass * bodies.GRAVITY * at.at.z
+		}
+		before := has(&m, &w)
+		for n in 0 ..< 12 * 240 {
+			if m.fallen do break
+			bodies.step(&m, &w, &b, {speed = {1.8 if n > 240 + 7 * start else 0, 0}}, 1.0 / 240, M)
+			_ = physics.step(&w, 1.0 / 240)
+			bodies.after(&m, &w, M)
+			free_all(context.temp_allocator)
+		}
+		gained := has(&m, &w) - before - (m.book.work - m.book.taken + m.book.springs)
+		when #config(SHOW, false) do fmt.printf("pit, start %d: %.1f m, extra %.0f J, work %.0f, fallen %v\n", start, bodies.seen(&m, &w, M).at.x, gained, m.book.work, m.fallen)
+		testing.expect(t, bodies.seen(&m, &w, M).at.x > 9, "it came to the pit")
+		extra += max(gained, 0)
+		work += m.book.work
+	}
+	testing.expectf(t, extra < 0.05 * work, "%.0f J from nowhere, the drives worked %.0f", extra, work)
+}
+
+// The ground under a standing foot is gone from one step to the next. The leg is where it was, and as slow.
+@(test)
+a_foot_that_loses_its_hold_is_not_thrown :: proc(t: ^testing.T) {
+	b: bodies.Body
+	problem := bodies.read(&b, transmute([]byte)HUMAN)
+	defer bodies.destroy(&b)
+	testing.expect_value(t, problem.text, "")
+	w: physics.World
+	_ = physics.init(&w, {gravity = {0, 0, -9.8 * M}, metre = M, sub_steps = 2})
+	defer physics.destroy(&w)
+	ground := [?]physics.Shape{{solid = physics.Box{{10 * M, 10 * M, M}}, place = {at = {0, 0, -M}, turn = 1}, friction = 0.8}}
+	_, _ = physics.create(&w, {number = 1, kind = .Fixed, place = physics.HERE, shapes = ground[:]})
+	m: bodies.Mover
+	problem = bodies.start(&m, &w, &b, 100, 0, M)
+	testing.expect_value(t, problem.text, "")
+	for _ in 0 ..< 60 {
+		bodies.step(&m, &w, &b, {}, 1.0 / 240, M)
+		_ = physics.step(&w, 1.0 / 240)
+	}
+	foot := &m.feet[0]
+	testing.expect(t, foot.stands)
+	was := foot.angles
+	foot.hold.z -= 0.5
+	bodies.step(&m, &w, &b, {}, 1.0 / 240, M)
+	free_all(context.temp_allocator)
+	testing.expect(t, !foot.stands)
+	testing.expect_value(t, foot.angles, was)
+	testing.expectf(t, linalg.length(foot.speed) < 0.5, "%.1f m/s", linalg.length(foot.speed))
 }

@@ -699,6 +699,7 @@ Point :: struct {
 	off:   bool,
 }
 
+JUMPS :: 0.07        // radians in one step
 HOLDS :: 0.03        // of the turning, in weights times hip heights
 @(private = "file")
 carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, stand: [2]bool, left: [2]f64, still: bool, power, dt: f64, metre: f32) {
@@ -720,14 +721,22 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		moves[i] = speed
 		before := foot.point
 		foot.point = to_body * (at - t.at)
-		was := foot.angles
+		was, heel := foot.angles, foot.heel
 		off: f64
 		shapes[i], off = plant(b, l, &foot, to_body)
+		if off > 0.03 * l.reach + 0.01 {
+			// No hold: the leg goes on as it went. The way to where the hold should be was on paper only, no drive gave that speed.
+			foot.angles, foot.heel, foot.point = was, heel, shape_of(b, l, was).home
+			foot.stands = false
+			m.time[l.set] = 0
+			continue
+		}
 		// How fast the joints go, from how fast the foot goes: a stretched leg's angles jump about.
 		foot.speed = (foot.point - before) / dt
+		// So was the way of a heel that comes up all at once.
+		if foot.heel > heel + JUMPS do foot.speed = to_body * (speed - speed_at(t, at))
 		foot.spins = spins_for(l, &shapes[i], foot.speed)
 		for k in l.carries ..< l.count do foot.spins[k] = clamp((foot.angles[k] - was[k]) / dt, -15, 15)
-		if off > 0.03 * l.reach + 0.01 { foot.stands = false; m.time[l.set] = 0; continue }
 		middle += at
 		legs += 1
 		x := linalg.dot(at - t.at, c.ahead)
