@@ -49,6 +49,26 @@ a bend, and shoves from the side (0.5 m/s of its whole weight within 0.2 s, ever
   `ready` in course.odin makes one for today's machines. More steps a second: `hz=240`.
 - The corners of the ground are sharp and nothing leads round them. The rider holds the stick ahead and steers along the line, it doesn't slow down.
 
+## Practice
+
+```sh
+build/track spread assets/bodies/human.json5 target=1.4 rounds=6     # today's walk from six sets of starts: how much nothing differs
+build/track practice assets/bodies/human.json5 target=1.4 rounds=30  # writes build/human-practised.json5 and build/human-practice.csv
+build/track practice build/human-practised.json5 out=build/human-practised.json5 seed=2   # goes on from there
+```
+
+A body from a file changes one or two of its habits (docs/bodies.md) by `step=0.05` of their size, walks four grounds (level, 15 degrees up, wet, shoves) from
+the same four starts with and without the change, and keeps the change when it was better. What was kept is tried once more the same way.
+
+- **Better**: more metres a second for each joule a metre, by more than `margin=0.01`; no fewer starts through on any of the four grounds; and no more than
+  5 % of the drives' work gained from nowhere (as tools/bodies/walk_test.odin counts it). A fall is never paid for by speed.
+- **Judging** is on all ten grounds from starts 50 on. Practice uses starts 0 to 39, other ones each round, and never sees six of the grounds. Before, after and
+  every `judge=10` rounds; the table says which grounds were never practised.
+- A habit stays between 0.6 and 1.5 of what every body starts with. No habit touches a drive, a mass or the grip.
+- The file is written after each round, so it can be stopped at any time. The csv has a line a round: what was changed, whether it was kept, speed and cost.
+- At the end: which joints were short on the level, and each start of the judging that did not get through, with how it ended.
+- `target=` is the speed asked for. Ask for more than it does today and practice is about speed; ask for what it does and it is about energy.
+
 ## A new body
 
 `build/track try FILE.json5 speed=1` lets a body from a file stand and walk on the flat, says what is too weak and draws it. See docs/bodies.md.

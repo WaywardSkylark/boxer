@@ -30,7 +30,7 @@ stride_of :: proc(m: ^Mover, c: ^Course, set: int, lasts: f64) -> (p: Stride) {
 		beside += l.home.y
 		n += 1
 	}
-	p.heel, p.toes = 0.8 * low, 0.8 * high
+	p.heel, p.toes = m.habits.rolls * low, m.habits.rolls * high
 	p.goes = {(m.speed.x + m.more) * lasts, -2 * beside / n}
 	pulled := roll(&p, c, 0)
 	grows, along := math.exp(lasts / c.tips), m.speed.y * lasts
@@ -119,7 +119,7 @@ walk_over :: proc(m: ^Mover, w: ^physics.World, t: ^Trunk, c: ^Course, stand: [2
 			mid := middle_of(&l)
 			for s in l.sole[:l.soles] do if bears(&l, s, m.feet[i].heel) do low, high = linalg.min(low, s - mid), linalg.max(high, s - mid)
 		}
-		is := [2]f64{clamp(plan.x + by.x, 0.8 * low.x, 0.8 * high.x), clamp(plan.y + by.y, 0.8 * low.y, 0.8 * high.y)}
+		is := [2]f64{clamp(plan.x + by.x, m.habits.rolls * low.x, m.habits.rolls * high.x), clamp(plan.y + by.y, m.habits.rolls * low.y, m.habits.rolls * high.y)}
 		m.shifts = is - plan
 		spot = sole_of(m, w, c, new, metre) + c.ahead * is.x + c.left * is.y
 	}

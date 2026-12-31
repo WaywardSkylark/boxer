@@ -42,6 +42,7 @@ main :: proc() {
     check(len(os.args)>1,usage)
     if os.args[1]=="try" { run_try(os.args[2:]); return }
     if os.args[1]=="course" { run_course(os.args[2:]); return }
+    if os.args[1]=="practice" || os.args[1]=="spread" { run_practice(os.args[2:],os.args[1]=="spread"); return }
     how:=How{machine=os.args[1],target=13.5,stick=1,grip=0.8,hz=60,sub=4}
     starts,count:=12,2
     courses:[dynamic]Course

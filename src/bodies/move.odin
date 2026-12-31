@@ -62,6 +62,7 @@ Mover :: struct {
 	against: f64,        // how much of the leg's angle on their side they go the other way
 	balance: Balance,
 	nature:  Nature,
+	habits:  Habits,
 	catch:   Catch,
 	spun:    f64,        // how fast it turned about the upright the step before
 	twist:   V3,         // newton metres its own limbs turn the trunk with now
@@ -114,6 +115,7 @@ start :: proc(m: ^Mover, w: ^physics.World, b: ^Body, first: u64, ground: V3, me
 	problem = legs_of(b, &limbs, true)
 	if problem.text != "" do return
 	m^ = {first = first, legs = list[:], feet = make([]Foot, len(list)), short = make([]f64, len(list)), energy = b.plan.source.energy, limbs = limbs[:], hands = make([]Foot, len(limbs)), nature = b.plan.balance, against = AGAINST, grip = 0.8}
+	m.habits = b.plan.habits
 	sets(m)
 
 	for bone in b.bones {
@@ -156,7 +158,7 @@ start :: proc(m: ^Mover, w: ^physics.World, b: ^Body, first: u64, ground: V3, me
 	}
 	for &l in m.legs {
 		beside, deep := l.home - l.root, 0.84 * (m.tall + l.root.z - (l.home.z - low))
-		m.sweep = min(m.sweep, math.sqrt(max((0.985 * l.reach) * (0.985 * l.reach) - beside.y * beside.y - deep * deep, 0.0025)) - abs(beside.x), 0.8 * (m.tall + m.hips))
+		m.sweep = min(m.sweep, math.sqrt(max((m.habits.straight * l.reach) * (m.habits.straight * l.reach) - beside.y * beside.y - deep * deep, 0.0025)) - abs(beside.x), 0.8 * (m.tall + m.hips))
 	}
 	// And no further than its joints let it.
 	for &l in m.legs do for side in ([2]f64{-1, 1}) do for m.sweep > 0.05 {
@@ -282,9 +284,9 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	hip := m.tall + m.hips
 	beat := math.sqrt(hip / GRAVITY)          // seconds, what a leg of this length takes for everything
 
-	QUICKER, SLOWER :: 0.35, 0.45             // of a g
+	SLOWER :: 0.45                            // of a g
 	for &v, i in m.speed {
-		most := (QUICKER if abs(wish.speed[i]) > abs(v) else SLOWER) * GRAVITY * dt
+		most := (m.habits.gathers if abs(wish.speed[i]) > abs(v) else SLOWER) * GRAVITY * dt
 		v += clamp(wish.speed[i] - v, -most, most)
 	}
 	near := 0.25 * GRAVITY * beat * 2
@@ -296,10 +298,10 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	WALKS, RUNS := 0.40, 0.75
 	if !m.broad do WALKS, RUNS = 0.70, 0.90
 	runs := clamp(((going if m.broad else abs(m.speed.x)) / math.sqrt(GRAVITY * hip) - WALKS) / (RUNS - WALKS), 0, 1)
-	c.stays = min(math.lerp(f64(1.9), 0.7, runs) * beat, 2 * m.sweep / max(going, 0.01))
-	c.flies = max((math.lerp(f64(1.25), 0.85, runs) * beat - c.stays) / 2, -0.35 * c.stays)
+	c.stays = min(math.lerp(m.habits.stays[0], m.habits.stays[1], runs) * beat, 2 * m.sweep / max(going, 0.01))
+	c.flies = max((math.lerp(m.habits.swings[0], m.habits.swings[1], runs) * beat - c.stays) / 2, -0.35 * c.stays)
 	step := c.stays + c.flies
-	KEEPS :: 0.5         // the part of a wrong speed that a step takes away
+	KEEPS := m.habits.keeps
 	if m.goes do for wrong, i in ([2]f64{m.speed.x - c.going, m.speed.y - c.sideways}) do m.trim[i] = clamp(m.trim[i] + 0.06 * wrong * dt, -0.12 * hip, 0.12 * hip)
 	if m.goes && !m.broad && c.flies <= 0 do m.more = clamp(m.more + 0.3 * (m.speed.x - c.going) * dt, -0.5, 1)
 	c.gains.x = clamp(KEEPS * (m.speed.x - c.going) / step, -0.5 * GRAVITY, 0.4 * GRAVITY)
@@ -321,7 +323,7 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	for &l in m.legs {
 		beside := l.home - l.root
 		x := abs(beside.x) + far * math.lerp(f64(1), 0.75, c.walks)      // a walker's heel comes up behind: not as low as for flat feet. Tried; under it a walk of 1 m/s stumbles
-		c.high = min(c.high, math.sqrt(max((0.985 * l.reach) * (0.985 * l.reach) - beside.y * beside.y - x * x, 0.01)) - l.root.z + drop_of(&l))
+		c.high = min(c.high, math.sqrt(max((m.habits.straight * l.reach) * (m.habits.straight * l.reach) - beside.y * beside.y - x * x, 0.01)) - l.root.z + drop_of(&l))
 	}
 	m.stays, m.flies = c.stays, c.flies
 	return
@@ -570,14 +572,14 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	go_round(m, b, t, c, i, &goal, &pace, &time)
 	// Up on the way, then down.
 	whole := max(m.time[l.set] + time, dt)
-	if lifts := 0.55 * whole; time > lifts {
+	if lifts := m.habits.rises * whole; time > lifts {
 		half := time - lifts
 		// A walker lifts its feet just over what is there, a runner far. A step to an unusual place, aside or to other ground, goes with the
 		// knee well bent: such a leg is quicker and has room left.
 		odd := max(abs(linalg.dot(place, c.left) - l.home.y), abs(foot.left - foot.ground)) - 0.05 * m.tall
 		ahead := t.at + t.turn * foot.point + c.ahead * (0.15 * m.tall)
 		if hit, found := physics.ray(w, units({ahead.x, ahead.y, t.at.z}, metre), units({0, 0, -2 * m.tall}, metre), t.body); found do foot.over = max(foot.over, metres(hit.at, metre).z)
-		up := goal.z + max(foot.over - foot.ground, 0) + math.lerp(min(0.3, 0.1 + 0.08 * abs(c.going)), clamp(0.06 + 5 * odd / m.tall, 0.06, 0.2), c.walks) * (m.tall + m.hips)
+		up := goal.z + max(foot.over - foot.ground, 0) + math.lerp(min(0.3, 0.1 + 0.08 * abs(c.going)), clamp(m.habits.clears + 5 * odd / m.tall, m.habits.clears, 0.2), c.walks) * (m.tall + m.hips)
 		drive_foot(m, b, l, foot, to_body * goal, to_body * pace, to_body * V3{0, 0, 1}, up, max(half, dt), time, power, dt)
 	} else do drive_foot(m, b, l, foot, to_body * goal, to_body * pace, {}, 0, 0, time, power, dt)
 

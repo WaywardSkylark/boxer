@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package main
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "core:sync"
+import "core:thread"
+import "../../src/bodies"
+import "../../src/lib/physics"
+
+// Practice: a body from a file changes one or two of its habits a little, walks the same grounds from the same starts with and
+// without the change, and keeps what was better. Better is more speed for each joule a metre, with no more falls on any ground and
+// nothing gained that its drives did not give. It only learns to waste less: no habit makes a drive stronger.
+// After Kohl and Stone 2004, who let a robot dog compare slightly changed walks on the floor; here one change at a time.
+
+HABIT_COUNT :: 10
+HABIT_NAMES :: [HABIT_COUNT]string{"stays walking","stays running","swings walking","swings running","keeps","gathers","rolls","straight","rises","clears"}
+habit :: proc(h:^bodies.Habits,i:int)->^f64 {
+    switch i {
+    case 0: return &h.stays[0]
+    case 1: return &h.stays[1]
+    case 2: return &h.swings[0]
+    case 3: return &h.swings[1]
+    case 4: return &h.keeps
+    case 5: return &h.gathers
+    case 6: return &h.rolls
+    case 7: return &h.straight
+    case 8: return &h.rises
+    }
+    return &h.clears
+}
+// A habit stays within 0.6 and 1.5 of what everybody starts with, and below what makes no sense: a leg more than straight, a spot
+// off the sole, a foot that only comes down.
+within :: proc(i:int,v:f64)->f64 {
+    usual:=bodies.HABITS
+    most:=[HABIT_COUNT]f64{6=1,7=0.998,8=0.85}
+    high:=1.5*habit(&usual,i)^
+    if most[i]>0 do high=min(high,most[i])
+    return clamp(v,0.6*habit(&usual,i)^,high)
+}
+
+// Grounds it practises on. The others it meets only when it is judged, and there from starts it never practised.
+PRACTISED :: bit_set[Section]{.Level,.Up,.Wet,.Shoves}
+JUDGED_FROM :: 50 // the first start of the judging. Practice uses 0 to 39
+
+Ride :: struct {
+    using tried:Tried,
+    work,extra:f64, // joules its drives gave, and what it gained beyond them: above 0 is energy from nowhere
+    short:[bodies.TURNS]f64, // seconds each joint of a leg could not give what was asked
+}
+Batch :: struct { file:string, habits:bodies.Habits, kinds:[]Section, first,starts,sub:int, target,dt:f64, rides:[]Ride, next:int }
+
+rate :: proc(b:^Batch,count:int) {
+    b.next=0
+    b.rides=make([]Ride,len(b.kinds)*b.starts)
+    threads:=make([]^thread.Thread,count,context.temp_allocator)
+    for &t in threads do t=thread.create_and_start_with_data(b,proc(data:rawptr) {
+        b:=cast(^Batch)data
+        has :: proc(k:^Plan_Ride,w:^physics.World)->f64 {
+            s:=bodies.seen(&k.m,w,M)
+            return k.m.mass*((s.speed.x*s.speed.x+s.speed.y*s.speed.y+s.speed.z*s.speed.z)/2+bodies.GRAVITY*s.at.z)
+        }
+        for {
+            i:=sync.atomic_add(&b.next,1)
+            if i>=len(b.rides) do return
+            kind,start:=b.kinds[i/b.starts],b.first+i%b.starts
+            w:physics.World
+            check(physics.init(&w,{gravity={0,0,-9.8*M},metre=M,sub_steps=b.sub})==.None,"world")
+            defer physics.destroy(&w)
+            line,from,to:=lay(&w,kind,b.target,start)
+            k:=new(Plan_Ride)
+            defer { bodies.destroy(&k.b); free(k) }
+            k.habits=b.habits
+            body:=ready_plan(k,&w,b.file,kind,from,to,b.target,start,b.dt)
+            had,book:=has(k,&w),k.m.book
+            r:=&b.rides[i]
+            r.tried=judge(&body,&w,kind,line,from,to,1,b.dt)
+            now:=k.m.book
+            r.work=now.work-book.work
+            r.extra=has(k,&w)-had-(r.work-(now.taken-book.taken)+(now.springs-book.springs))
+            r.short=k.m.weakest
+            free_all(context.temp_allocator)
+        }
+    })
+    for t in threads do thread.destroy(t)
+}
+
+Sum :: struct { runs,through:int, metres,seconds,joules,work,extra:f64 }
+sum_of :: proc(rides:[]Ride)->(s:Sum) {
+    for r in rides {
+        s.runs+=1
+        if r.end==.Through do s.through+=1
+        s.metres,s.seconds,s.joules=s.metres+r.metres,s.seconds+r.seconds,s.joules+r.joules
+        s.work,s.extra=s.work+r.work,s.extra+max(r.extra,0)
+    }
+    return
+}
+speed_of :: proc(s:Sum)->f64 { return s.metres/max(s.seconds,1e-9) }
+cost_of :: proc(s:Sum)->f64 { return s.joules/max(s.metres,1e-9) } // joules a metre
+// Metres a second for each joule a metre: one percent faster counts as one percent cheaper.
+worth_of :: proc(s:Sum)->f64 { return speed_of(s)/max(cost_of(s),1e-9) }
+
+// Is the tried one better than the kept one, ridden from the same starts? Gives why not.
+better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
+    for kind,i in kept.kinds {
+        a,b:=sum_of(kept.rides[i*kept.starts:][:kept.starts]),sum_of(tried.rides[i*kept.starts:][:kept.starts])
+        names:=NAMES
+        if b.through<a.through do return false,fmt.tprintf("falls more on %s",names[kind])
+    }
+    a,b:=sum_of(kept.rides),sum_of(tried.rides)
+    if b.extra>0.05*b.work do return false,fmt.tprintf("%.0f J from nowhere, of %.0f J worked",b.extra,b.work)
+    if !(worth_of(b)>worth_of(a)*(1+margin)) do return false,"no better"
+    return true,""
+}
+
+table :: proc(title:string,b:^Batch) {
+    fmt.printf("%s\n%-22s through | m/s   | J/m    | from nowhere\n",title,"ground")
+    names:=NAMES
+    for kind,i in b.kinds {
+        s:=sum_of(b.rides[i*b.starts:][:b.starts])
+        fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %% of the work%s\n",names[kind],s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9),"" if kind in PRACTISED else "   (never practised)")
+    }
+    s:=sum_of(b.rides)
+    fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %%\n","all of it",s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9))
+}
+
+habits_line :: proc(h:bodies.Habits)->string {
+    return fmt.tprintf("habits: {{stays: [%.4f, %.4f], swings: [%.4f, %.4f], keeps: %.4f, gathers: %.4f, rolls: %.4f, straight: %.4f, rises: %.4f, clears: %.4f}},",
+        h.stays[0],h.stays[1],h.swings[0],h.swings[1],h.keeps,h.gathers,h.rolls,h.straight,h.rises,h.clears)
+}
+// The body's text again, with these habits in it: a body like any other for `track try` and `track course`.
+with_habits :: proc(text:string,h:bodies.Habits)->(out:string,ok:bool) {
+    b:=strings.builder_make(context.temp_allocator)
+    lines:=strings.split_lines(strings.trim_right_space(text),context.temp_allocator)
+    if strings.trim_space(lines[len(lines)-1])!="}" do return
+    for line,i in lines {
+        if strings.has_prefix(strings.trim_space(line),"habits:") do continue // the ones it came with
+        if i==len(lines)-1 do fmt.sbprintf(&b,"\t%s\n",habits_line(h))
+        fmt.sbprintf(&b,"%s\n",line)
+    }
+    return strings.to_string(b),true
+}
+write_body :: proc(from,to:string,h:bodies.Habits) {
+    text,err:=os.read_entire_file(from,context.temp_allocator)
+    check(err==nil,"can't read",from)
+    out,ok:=with_habits(string(text),h)
+    check(ok,"the file must end with a line that is only }")
+    check(os.write_entire_file(to,transmute([]u8)out)==nil,"can't write",to)
+}
+
+PRACTICE_USAGE :: "usage: track practice|spread FILE.json5 [target=1.4] [rounds=30] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
+
+run_practice :: proc(args:[]string,spread:bool) {
+    check(len(args)>0 && strings.has_suffix(args[0],".json5"),PRACTICE_USAGE)
+    file:=args[0]
+    target,step,margin,hz:=1.4,0.05,0.01,240.0
+    rounds,starts,every,sub,count:=30,4,10,4,2
+    seed:=u64(1)
+    slash:=max(strings.last_index_byte(file,'/'),strings.last_index_byte(file,'\\'))
+    name:=strings.trim_suffix(file[slash+1:],".json5")
+    out,log:=fmt.aprintf("build/%s-practised.json5",name),fmt.aprintf("build/%s-practice.csv",name)
+    for s in args[1:] {
+        key,_,value:=strings.partition(s,"=")
+        n,ok:=strconv.parse_f64(value)
+        whole:=ok && n>=0 && n==math.floor(n)
+        switch key {
+        case "target": check(ok && n>0 && n<=80,"expected 0 < target <= 80 m/s"); target=n
+        case "step": check(ok && n>0 && n<=0.3,"expected 0 < step <= 0.3, the part a habit is changed by"); step=n
+        case "margin": check(ok && n>=0 && n<1,"expected 0 <= margin < 1"); margin=n
+        case "hz": check(ok && n>=20 && n<=960,"expected 20 to 960 Hz"); hz=n
+        case "rounds": check(whole && n<=100000,"expected rounds from 0 to 100000"); rounds=int(n)
+        case "starts": check(whole && n>=1 && n<=10,"expected 1 to 10 starts"); starts=int(n)
+        case "judge": check(whole && n>=1,"expected judge=N, every N rounds"); every=int(n)
+        case "sub": check(whole && n>=1 && n<=64,"expected sub from 1 to 64"); sub=int(n)
+        case "threads": check(whole && n>=1 && n<=64,"expected threads from 1 to 64"); count=int(n)
+        case "seed": check(whole,"expected a whole seed"); seed=u64(n)
+        case "out": check(strings.has_suffix(value,".json5"),"out= must end in .json5"); out=value
+        case "log": log=value
+        case: check(false,PRACTICE_USAGE)
+        }
+    }
+    // What it comes with.
+    kept:bodies.Habits
+    {
+        b:bodies.Body
+        text,err:=os.read_entire_file(file,context.temp_allocator)
+        check(err==nil,"can't read",file)
+        problem:=bodies.read(&b,text)
+        check(problem.text=="",file,problem.text)
+        kept=b.plan.habits
+        bodies.destroy(&b)
+    }
+    all,some:[dynamic]Section
+    for k in Section {
+        append(&all,k)
+        if k in PRACTISED do append(&some,k)
+    }
+    dt:=1/hz
+    judged:=Batch{file=file,habits=kept,kinds=all[:],first=JUDGED_FROM,starts=starts,sub=sub,target=target,dt=dt}
+
+    if spread {
+        // Today's walk from other starts each time: how much the numbers differ with nothing changed.
+        fmt.printf("%s asked for %.2f m/s, %d starts a ground, %.0f Hz\nstarts    through | m/s    | J/m    | m/s for each J/m\n",file,target,starts,hz)
+        sets:=max(rounds,2)
+        worth,fast,cheap:=make([]f64,sets),make([]f64,sets),make([]f64,sets)
+        for n in 0..<sets {
+            b:=Batch{file=file,habits=kept,kinds=some[:],first=(n*starts)%40,starts=starts,sub=sub,target=target,dt=dt}
+            rate(&b,count)
+            s:=sum_of(b.rides)
+            worth[n],fast[n],cheap[n]=worth_of(s),speed_of(s),cost_of(s)
+            fmt.printf("%2d to %2d  %3d / %d | %6.3f | %6.1f | %.5f\n",b.first,b.first+starts-1,s.through,s.runs,fast[n],cheap[n],worth[n])
+            delete(b.rides)
+        }
+        units:=[3]string{"m/s","J/m","m/s for each J/m"}
+        for list,i in ([3][]f64{fast,cheap,worth}) {
+            mean,sd,low,high:=0.0,0.0,list[0],list[0]
+            for v in list do mean,low,high=mean+v/f64(sets),min(low,v),max(high,v)
+            for v in list do sd+=(v-mean)*(v-mean)/f64(sets-1)
+            fmt.printf("%-18s mean %.5g, from %.5g to %.5g, spread (standard deviation) %.2f %% of the mean\n",units[i],mean,low,high,100*math.sqrt(sd)/mean)
+        }
+        rate(&judged,count)
+        table(fmt.tprintf("judging grounds, starts %d to %d",JUDGED_FROM,JUDGED_FROM+starts-1),&judged)
+        return
+    }
+
+    dice:=seed*7919+17
+    roll :: proc(dice:^u64)->f64 {
+        dice^=dice^*6364136223846793005+1442695040888963407
+        return f64(u32((dice^~(dice^>>31))>>40))/(1<<24)
+    }
+    fresh:=!os.exists(log)
+    record,opened:=os.open(log,{.Write,.Create,.Append})
+    check(opened==nil,"can't write",log)
+    defer os.close(record)
+    if fresh do fmt.fprintln(record,"round,changed,kept,speed,cost,worth,through,judged_speed,judged_cost,judged_through")
+    rate(&judged,count)
+    before:=judged
+    table("before, on the judging grounds",&before)
+    first:=sum_of(before.rides)
+    fmt.fprintf(record,"0,,,,,,,%.4f,%.2f,%d\n",speed_of(first),cost_of(first),first.through)
+    again,way:=-1,0.0 // what was kept last is tried once more, the same way
+    names:=HABIT_NAMES
+    for round in 1..=rounds {
+        tried:=kept
+        changed:=strings.builder_make(context.temp_allocator)
+        which,sign:=again,way
+        for n in 0..<(1 if again>=0 || roll(&dice)<0.5 else 2) {
+            if which<0 do which,sign=int(roll(&dice)*HABIT_COUNT)%HABIT_COUNT,(1 if roll(&dice)<0.5 else -1)
+            p:=habit(&tried,which)
+            p^=within(which,p^*(1+sign*step))
+            fmt.sbprintf(&changed,"%s%s %s",(" and " if n>0 else ""),names[which],("up" if sign>0 else "down"))
+            again,way=which,sign
+            which=-1
+        }
+        a:=Batch{file=file,habits=kept,kinds=some[:],first=((round-1)*starts)%40,starts=starts,sub=sub,target=target,dt=dt}
+        b:=a
+        b.habits=tried
+        rate(&a,count)
+        rate(&b,count)
+        yes,why:=better(&a,&b,margin)
+        sa,sb:=sum_of(a.rides),sum_of(b.rides)
+        fmt.printf("%3d %-44s %5.2f m/s %6.0f J/m, was %5.2f and %6.0f: %s\n",round,strings.to_string(changed),speed_of(sb),cost_of(sb),speed_of(sa),cost_of(sa),("kept" if yes else why))
+        if yes do kept=tried
+        else do again=-1
+        now:=sb if yes else sa
+        fmt.fprintf(record,"%d,%s,%v,%.4f,%.2f,%.6f,%d",round,strings.to_string(changed),yes,speed_of(now),cost_of(now),worth_of(now),now.through)
+        delete(a.rides)
+        delete(b.rides)
+        if round%every==0 || round==rounds {
+            delete(judged.rides)
+            judged.habits=kept
+            rate(&judged,count)
+            s:=sum_of(judged.rides)
+            fmt.fprintf(record,",%.4f,%.2f,%d",speed_of(s),cost_of(s),s.through)
+        }
+        fmt.fprintln(record)
+        write_body(file,out,kept) // each round: it may be stopped at any time, and goes on from this file
+        free_all(context.temp_allocator)
+    }
+    table("after, on the judging grounds",&judged)
+    // What holds it back now: the joints that could not give what was asked, on the level.
+    b:bodies.Body
+    text,_:=os.read_entire_file(file,context.temp_allocator)
+    bodies.read(&b,text)
+    short:[bodies.TURNS]f64
+    seconds:=0.0
+    for r,i in judged.rides do if judged.kinds[i/judged.starts]==.Level {
+        seconds+=r.seconds
+        for v,k in r.short do short[k]+=v
+    }
+    fmt.printf("on the level, of %.0f s: ",seconds)
+    any:=false
+    for v,k in short do if v>0.02*seconds {
+        fmt.printf("joint %d of a leg was short for %.1f s; ",k+1,v)
+        any=true
+    }
+    fmt.println("" if any else "no joint was short for long: balance, grip or the habits' limits decide")
+    for r,i in judged.rides do if r.end!=.Through {
+        names:=NAMES
+        fmt.printf("  %s, start %d: %v after %.0f m%s%s\n",names[judged.kinds[i/judged.starts]],JUDGED_FROM+i%judged.starts,r.end,r.at,(", " if r.why!="" else ""),r.why)
+    }
+    fmt.printf("%s\nwritten to %s; `track try %s speed=%.1f` says which joint gives out first\n",habits_line(kept),out,out,target)
+}

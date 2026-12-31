@@ -13,6 +13,8 @@ Plan_Ride :: struct {
     m:bodies.Mover,
     target:f64,
     wet:[2]f64, // metres along the line, from and to
+    habits:Maybe(bodies.Habits), // for practice: these, not the file's. A body that can't stand with them is `down`, the run goes on
+    down:bool,
 }
 
 ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,to,target:f64,start:int,dt:f64)->Judged {
@@ -20,12 +22,18 @@ ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,t
     check(err==nil,"can't read",file,err)
     problem:=bodies.read(&k.b,text)
     check(problem.text=="",file,problem.text)
+    tried,practising:=k.habits.?
+    if practising do k.b.plan.habits=tried
     problem=bodies.start(&k.m,w,&k.b,FIRST,{},M)
     check(problem.text=="",file,problem.text)
     k.target=target
     if kind==.Wet do k.wet={from,to}
     k.m.grip=DRY
-    for _ in 0..<int(1/dt)+7*start do check(moves(k,w,{},dt),"it can't stand")
+    for _ in 0..<int(1/dt)+7*start do if !moves(k,w,{},dt) || (practising && k.m.fallen) {
+        check(practising,"it can't stand")
+        k.down=true
+        break
+    }
     return {
         data=k,
         front=bodies.seen(&k.m,w,M).front,
@@ -45,7 +53,7 @@ ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,t
                 bodies.bones_now(&k.m,w,&k.b,drawn,M)
                 why=how_it_fell(drawn[0],k.m.tall)
             }
-            return {s.at,s.speed,s.stored,s.fallen,why}
+            return {s.at,s.speed,s.stored,s.fallen || k.down,why}
         },
         shove=proc(data:rawptr,w:^physics.World,faster:[3]f64) {
             k:=cast(^Plan_Ride)data

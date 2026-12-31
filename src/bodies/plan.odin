@@ -24,6 +24,7 @@ Plan :: struct {
 	parts:  []Part,
 	drives: []Drive,
 	balance: Nature,         // how it catches itself. What is left out is as in NATURE
+	habits: Habits,          // how it steps. What is left out is as in HABITS
 }
 Source :: struct {
 	kind:   Source_Kind,
@@ -118,6 +119,7 @@ read :: proc(b: ^Body, text: []byte, allocator := context.allocator) -> (problem
 	if wrong != nil do return say("the text can't be read: %v", wrong)
 	if stranger, where_ := unknown(tree, type_info_of(Plan), "the plan"); stranger != "" do return say("%s: there is no field \"%s\"", where_, stranger)
 	b.plan.balance = NATURE
+	b.plan.habits = HABITS
 	if err := json.unmarshal(text, &b.plan, .JSON5); err != nil do return say("a value has the wrong kind: %v", err)
 	if fields, ok := tree.(json.Object); ok && "pace" not_in fields do b.plan.pace = 1.4
 	if !(b.plan.pace > 0) || math.is_inf(b.plan.pace) do return say("pace must be a positive finite speed")

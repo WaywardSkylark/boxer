@@ -99,6 +99,22 @@ Shoved out of its walk a two-legged body catches itself: the foot in the air com
 
 `tools/balance` measures it: the hardest shove survived from each side at five moments of the step. A catch with one leg through the other doesn't count.
 
+## Habits
+How a body steps, as far as that is habit and not build. The plan may have `habits: {stays: [2.0, 0.7]}`; what is left out stays as it is here. No habit makes a drive stronger: they change how much of the body is used.
+
+| Field | | |
+|---|---|---|
+| `stays` | 1.9, 0.7 | how long a foot stands, walking and running, in the time a leg of its length takes for everything |
+| `swings` | 1.25, 0.85 | that and twice its time in the air: from a foot's coming down to the other's leaving |
+| `keeps` | 0.5 | the part of a wrong speed that one step takes away |
+| `gathers` | 0.35 | how fast it gets faster, of a g |
+| `rolls` | 0.8 | how much of the sole's length and width the carrying spot uses |
+| `straight` | 0.985 | how far a leg stretches, of its reach |
+| `rises` | 0.55 | the part of a foot's way through the air after which it has been up and comes down |
+| `clears` | 0.06 | how high a walker lifts its feet, in hip heights |
+
+`build/track practice FILE.json5` finds better ones by trying (tools/track/README.md).
+
 ## Try it
 ```sh
 mkdir -p build && odin build tools/track -o:speed -out:build/track
