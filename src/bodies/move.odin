@@ -39,6 +39,7 @@ Foot :: struct {
 	weak:   f64,         // the part of the wanted push it could give
 	turning: V3,         // what the limb turns with about the trunk's centre, newton metre seconds
 	swung:  bool,        // it was in the air the step before
+	along:  V3,          // the speed that friction has brought its hold to, in the world, level
 }
 Book :: struct {
 	work:   f64,         // joules the drives gave
@@ -244,6 +245,19 @@ stand_on :: proc(w: ^physics.World, foot: ^Foot, on: physics.Handle, at: V3, met
 	place, _ := physics.place_of(w, on)
 	foot.on, foot.stands = on, true
 	foot.hold = metres(linalg.quaternion128_mul_vector3(conj(place.turn), units(at, metre) - place.at), metre)
+	moves, _ := physics.speed_at(w, on, units(at, metre))
+	foot.along = metres({moves.x, moves.y, 0}, metre)
+}
+// Does the ground run away from under a foot? Friction pulls the hold along, by no more than `pulls`, metres a second squared: a stone
+// kicked out from under it is soon ahead of that. A deck or a lift is not, however fast it goes.
+@(private)
+runs_away :: proc "contextless" (foot: ^Foot, ground: V3, pulls, dt: f64) -> bool {
+	SLIPS :: 0.5         // metres a second
+	way := V3{ground.x, ground.y, 0} - foot.along
+	ahead := linalg.length(way)
+	if ahead <= pulls * dt { foot.along += way; return false }
+	foot.along += way * (pulls * dt / ahead)
+	return ahead - pulls * dt > SLIPS
 }
 @(private)
 held_at :: proc(w: ^physics.World, foot: ^Foot, metre: f32) -> (at, speed: V3, ok: bool) {
@@ -724,7 +738,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		was, heel := foot.angles, foot.heel
 		off: f64
 		shapes[i], off = plant(b, l, &foot, to_body)
-		if off > 0.03 * l.reach + 0.01 {
+		if runs := runs_away(&foot, speed, 0.95 * math.sqrt(l.grip * m.grip) * GRAVITY + l.claws / m.mass, dt); runs || off > 0.03 * l.reach + 0.01 {
 			// No hold: the leg goes on as it went. The way to where the hold should be was on paper only, no drive gave that speed.
 			foot.angles, foot.heel, foot.point = was, heel, shape_of(b, l, was).home
 			foot.stands = false

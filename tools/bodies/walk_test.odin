@@ -210,3 +210,58 @@ a_foot_that_loses_its_hold_is_not_thrown :: proc(t: ^testing.T) {
 	testing.expect_value(t, foot.angles, was)
 	testing.expectf(t, linalg.length(foot.speed) < 0.5, "%.1f m/s", linalg.length(foot.speed))
 }
+
+// Both feet on a block of their own, which goes `goes` metres a second from the start and `then` after a quarter of a second.
+stands_on :: proc(t: ^testing.T, goes, then: [3]f32, steps: int) -> (held: [2]bool, speeds: [2]f64) {
+	b: bodies.Body
+	problem := bodies.read(&b, transmute([]byte)HUMAN)
+	defer bodies.destroy(&b)
+	testing.expect_value(t, problem.text, "")
+	w: physics.World
+	_ = physics.init(&w, {gravity = {0, 0, -9.8 * M}, metre = M, sub_steps = 2})
+	defer physics.destroy(&w)
+	block := [?]physics.Shape{{solid = physics.Box{{10 * M, 5 * M, M}}, place = physics.HERE, friction = 0.8}}
+	for side, i in ([2]f32{5, -5}) {
+		on, _ := physics.create(&w, {number = u64(1 + i), kind = .Driven, place = {at = {0, side * M, -M}, turn = 1}, shapes = block[:]})
+		_ = physics.set_motion(&w, on, goes * M, 0)
+	}
+	m: bodies.Mover
+	problem = bodies.start(&m, &w, &b, 100, 0, M)
+	testing.expect_value(t, problem.text, "")
+	trunk, _ := physics.find(&w, 100)
+	_ = physics.set_motion(&w, trunk, goes * M, 0)
+	// It wants to go as fast as what it stands on: so it stands on that.
+	wish := bodies.Wish{speed = {f64(goes.x), 0}}
+	for n in 0 ..< 60 + steps {
+		if n == 60 {
+			for foot in m.feet do testing.expect(t, foot.stands)
+			under, _ := physics.find(&w, 1)
+			_ = physics.set_motion(&w, under, then * M, 0)
+		}
+		bodies.step(&m, &w, &b, wish, 1.0 / 240, M)
+		_ = physics.step(&w, 1.0 / 240)
+		free_all(context.temp_allocator)
+	}
+	for foot, i in m.feet do held[i], speeds[i] = foot.stands, linalg.length(foot.speed)
+	return
+}
+
+// A stone that shoots out from under a foot doesn't take the leg along.
+@(test)
+a_foot_lets_go_of_what_shoots_away :: proc(t: ^testing.T) {
+	held, speeds := stands_on(t, 0, {8, 0, 0}, 1)
+	testing.expect(t, held != {true, true} && held != {false, false}, "the foot on the block that shot away lets go, the other stands")
+	for speed in speeds do testing.expectf(t, speed < 0.5, "%.1f m/s", speed)
+}
+
+@(test)
+a_foot_keeps_a_lift :: proc(t: ^testing.T) {
+	held, _ := stands_on(t, {0, 0, 1}, {0, 0, 1}, 60)
+	testing.expect_value(t, held, [2]bool{true, true})
+}
+
+@(test)
+a_foot_keeps_a_moving_deck :: proc(t: ^testing.T) {
+	held, _ := stands_on(t, {3, 0, 0}, {3, 0, 0}, 1)
+	testing.expect_value(t, held, [2]bool{true, true})
+}
