@@ -45,6 +45,7 @@ main :: proc() {
     if os.args[1]=="practice" { run_practice(os.args[2:],.Practice); return }
     if os.args[1]=="spread" { run_practice(os.args[2:],.Spread); return }
     if os.args[1]=="judge" { run_practice(os.args[2:],.Judge); return }
+    if os.args[1]=="remember" { run_remember(os.args[2:]); return }
     how:=How{machine=os.args[1],target=13.5,stick=1,grip=0.8,hz=60,sub=4}
     starts,count:=12,2
     courses:[dynamic]Course

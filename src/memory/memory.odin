@@ -193,6 +193,7 @@ load :: proc "contextless" (m: ^Mind, from: []u8) -> Problem {
 		c := &new.contexts[i]
 		c.used = true
 		for &k in c.key do k = u32(take(from, &at, 4))
+		for other in new.contexts[:i] do if other.key == c.key do return .Damaged      // the same circumstances twice
 		c.met = take(from, &at, 8)
 		count := take(from, &at, 4)
 		if count > KEPT do return .Damaged
@@ -201,6 +202,7 @@ load :: proc "contextless" (m: ^Mind, from: []u8) -> Problem {
 			e.id = take(from, &at, 8)
 			e.tick = take(from, &at, 8)
 			e.happened = take(from, &at, 1) != 0
+			if e.id > new.last do return .Damaged      // an event it says it never took
 		}
 	}
 	if at > len(from) do return .Too_Short

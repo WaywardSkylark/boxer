@@ -13,13 +13,24 @@ Plan_Ride :: struct {
     m:bodies.Mover,
     target:f64,
     wet:[2]f64, // metres along the line, from and to
+    text:[]byte, // the body's text, when it is not to be read from the file
     habits:Maybe(bodies.Habits), // for practice: these, not the file's. A body that can't stand with them is `down`, the run goes on
     down:bool,
+    believes:f64, // the grip it thinks the ground has. 0: it knows, as on the course
+    warned:bool, // it expects the wet part: from `early` metres before it, it goes no faster than `slow` (0: as asked) and steps by `careful`
+    slow,early:f64,
+    careful:Maybe(bodies.Habits),
+    slippery:f64, // the grip of the wet part. 0: SLIPPERY
+    skid:f64, // what its feet asked of the wet part and did not get, newton seconds
 }
 
 ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,to,target:f64,start:int,dt:f64)->Judged {
-    text,err:=os.read_entire_file(file,context.temp_allocator)
-    check(err==nil,"can't read",file,err)
+    text:=k.text
+    if text==nil {
+        err:os.Error
+        text,err=os.read_entire_file(file,context.temp_allocator)
+        check(err==nil,"can't read",file,err)
+    }
     problem:=bodies.read(&k.b,text)
     check(problem.text=="",file,problem.text)
     tried,practising:=k.habits.?
@@ -41,8 +52,18 @@ ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,t
             k:=cast(^Plan_Ride)data
             s:=bodies.seen(&k.m,w,M)
             _,along:=where_on(line,s.at.xy)
-            k.m.grip=SLIPPERY if along>=k.wet[0] && along<k.wet[1] else DRY
-            return moves(k,w,follows(line,s,along,stick*k.target),dt)
+            k.m.grip=(k.slippery if k.slippery>0 else SLIPPERY) if along>=k.wet[0] && along<k.wet[1] else DRY
+            speed:=stick*k.target
+            before:=k.m.skids
+            defer if along>=k.wet[0] && along<k.wet[1] do k.skid+=k.m.skids-before
+            k.m.trusts=k.believes
+            k.m.habits=k.b.plan.habits
+            if k.warned && along>=k.wet[0]-k.early && along<k.wet[1] {
+                k.m.trusts=k.m.grip
+                if k.slow>0 do speed=min(speed,k.slow)
+                if h,ok:=k.careful.?;ok do k.m.habits=h
+            }
+            return moves(k,w,follows(line,s,along,speed),dt)
         },
         see=proc(data:rawptr,w:^physics.World)->Seen {
             k:=cast(^Plan_Ride)data

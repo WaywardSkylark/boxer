@@ -83,6 +83,8 @@ Mover :: struct {
 	trim:    [2]f64,     // metres, learned: feet further back or to the side keep the speed
 	energy:  f64,
 	grip:    f64,        // of the ground. The caller says it
+	trusts:  f64,        // the grip it plans its turns with. 0: the ground's own, as if it always knew
+	skids:   f64,        // newton seconds along the ground that its feet asked for and the ground did not hold
 	floor:   f64,        // the height of the ground under the trunk, of the plane through the feet
 	slope:   [2]f64,     // of that plane, along x and y of the world
 	climbs:  f64,        // metres a second, how fast that height changes for the trunk
@@ -305,7 +307,7 @@ course_of :: proc(m: ^Mover, t: ^Trunk, wish: Wish, dt: f64) -> (c: Course) {
 	if m.goes do for wrong, i in ([2]f64{m.speed.x - c.going, m.speed.y - c.sideways}) do m.trim[i] = clamp(m.trim[i] + 0.06 * wrong * dt, -0.12 * hip, 0.12 * hip)
 	if m.goes && !m.broad && c.flies <= 0 do m.more = clamp(m.more + 0.3 * (m.speed.x - c.going) * dt, -0.5, 1)
 	c.gains.x = clamp(KEEPS * (m.speed.x - c.going) / step, -0.5 * GRAVITY, 0.4 * GRAVITY)
-	pulls := 0.5 * GRAVITY * min(m.grip, 1)
+	pulls := 0.5 * GRAVITY * min(m.trusts if m.trusts > 0 else m.grip, 1)
 	c.turns = clamp(wish.turn, -pulls / max(going, 1), pulls / max(going, 1))
 	c.gains.y = c.going * c.turns
 	tall := m.tall + m.centre.z
@@ -827,7 +829,10 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 		grip := 0.95 * math.sqrt(l.grip * m.grip)
 		for &p in points[:count] do if p.leg == i && !p.off {
 			level := V3{p.push.x, p.push.y, 0}
-			if size, most := linalg.length(level), grip * p.push.z + l.claws / f64(l.soles); size > most do p.push = level * (most / size) + {0, 0, p.push.z}
+			if size, most := linalg.length(level), grip * p.push.z + l.claws / f64(l.soles); size > most {
+				m.skids += (size - most) * dt
+				p.push = level * (most / size) + {0, 0, p.push.z}
+			}
 			j := ways(l, &shapes[i], to_body * (p.at - t.at))
 			for k in 0 ..< l.count do torques[k] -= linalg.dot(t.turn * j[k], p.push)
 			sum += p.push

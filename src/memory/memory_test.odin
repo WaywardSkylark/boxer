@@ -122,6 +122,29 @@ it_keeps_so_much_and_no_more :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_damaged_file_is_refused :: proc(t: ^testing.T) {
+	m := start()
+	learn(&m, HERE, 1, 10, true)
+	learn(&m, Key{2, 0, 0, 0, 0, 0}, 2, 11, false)
+	bytes: [256]u8
+	size := save(&m, bytes[:])
+	kept := new(Mind)
+	defer free(kept)
+	learn(kept, HERE, 77, 1, true)
+	// Byte 28 begins the first key, 28 + 24 + 8 + 4 its first event's number; the second context begins 17 bytes after that.
+	second := 28 + 24 + 8 + 4 + 17
+	same := bytes
+	copy(same[second:], same[28:][:24])
+	testing.expect_value(t, load(kept, same[:size]), Problem.Damaged)       // the same key twice
+	late := bytes
+	late[28 + 24 + 8 + 4] = 200
+	testing.expect_value(t, load(kept, late[:size]), Problem.Damaged)       // an event numbered above the last taken
+	testing.expect_value(t, kept.last, 77)
+	testing.expect_value(t, load(kept, bytes[:size]), Problem.None)
+	testing.expect_value(t, kept.last, 2)
+}
+
+@(test)
 the_same_age_goes_by_the_smaller_key :: proc(t: ^testing.T) {
 	m := start()
 	for i in 0 ..< CONTEXTS do learn(&m, Key{u32(CONTEXTS - i), 0, 0, 0, 0, 0}, u64(i + 1), 50, true)     // all met at the same tick

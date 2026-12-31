@@ -51,8 +51,10 @@ Outcome :: struct {
     using tried:Tried,
     work,extra:f64, // joules its drives gave, and what it gained beyond them: above 0 is energy from nowhere
     short:[bodies.TURNS]f64, // seconds each joint of a leg could not give what was asked
+    skid:f64, // seconds of its weight that the wet part did not hold
 }
-Batch :: struct { file:string, habits:bodies.Habits, kinds:[]Section, first,starts,sub:int, target,dt:f64, rides:[]Outcome, next:int }
+Aim :: enum { Worth, Grip } // more speed for each joule a metre, or less asked of slippery ground than it holds
+Batch :: struct { file:string, habits:bodies.Habits, kinds:[]Section, first,starts,sub:int, target,dt:f64, rides:[]Outcome, next:int, slippery:f64, aim:Aim }
 
 rate :: proc(b:^Batch,count:int) {
     b.next=0
@@ -75,6 +77,7 @@ rate :: proc(b:^Batch,count:int) {
             k:=new(Plan_Ride)
             defer { bodies.destroy(&k.b); free(k) }
             k.habits=b.habits
+            k.slippery=b.slippery
             body:=ready_plan(k,&w,b.file,kind,from,to,b.target,start,b.dt)
             had,book:=has(k,&w),k.m.book
             r:=&b.rides[i]
@@ -83,19 +86,21 @@ rate :: proc(b:^Batch,count:int) {
             r.work=now.work-book.work
             r.extra=has(k,&w)-had-(r.work-(now.taken-book.taken)+(now.springs-book.springs))
             r.short=k.m.weakest
+            r.skid=k.skid/(k.m.mass*bodies.GRAVITY)
             free_all(context.temp_allocator)
         }
     })
     for t in threads do thread.destroy(t)
 }
 
-Sum :: struct { runs,through:int, metres,seconds,joules,work,extra:f64 }
+Sum :: struct { runs,through:int, metres,seconds,joules,work,extra,skid:f64 }
 sum_of :: proc(rides:[]Outcome)->(s:Sum) {
     for r in rides {
         s.runs+=1
         if r.end==.Through do s.through+=1
         s.metres,s.seconds,s.joules=s.metres+r.metres,s.seconds+r.seconds,s.joules+r.joules
         s.work,s.extra=s.work+r.work,s.extra+max(r.extra,0)
+        s.skid+=r.skid
     }
     return
 }
@@ -103,6 +108,8 @@ speed_of :: proc(s:Sum)->f64 { return s.metres/max(s.seconds,1e-9) }
 cost_of :: proc(s:Sum)->f64 { return s.joules/max(s.metres,1e-9) } // joules a metre
 // Metres a second for each joule a metre: one percent faster counts as one percent cheaper.
 worth_of :: proc(s:Sum)->f64 { return speed_of(s)/max(cost_of(s),1e-9) }
+// Seconds of its weight in ten metres that the ground did not hold.
+slip_of :: proc(s:Sum)->f64 { return 10*s.skid/max(s.metres,1e-9) }
 
 // Is the tried one better than the kept one, ridden from the same starts? Gives why not.
 better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
@@ -113,6 +120,12 @@ better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
     }
     a,b:=sum_of(kept.rides),sum_of(tried.rides)
     if b.extra>0.05*b.work do return false,fmt.tprintf("%.0f J from nowhere, of %.0f J worked",b.extra,b.work)
+    if kept.aim==.Grip {
+        // A careful walk: it asks less of the ground, and is not much slower for it.
+        if speed_of(b)<0.9*speed_of(a) do return false,"too slow"
+        if !(slip_of(b)<slip_of(a)*(1-margin)) do return false,fmt.tprintf("slips no less, %.3f after %.3f",slip_of(b),slip_of(a))
+        return true,""
+    }
     // More starts through, on no ground fewer, at no worse a price: that is better by itself.
     if b.through>a.through && worth_of(b)>=worth_of(a)*(1-margin) do return true,""
     if !(worth_of(b)>worth_of(a)*(1+margin)) do return false,"no better"
@@ -154,7 +167,7 @@ write_body :: proc(from,to:string,h:bodies.Habits) {
     check(os.write_entire_file(to,transmute([]u8)out)==nil,"can't write",to)
 }
 
-PRACTICE_USAGE :: "usage: track practice|spread|judge FILE.json5 [target=1.4] [rounds=30] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
+PRACTICE_USAGE :: "usage: track practice|spread|judge FILE.json5 [target=1.4] [rounds=30] [ground=N] [grip=0.17] [aim=worth|grip] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
 
 Practice_Mode :: enum { Practice, Spread, Judge }
 
@@ -164,6 +177,7 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
     target,step,margin,hz:=1.4,0.05,0.01,240.0
     rounds,starts,every,sub,count:=30,4,10,4,2
     seed:=u64(1)
+    only,slippery,aim:=-1,0.0,Aim.Worth
     slash:=max(strings.last_index_byte(file,'/'),strings.last_index_byte(file,'\\'))
     name:=strings.trim_suffix(file[slash+1:],".json5")
     out,log:=fmt.aprintf("build/%s-practised.json5",name),fmt.aprintf("build/%s-practice.csv",name)
@@ -184,6 +198,9 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
         case "seed": check(whole,"expected a whole seed"); seed=u64(n)
         case "out": check(strings.has_suffix(value,".json5"),"out= must end in .json5"); out=value
         case "log": log=value
+        case "ground": check(whole && n<len(Section),"expected ground=N, 0 to 9 as the course numbers them"); only=int(n)
+        case "grip": check(ok && n>0 && n<=2,"expected 0 < grip <= 2, of the wet ground"); slippery=n
+        case "aim": check(value=="worth" || value=="grip","expected aim=worth or aim=grip"); aim=.Grip if value=="grip" else .Worth
         case: check(false,PRACTICE_USAGE)
         }
     }
@@ -201,7 +218,7 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
     all,some:[dynamic]Section
     for k in Section {
         append(&all,k)
-        if k in PRACTISED do append(&some,k)
+        if (only<0 && k in PRACTISED) || int(k)==only do append(&some,k)
     }
     dt:=1/hz
     judged:=Batch{file=file,habits=kept,kinds=all[:],first=JUDGED_FROM,starts=starts,sub=sub,target=target,dt=dt}
@@ -265,30 +282,46 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
     batch :: proc(file:string,h:bodies.Habits,kinds:[]Section,set,starts,sub:int,target,dt:f64)->Batch {
         return {file=file,habits=h,kinds=kinds,first=(set*starts)%40,starts=starts,sub=sub,target=target,dt=dt}
     }
+    refused:[2*HABIT_COUNT]bool // changes of one habit that this set of starts has turned down already
     for round in 1..=rounds {
         tried:=kept
         changed:=strings.builder_make(context.temp_allocator)
-        which,sign:=again,way
-        for n in 0..<(1 if again>=0 || roll(&dice)<0.5 else 2) {
-            if which<0 do which,sign=int(roll(&dice)*HABIT_COUNT)%HABIT_COUNT,(1 if roll(&dice)<0.5 else -1)
-            p:=habit(&tried,which)
-            p^=within(which,p^*(1+sign*step))
-            fmt.sbprintf(&changed,"%s%s %s",(" and " if n>0 else ""),names[which],("up" if sign>0 else "down"))
-            again,way=which,sign
-            which=-1
+        single:=-1
+        // The same single change from the same starts gives the same again: another is drawn, up to twenty times.
+        for _ in 0..<20 {
+            tried=kept
+            strings.builder_reset(&changed)
+            which,sign:=again,way
+            many:=1 if again>=0 || roll(&dice)<0.5 else 2
+            for n in 0..<many {
+                if which<0 do which,sign=int(roll(&dice)*HABIT_COUNT)%HABIT_COUNT,(1 if roll(&dice)<0.5 else -1)
+                p:=habit(&tried,which)
+                p^=within(which,p^*(1+sign*step))
+                fmt.sbprintf(&changed,"%s%s %s",(" and " if n>0 else ""),names[which],("up" if sign>0 else "down"))
+                again,way=which,sign
+                which=-1
+            }
+            single=2*again+(1 if way>0 else 0) if many==1 else -1
+            if single<0 || !refused[single] do break
+            again=-1
         }
         if !have {
             a=batch(file,kept,some[:],set,starts,sub,target,dt)
+            a.slippery,a.aim=slippery,aim
+            refused={}
             rate(&a,count)
             have=true
         }
         b:=batch(file,tried,some[:],set,starts,sub,target,dt)
+        b.slippery,b.aim=slippery,aim
         rate(&b,count)
         yes,why:=better(&a,&b,margin)
+        if single>=0 && !yes do refused[single]=true
         sa,sb:=sum_of(a.rides),sum_of(b.rides)
         if yes {
             // Luck adds up: what passed walks once more from other starts, and is kept only if it is no worse there.
             a2,b2:=batch(file,kept,some[:],set+1,starts,sub,target,dt),batch(file,tried,some[:],set+1,starts,sub,target,dt)
+            a2.slippery,a2.aim,b2.slippery,b2.aim=slippery,aim,slippery,aim
             rate(&a2,count)
             rate(&b2,count)
             yes,why=better(&a2,&b2,-1e-9)
@@ -297,10 +330,12 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
             if yes {
                 delete(a.rides)
                 a,set,stale=b2,set+1,0
+                refused={}
                 kept=tried
             } else do delete(b2.rides)
         }
-        fmt.printf("%3d %-44s %5.2f m/s %6.0f J/m, was %5.2f and %6.0f: %s\n",round,strings.to_string(changed),speed_of(sb),cost_of(sb),speed_of(sa),cost_of(sa),("kept" if yes else why))
+        if aim==.Grip do fmt.printf("%3d %-44s %5.2f m/s, slips %.3f, was %5.2f and %.3f: %s\n",round,strings.to_string(changed),speed_of(sb),slip_of(sb),speed_of(sa),slip_of(sa),("kept" if yes else why))
+        else do fmt.printf("%3d %-44s %5.2f m/s %6.0f J/m, was %5.2f and %6.0f: %s\n",round,strings.to_string(changed),speed_of(sb),cost_of(sb),speed_of(sa),cost_of(sa),("kept" if yes else why))
         now:=sum_of(a.rides)
         fmt.fprintf(record,"%d,%s,%v,%.4f,%.2f,%.6f,%d,%.3f",round,strings.to_string(changed),yes,speed_of(now),cost_of(now),worth_of(now),now.through,nowhere(now))
         delete(b.rides)
