@@ -72,12 +72,12 @@ Trial :: struct {went, extra, work: f64, hooked: int, open: f64, fallen: bool}
 
 // Ten seconds after a start of its own. `extra` is what the body gained beyond what drives and springs gave: less than 0 is a loss that
 // isn't in the book, more is made from nothing.
-energy :: proc(t: ^testing.T, plan: string, speed: f64, usual := false) -> (r: Trial) {
+energy :: proc(t: ^testing.T, plan: string, speed: f64, habits: Maybe(bodies.Habits) = nil) -> (r: Trial) {
 	b: bodies.Body
 	problem := bodies.read(&b, transmute([]byte)plan)
 	defer bodies.destroy(&b)
 	testing.expect_value(t, problem.text, "")
-	if usual do b.plan.habits = bodies.HABITS
+	if h, given := habits.?; given do b.plan.habits = h
 	w: physics.World
 	_ = physics.init(&w, {gravity = {0, 0, -9.8 * M}, metre = M, sub_steps = 2})
 	defer physics.destroy(&w)
@@ -128,9 +128,8 @@ no_speed_from_nowhere :: proc(t: ^testing.T) {
 // stretched one; reckoned too light it lands for less than it took off with, and walking pays.
 @(test)
 landing_late_doesnt_pay :: proc(t: ^testing.T) {
-	plan := strings.concatenate({SPIDER[:strings.last_index(SPIDER, "}")], "	habits: {stays: [1.9000, 0.6982], swings: [1.1875, 1.0332], keeps: 0.5000, gathers: 0.3500, rolls: 0.8000, straight: 0.9825, rises: 0.5775, clears: 0.0570},\n}\n"})
-	defer delete(plan)
-	r := energy(t, plan, 5)
+	// The habits of a practised spider, whatever the file's own are by now.
+	r := energy(t, SPIDER, 5, bodies.Habits{stays = {1.9000, 0.6982}, swings = {1.1875, 1.0332}, keeps = 0.5000, gathers = 0.3500, rolls = 0.8000, straight = 0.9825, rises = 0.5775, clears = 0.0570})
 	testing.expect(t, !r.fallen)
 	testing.expectf(t, r.extra < 0, "%.0f J from nowhere, the drives worked %.0f", r.extra, r.work)
 	when #config(SHOW, false) do fmt.printf("late: went %.1f m, extra %.0f J, work %.0f\n", r.went, r.extra, r.work)
@@ -143,7 +142,7 @@ springs_throw_the_legs :: proc(t: ^testing.T) {
 	with, _ := strings.replace(SPIDER, "drives: [", THROW, 1)
 	defer delete(with)
 	// With everybody's habits: the spring is fitted to their swing, and this is about springs, not about what the spider has practised.
-	plain, sprung := energy(t, SPIDER, 1.4, true), energy(t, with, 1.4, true)
+	plain, sprung := energy(t, SPIDER, 1.4, bodies.HABITS), energy(t, with, 1.4, bodies.HABITS)
 	testing.expect(t, !plain.fallen && !sprung.fallen)
 	testing.expect_value(t, sprung.hooked, 8)
 	testing.expectf(t, abs(sprung.went - plain.went) < 0.5, "%.2f m, %.2f without springs", sprung.went, plain.went)
