@@ -36,7 +36,9 @@ Foot :: struct {
 	loose:  [TURNS]f64,  // the angle where each was loose when it was hooked in,
 	wound:  [TURNS]f64,  // and how far the joint was from there in the last step
 	push:   V3,          // newton on the body in the last step
-	weak:   f64,         // the part of the wanted push it could give
+	weak:   f64,         // the part of its share of the push it could give
+	wants:  [TURNS]f64,  // newton metres that were wanted of a joint too weak for them, before the load was shared around it. 0: it could
+	lacks:  [TURNS]f64,  // and the part of that it couldn't give
 	turning: V3,         // what the limb turns with about the trunk's centre, newton metre seconds
 	swung:  bool,        // it was in the air the step before
 	along:  V3,          // the speed that friction has brought its hold to, in the world, level
@@ -93,7 +95,8 @@ Mover :: struct {
 	book:    Book,
 	stays, flies: f64,   // seconds, of the last step
 	short:   []f64,      // for each leg, the worst part a joint had of what was asked, lately
-	weakest: [TURNS]f64,
+	weakest: [TURNS]f64, // seconds, of each joint of any leg: how long and how far it couldn't give what was wanted of it
+	missed:  f64,        // the part of the wanted push that no sharing could give, in the last step
 }
 Seen :: struct {
 	at, speed, ahead: V3,
@@ -868,6 +871,7 @@ carry :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, sta
 			if part < 0.95 do m.weakest[k] += dt * (1 - part)
 			share = min(share, part)
 		}
+		for lacks, k in foot.lacks do m.weakest[k] += dt * lacks
 		if share < 0.98 {
 			for &x in torques do x *= share
 			forces, shortens, _ = pull(l, torques, springs, foot.spins, foot.held, dt)

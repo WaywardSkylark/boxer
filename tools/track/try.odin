@@ -36,7 +36,8 @@ Trial :: struct {
     feet:[]struct{name:string,push:f64}, // newton, the mean of the last second of standing
     speed,way,beside,watts:f64, // speed: the last second. The others since it was asked to walk
     used:[dynamic]Used,
-    weak:struct{name:string,at,gave,asked:f64}, // what first gave less than 9 tenths of what was asked for 20 ms on end; asked in parts of its strength, 0 for the source
+    weak:struct{name:string,at,gave,asked,missed:f64}, // what first gave less than 9 tenths of what was asked for 20 ms on end; asked in parts of its strength, 0 for the source.
+        // missed: the part of the whole body's push that the other joints and legs couldn't make up for
     pictures:[dynamic][]bodies.Drawn, // every 1/60 s
 }
 
@@ -94,7 +95,7 @@ try_body :: proc(b:^bodies.Body,speed,seconds:f64)->(r:Trial) {
         for &foot,i in m.feet {
             l:=&m.legs[i]
             if !walks && n>=walks_from-TRY_HZ do r.feet[i].push+=foot.push.z/TRY_HZ
-            worst,part:=-1,0.0
+            worst,part,gave:=-1,0.0,foot.weak
             for k in 0..<l.count {
                 turns:=l.springs[k].stiff*(l.springs[k].rest-foot.angles[k])
                 for p,j in l.pulls[:l.drives] do turns+=p.levers[k]*foot.held[j]
@@ -103,14 +104,19 @@ try_body :: proc(b:^bodies.Body,speed,seconds:f64)->(r:Trial) {
                 if !foot.stands { u.swings=max(u.swings,min(uses,1)); even[i][k]=0; continue }
                 // The whole leg gives only as much as its weakest joint can: what was asked is that much more.
                 if foot.weak>0.01 do uses/=foot.weak
+                // And what the load was shared around: what was wanted of it before.
+                if foot.lacks[k]>0 {
+                    uses=max(uses,abs(foot.wants[k])/max(l.strong[k][1 if foot.wants[k]>0 else 0],1e-9))
+                    gave=min(gave,1-foot.lacks[k])
+                }
                 if m.weakest[k]>weakest[k] && uses>part do worst,part=k,uses
                 even[i][k]+=(uses-even[i][k])*0.2
                 of:=&u.walks if walks else &u.stands
                 of.sum,of.most,of.count=of.sum+uses,max(of.most,even[i][k]),of.count+1
             }
-            short[i]=short[i]+1 if foot.stands && foot.weak<0.9 else 0
+            short[i]=short[i]+1 if foot.stands && gave<0.9 else 0
             if short[i]==5 && r.weak.name=="" {
-                r.weak={"the source's power",r.at,foot.weak,part}
+                r.weak={"the source's power",r.at,gave,part,m.missed}
                 if worst>=0 do r.weak.name=fmt.tprintf("%s of %s",r.used[names[i][worst]].name,r.feet[i].name)
             }
         }
@@ -158,7 +164,7 @@ tell :: proc(o:^strings.Builder,b:^bodies.Body,r:^Trial,speed:f64) {
     if r.weak.name=="" { fmt.sbprintln(o,"Gives out first: nothing, every leg gave what was asked."); return }
     when_:=fmt.tprintf("%.1f s after it began to walk",r.weak.at-STANDS) if r.weak.at>STANDS else fmt.tprintf("%.1f s after it was set down",r.weak.at)
     why:="no power left for it" if r.weak.asked==0 else fmt.tprintf("too weak, asked for %.0f %% of its strength",100*r.weak.asked) if r.weak.asked>1 else "strong enough, but not that fast: more speed, or a shorter lever"
-    fmt.sbprintfln(o,"Gives out first: %s, %s: %s. The leg gave %.0f %% of the push.%s",r.weak.name,when_,why,100*r.weak.gave," It coped." if r.fell=="" else "")
+    fmt.sbprintfln(o,"Gives out first: %s, %s: %s. It gave %.0f %% of that, and the body missed %.0f %% of its push.%s",r.weak.name,when_,why,100*r.weak.gave,100*r.weak.missed," It coped." if r.fell=="" else "")
 }
 
 // ---- Drawings: metres to the right and up, the ground at 0

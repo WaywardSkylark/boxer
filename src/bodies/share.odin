@@ -27,6 +27,7 @@ share_out :: proc(m: ^Mover, t: ^Trunk, shapes: []Shape, points: []Point, push, 
 	for &p, i in points {
 		if legs == 0 || loads[legs - 1].leg != p.leg {
 			loads[legs] = {leg = p.leg, first = i}
+			m.feet[p.leg].wants, m.feet[p.leg].lacks = 0, 0
 			legs += 1
 		}
 		load := &loads[legs - 1]
@@ -81,12 +82,17 @@ share_out :: proc(m: ^Mover, t: ^Trunk, shapes: []Shape, points: []Point, push, 
 			_, _, got := pull(l, asked, springs_of(l, foot), foot.spins, foot.held, dt)
 			// Far harder than the wanted push, or the weight would overrun it.
 			for k in 0 ..< l.count do if most := max(l.strong[k][0], l.strong[k][1]); abs(asked[k]) > 0.04 * most && got[k] / asked[k] < 0.95 {
+				// Only for who asks what is too weak: later rounds want no more of it than it has.
+				if !load.held[k] do foot.wants[k], foot.lacks[k] = asked[k], 1 - clamp(got[k] / asked[k], 0, 1)
 				load.held[k], load.gives[k], load.costs[k] = true, got[k], 10_000 / (most * most)
 				again = true
 			}
 		}
 		if !again do break
 	}
+	sum: V3
+	for p in points do if !p.off do sum += p.push
+	m.missed = clamp(1 - linalg.dot(sum, push) / max(linalg.dot(push, push), 1e-9), 0, 1)
 }
 
 @(private = "file")
