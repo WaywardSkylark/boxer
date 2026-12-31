@@ -30,4 +30,5 @@
 		// The ankle bends by a spring alone and is stretched against it: one motor less far out on the leg.
 		{name: "ankle_bend", kind: "spring", over: ["ankle.sideways"], torque: 60, rest: -50, wind: 88},
 	],
+	habits: {stays: [1.8952, 0.6650], swings: [1.2500, 1.1960], keeps: 0.5000, gathers: 0.3675, rolls: 0.8000, straight: 0.9850, rises: 0.5225, clears: 0.0600},
 }
