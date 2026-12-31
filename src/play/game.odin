@@ -4,10 +4,12 @@ package play
 import c "../console"
 import "../core"
 import "../own"
+import "../upgrade"
 
 // Optional local game. Its caller owns data until destroy returns. The
 // engine still runs its own maps when the game declines a level.
 Game :: struct {
+    update:^upgrade.Session,
     name:string, // short application name and profile directory component
     data:rawptr,
     options:own.Options,

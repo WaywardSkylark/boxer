@@ -14,6 +14,7 @@ SHEETS := [?]string{"frame","font","tab","line"}
 Style :: struct {
     folder:string,
     title,subtitle:string,
+    version:bool, // show the installed package version on the title page
     paper_image:string,
     song:struct { intro,loop:string }, // sound files for the menu. The second repeats
     logo,illustration,pause_sheet:Tile,

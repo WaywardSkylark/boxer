@@ -84,6 +84,10 @@ open_pak :: proc(p: ^Pak, path: string, feed: i32, prefix := 0) -> (ok: bool) {
 			   string(end[22:30])!="Pakdin01" || hash.crc32(p.directory)!=long(end,30) { return false }
 			p.mapping=map_program(f,int(size))
 			if p.mapping==nil || long(p.mapping,prefix)!=0x04034b50 { return false }
+            // A file mapping survives closing the handle. On Windows the
+            // ordinary read handle would otherwise prevent a self-rename.
+            os.close(p.file)
+            p.file=nil
 		}
 		if !parse_directory(p,count,base,feed) do return false
 		if prefix!=0 {
@@ -153,7 +157,8 @@ set_feed :: proc(p: ^Pak, feed: i32) {
 // reaches the inflater, with an independent bound on its output.
 extract :: proc(p: ^Pak, e: Entry) -> (data: [dynamic]byte, ok: bool) {
 	h: [30]byte
-	if e.offset < 0 || e.offset+30 > p.start || !read_at(p.file, e.offset, h[:]) { return nil, false }
+	if e.offset < 0 || e.offset+30 > p.start { return nil, false }
+    if p.mapping!=nil { copy(h[:],p.mapping[e.offset:e.offset+30]) } else if !read_at(p.file,e.offset,h[:]) { return nil,false }
 	if long(h[:], 0) != 0x04034b50 || word(h[:], 8) != e.method ||
 	   word(h[:], 6)&1 != 0 || int(word(h[:], 26)) != len(e.name) { return nil, false }
 	if word(h[:], 6)&8 == 0 && (long(h[:], 14) != e.crc ||

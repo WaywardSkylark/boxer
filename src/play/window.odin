@@ -327,6 +327,7 @@ present :: proc(p:^Program)->core.Kind {
         when BENCH do mark(.Draw)
         drawn:=render.game_frame(&d.gpu,&d.scene) or_return
         when BENCH do mark(.Submit)
+        if drawn do first_frame(p.game.update)
         if drawn do graphics_stats(p)
         if drawn do watch_smoothing(p) or_return
         if drawn && d.shot.pending do save_shot(p)

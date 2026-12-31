@@ -124,6 +124,7 @@ draw :: proc(d:Canvas,shell:^sh.Shell,ms:int)->core.Kind {
     if s.page==.Main do hint="Arrow keys or D-pad   Move     Enter / A   Select"
     if s.page==.Pause do hint="Enter / A   Select     Esc / B   Resume"
     text(d,104,665,21,hint) or_return
+    if s.page==.Main && s.settings.spec.version!="" { text(d,972,665,18,s.settings.spec.version) or_return }
     if s.pointing && s.cursor!=0 do picture(d,s.cursor,s.x,s.y,32,32,{1,1,1,1}) or_return
     return .None
 }
@@ -198,6 +199,9 @@ paper_menu :: proc(d:Canvas)->core.Kind {
             b:=min(len(s.message),a+66)
             lettering(d,640,593+f32(i)*25,21,s.message[a:b],style.accent,1140,true) or_return
         }
+    }
+    if s.page==.Main && style.version && s.settings.spec.version!="" {
+        lettering(d,1122,footer,18,s.settings.spec.version,style.ink,232,true) or_return
     }
     lettering(d,centre if s.page==.Pause else 640,footer,20,hint,style.ink,364 if s.page==.Pause else 620,true) or_return
     if s.pointing && s.cursor!=0 do picture(d,s.cursor,s.x,s.y,32,32,{1,1,1,1}) or_return

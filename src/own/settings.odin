@@ -14,6 +14,7 @@ import sh "../shell"
 Action :: struct { label,name:string, keys:[4]string }
 Setting :: struct { label,name,help:string, low,high,step:f32, labels:[2]string }
 Options :: struct {
+    version:string,
     actions:[]Action,
     game:[]Setting,
     sound:[]Setting, // optional replacement for the standard Sound tab

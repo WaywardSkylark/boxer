@@ -13,6 +13,8 @@ import "../core"
 import "../render"
 import sv "../server"
 import sh "../shell"
+import "../upgrade"
+import "../files"
 
 dedicated :: proc(args:[]string)->bool {
     result:=false
@@ -105,6 +107,16 @@ prepare_home :: proc(home:string)->bool {
 }
 
 run :: proc(args:[]string,game:=Game{})->bool {
+    session:upgrade.Session
+    defer upgrade.destroy(&session)
+    defer files.renamed_program=""
+    local:=game
+    if files.attached() {
+        if check_update(&session,args) do return true
+        local.update=&session
+        local.options.version=session.version
+    }
+    defer upgrade.presented(&session,true)
     home:=home_directory(args,game)
     defer delete(home)
     if !prepare_home(home) {
@@ -112,7 +124,7 @@ run :: proc(args:[]string,game:=Game{})->bool {
         return false
     }
     p:=new(Program)
-    p.game=game
+    p.game=local
     defer free(p)
     defer sdl.Quit()
     p.log=proc(msg:string){fmt.print(msg)}

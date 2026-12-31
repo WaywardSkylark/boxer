@@ -17,7 +17,11 @@ attached :: proc()->bool { return long(pakdin_slot[:],16)!=0x2e2e2e2e }
 
 DAMAGED :: "The game files are missing or damaged. Please get a fresh copy."
 
+// The system executable path may retain the temporary name after self-rename.
+renamed_program:string
+
 open_attached :: proc(p:^Pak, feed:i32)->bool {
+    if renamed_program!="" do return open_pak(p,renamed_program,feed,int(long(pakdin_slot[:],16)))
     path,e:=os.get_executable_path(context.temp_allocator)
     return e==nil && open_pak(p,path,feed,int(long(pakdin_slot[:],16)))
 }
