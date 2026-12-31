@@ -104,7 +104,7 @@ rate :: proc(b:^Batch,count:int) {
     for t in threads do thread.destroy(t)
 }
 
-Sum :: struct { runs,through:int, metres,seconds,joules,work,extra,skid:f64 }
+Sum :: struct { runs,through:int, metres,seconds,joules,work,extra,skid:f64, short:[bodies.TURNS]f64 }
 sum_of :: proc(rides:[]Outcome)->(s:Sum) {
     for r in rides {
         s.runs+=1
@@ -112,6 +112,7 @@ sum_of :: proc(rides:[]Outcome)->(s:Sum) {
         s.metres,s.seconds,s.joules=s.metres+r.metres,s.seconds+r.seconds,s.joules+r.joules
         s.work,s.extra=s.work+r.work,s.extra+max(r.extra,0)
         s.skid+=r.skid
+        s.short+=r.short
     }
     return
 }
@@ -148,12 +149,15 @@ better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
     return true,""
 }
 
+practised:=PRACTISED // the grounds of this run
 table :: proc(title:string,b:^Batch) {
     fmt.printf("%s\n%-22s through | m/s   | J/m    | from nowhere\n",title,"ground")
     names:=NAMES
     for kind,i in b.kinds {
         s:=sum_of(b.rides[i*b.starts:][:b.starts])
-        fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %% of the work%s\n",names[kind],s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9),"" if kind in PRACTISED else "   (never practised)")
+        fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %% of the work%s\n",names[kind],s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9),"" if kind in practised else "   (never practised)")
+        // Seconds times the part missing, as a part of the time walked: a joint that gave half for a tenth of the time is short 5 %.
+        for v,k in s.short do if v>0.005*s.seconds do fmt.printf("    joint %d of a leg was short %.1f %% of the time\n",k+1,100*v/s.seconds)
     }
     s:=sum_of(b.rides)
     fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %%\n","all of it",s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9))
@@ -256,6 +260,8 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
         append(&all,k)
         if (only<0 && chosen=={} && k in PRACTISED) || int(k)==only || k in chosen do append(&some,k)
     }
+    practised={}
+    for k in some do practised+={k}
     dt:=1/hz
     judged:=Batch{file=file,habits=kept,kinds=all[:],first=JUDGED_FROM,starts=starts,sub=sub,target=target,dt=dt}
 
