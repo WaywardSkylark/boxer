@@ -58,15 +58,19 @@ build/track practice build/human-practised.json5 out=build/human-practised.json5
 ```
 
 A body from a file changes one or two of its habits (docs/bodies.md) by `step=0.05` of their size, walks four grounds (level, 15 degrees up, wet, shoves) from
-the same four starts with and without the change, and keeps the change when it was better. What was kept is tried once more the same way.
+the same eight starts (`starts=8`) with and without the change. What was better walks once more from eight other starts and is kept only if it is no worse
+there: luck adds up otherwise. What was kept is tried once more the same way.
 
 - **Better**: more starts through at no worse a price, or more metres a second for each joule a metre by more than `margin=0.01`; never fewer starts through
   on any of the four grounds; and no more than 5 % of the drives' work gained from nowhere (as tools/bodies/walk_test.odin counts it). A fall is never paid
   for by speed.
-- **Judging** is on all ten grounds from starts 50 on. Practice uses starts 0 to 39, other ones each round, and never sees six of the grounds. Before, after and
-  every `judge=10` rounds; the table says which grounds were never practised.
+- **The curve** is on all ten grounds from starts 50 on: before, after and every `judge=10` rounds. Practice uses starts 0 to 39 in sets, a new set after each
+  change kept or six rounds without one, and never sees six of the grounds; the table says which.
+- **The last word** is `build/track judge FILE.json5 target=1.4 starts=8`: the same table from starts 60 on. Run it once on the body as it was and once on
+  the practised one, at the end. Whoever stops or goes on because of the curve has used the curve's starts; these stay unseen.
 - A habit stays between 0.6 and 1.5 of what every body starts with. No habit touches a drive, a mass or the grip.
-- The file is written after each round, so it can be stopped at any time. The csv has a line a round: what was changed, whether it was kept, speed and cost.
+- The file is written after each round, so it can be stopped at any time. The csv has a line a round: what was changed, whether it was kept, speed, cost and the part of
+  the work that came from nowhere. If that part climbs with the speed, the gain is a fault in the physics.
 - At the end: which joints were short on the level, and each start of the judging that did not get through, with how it ended.
 - `target=` is the speed asked for. Ask for more than it does today and practice is about speed; ask for what it does and it is about energy.
 

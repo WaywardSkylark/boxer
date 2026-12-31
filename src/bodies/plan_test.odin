@@ -54,12 +54,28 @@ a_plan_may_say_how_it_balances :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_plan_may_say_how_it_steps :: proc(t: ^testing.T) {
+	text, _ := strings.replace(EIGHT, "mass: 10,", "mass: 10, habits: {stays: [2.1, 0.7], clears: 0.05},", 1, context.temp_allocator)
+	b: Body
+	problem := read(&b, transmute([]byte)text)
+	defer destroy(&b)
+	wanted := HABITS
+	wanted.stays[0], wanted.clears = 2.1, 0.05
+	testing.expect_value(t, problem.text, "")
+	testing.expect_value(t, b.plan.habits, wanted)
+}
+
+@(test)
 a_wrong_plan_says_what :: proc(t: ^testing.T) {
 	wrong := [?][3]string{
 		{`share: 0.04, joint`, `share: 0.14, joint`, "make 1.800"},
 		{`of: "upper"`, `of: "uper"`, `"uper"`},
 		{`thick: 0.03`, `thik: 0.03`, `lower: there is no field "thik"`},
 		{`mass: 10,`, `mass: 10, balance: {lat: 0.2},`, `there is no field "lat"`},
+		{`mass: 10,`, `mass: 10, habits: {keeps: 0},`, "every habit must be a positive finite number"},
+		{`mass: 10,`, `mass: 10, habits: {stays: [-1, 0.7]},`, "every habit must be a positive finite number"},
+		{`mass: 10,`, `mass: 10, habits: {straight: 1.01},`, "straight and rolls are at most 1"},
+		{`mass: 10,`, `mass: 10, habits: {rises: 1},`, "rises is below 1"},
 		{`over: ["knee.sideways"], torque`, `over: ["knee"], torque`, `no joint is called "knee"`},
 		{`sideways: [-90, 40]`, `sideways: [10, 40]`, "knee, sideways"},
 	}

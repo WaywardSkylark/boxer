@@ -44,7 +44,8 @@ within :: proc(i:int,v:f64)->f64 {
 
 // Grounds it practises on. The others it meets only when it is judged, and there from starts it never practised.
 PRACTISED :: bit_set[Section]{.Level,.Up,.Wet,.Shoves}
-JUDGED_FROM :: 50 // the first start of the judging. Practice uses 0 to 39
+JUDGED_FROM :: 50 // the first start of the judging for the curve. Practice uses 0 to 39
+FINAL_FROM :: 60 // and of the last word, `track judge`: looked at once before and once after
 
 Outcome :: struct {
     using tried:Tried,
@@ -153,9 +154,11 @@ write_body :: proc(from,to:string,h:bodies.Habits) {
     check(os.write_entire_file(to,transmute([]u8)out)==nil,"can't write",to)
 }
 
-PRACTICE_USAGE :: "usage: track practice|spread FILE.json5 [target=1.4] [rounds=30] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
+PRACTICE_USAGE :: "usage: track practice|spread|judge FILE.json5 [target=1.4] [rounds=30] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
 
-run_practice :: proc(args:[]string,spread:bool) {
+Practice_Mode :: enum { Practice, Spread, Judge }
+
+run_practice :: proc(args:[]string,mode:Practice_Mode) {
     check(len(args)>0 && strings.has_suffix(args[0],".json5"),PRACTICE_USAGE)
     file:=args[0]
     target,step,margin,hz:=1.4,0.05,0.01,240.0
@@ -203,7 +206,7 @@ run_practice :: proc(args:[]string,spread:bool) {
     dt:=1/hz
     judged:=Batch{file=file,habits=kept,kinds=all[:],first=JUDGED_FROM,starts=starts,sub=sub,target=target,dt=dt}
 
-    if spread {
+    if mode==.Spread {
         // Today's walk from other starts each time: how much the numbers differ with nothing changed.
         fmt.printf("%s asked for %.2f m/s, %d starts a ground, %.0f Hz\nstarts    through | m/s    | J/m    | m/s for each J/m\n",file,target,starts,hz)
         sets:=max(rounds,2)
@@ -228,23 +231,40 @@ run_practice :: proc(args:[]string,spread:bool) {
         return
     }
 
+    if mode==.Judge {
+        // The last word: from starts neither practice nor the curve has used. Once before and once after, not in between.
+        judged.first=FINAL_FROM
+        rate(&judged,count)
+        table(fmt.tprintf("%s asked for %.2f m/s, starts %d to %d",file,target,FINAL_FROM,FINAL_FROM+starts-1),&judged)
+        fmt.println(habits_line(kept))
+        return
+    }
+
     dice:=seed*7919+17
     roll :: proc(dice:^u64)->f64 {
         dice^=dice^*6364136223846793005+1442695040888963407
         return f64(u32((dice^~(dice^>>31))>>40))/(1<<24)
     }
+    nowhere :: proc(s:Sum)->f64 { return 100*s.extra/max(s.work,1e-9) }
     fresh:=!os.exists(log)
     record,opened:=os.open(log,{.Write,.Create,.Append})
     check(opened==nil,"can't write",log)
     defer os.close(record)
-    if fresh do fmt.fprintln(record,"round,changed,kept,speed,cost,worth,through,judged_speed,judged_cost,judged_through")
+    if fresh do fmt.fprintln(record,"round,changed,kept,speed,cost,worth,through,nowhere,judged_speed,judged_cost,judged_through,judged_nowhere")
     rate(&judged,count)
-    before:=judged
-    table("before, on the judging grounds",&before)
-    first:=sum_of(before.rides)
-    fmt.fprintf(record,"0,,,,,,,%.4f,%.2f,%d\n",speed_of(first),cost_of(first),first.through)
+    table("before, for the curve",&judged)
+    first:=sum_of(judged.rides)
+    fmt.fprintf(record,"0,,,,,,,,%.4f,%.2f,%d,%.3f\n",speed_of(first),cost_of(first),first.through,nowhere(first))
     again,way:=-1,0.0 // what was kept last is tried once more, the same way
     names:=HABIT_NAMES
+    // Starts come in sets of `starts`. A set stays until something is kept or six rounds brought nothing: so the kept walk is
+    // walked once a set, not once a round.
+    set,stale:=int(seed)%5,0
+    a:Batch
+    have:=false
+    batch :: proc(file:string,h:bodies.Habits,kinds:[]Section,set,starts,sub:int,target,dt:f64)->Batch {
+        return {file=file,habits=h,kinds=kinds,first=(set*starts)%40,starts=starts,sub=sub,target=target,dt=dt}
+    }
     for round in 1..=rounds {
         tried:=kept
         changed:=strings.builder_make(context.temp_allocator)
@@ -257,32 +277,53 @@ run_practice :: proc(args:[]string,spread:bool) {
             again,way=which,sign
             which=-1
         }
-        a:=Batch{file=file,habits=kept,kinds=some[:],first=((round-1)*starts)%40,starts=starts,sub=sub,target=target,dt=dt}
-        b:=a
-        b.habits=tried
-        rate(&a,count)
+        if !have {
+            a=batch(file,kept,some[:],set,starts,sub,target,dt)
+            rate(&a,count)
+            have=true
+        }
+        b:=batch(file,tried,some[:],set,starts,sub,target,dt)
         rate(&b,count)
         yes,why:=better(&a,&b,margin)
         sa,sb:=sum_of(a.rides),sum_of(b.rides)
+        if yes {
+            // Luck adds up: what passed walks once more from other starts, and is kept only if it is no worse there.
+            a2,b2:=batch(file,kept,some[:],set+1,starts,sub,target,dt),batch(file,tried,some[:],set+1,starts,sub,target,dt)
+            rate(&a2,count)
+            rate(&b2,count)
+            yes,why=better(&a2,&b2,-1e-9)
+            if !yes do why=fmt.tprintf("better, but from other starts: %s",why)
+            delete(a2.rides)
+            if yes {
+                delete(a.rides)
+                a,set,stale=b2,set+1,0
+                kept=tried
+            } else do delete(b2.rides)
+        }
         fmt.printf("%3d %-44s %5.2f m/s %6.0f J/m, was %5.2f and %6.0f: %s\n",round,strings.to_string(changed),speed_of(sb),cost_of(sb),speed_of(sa),cost_of(sa),("kept" if yes else why))
-        if yes do kept=tried
-        else do again=-1
-        now:=sb if yes else sa
-        fmt.fprintf(record,"%d,%s,%v,%.4f,%.2f,%.6f,%d",round,strings.to_string(changed),yes,speed_of(now),cost_of(now),worth_of(now),now.through)
-        delete(a.rides)
+        now:=sum_of(a.rides)
+        fmt.fprintf(record,"%d,%s,%v,%.4f,%.2f,%.6f,%d,%.3f",round,strings.to_string(changed),yes,speed_of(now),cost_of(now),worth_of(now),now.through,nowhere(now))
         delete(b.rides)
+        if !yes {
+            again=-1
+            stale+=1
+            if stale>=6 {
+                delete(a.rides)
+                set,stale,have=set+1,0,false
+            }
+        }
         if round%every==0 || round==rounds {
             delete(judged.rides)
             judged.habits=kept
             rate(&judged,count)
             s:=sum_of(judged.rides)
-            fmt.fprintf(record,",%.4f,%.2f,%d",speed_of(s),cost_of(s),s.through)
+            fmt.fprintf(record,",%.4f,%.2f,%d,%.3f",speed_of(s),cost_of(s),s.through,nowhere(s))
         }
         fmt.fprintln(record)
         write_body(file,out,kept) // each round: it may be stopped at any time, and goes on from this file
         free_all(context.temp_allocator)
     }
-    table("after, on the judging grounds",&judged)
+    table("after, for the curve",&judged)
     // What holds it back now: the joints that could not give what was asked, on the level.
     b:bodies.Body
     text,_:=os.read_entire_file(file,context.temp_allocator)

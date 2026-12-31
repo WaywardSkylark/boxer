@@ -123,6 +123,11 @@ read :: proc(b: ^Body, text: []byte, allocator := context.allocator) -> (problem
 	if err := json.unmarshal(text, &b.plan, .JSON5); err != nil do return say("a value has the wrong kind: %v", err)
 	if fields, ok := tree.(json.Object); ok && "pace" not_in fields do b.plan.pace = 1.4
 	if !(b.plan.pace > 0) || math.is_inf(b.plan.pace) do return say("pace must be a positive finite speed")
+	h := b.plan.habits
+	for v in ([?]f64{h.stays[0], h.stays[1], h.swings[0], h.swings[1], h.keeps, h.gathers, h.rolls, h.straight, h.rises, h.clears}) {
+		if !(v > 0) || math.is_inf(v) do return say("every habit must be a positive finite number")
+	}
+	if h.straight > 1 || h.rolls > 1 || h.rises >= 1 do return say("habits: straight and rolls are at most 1, rises is below 1")
 	return lay_out(b)
 }
 destroy :: proc(b: ^Body) {

@@ -113,7 +113,7 @@ How a body steps, as far as that is habit and not build. The plan may have `habi
 | `rises` | 0.55 | the part of a foot's way through the air after which it has been up and comes down |
 | `clears` | 0.06 | how high a walker lifts its feet, in hip heights |
 
-`build/track practice FILE.json5` finds better ones by trying (tools/track/README.md).
+Every habit is a positive number; `straight` and `rolls` are at most 1, `rises` is below 1. `build/track practice FILE.json5` finds better ones by trying (tools/track/README.md).
 
 ## Try it
 ```sh
