@@ -123,6 +123,18 @@ no_speed_from_nowhere :: proc(t: ^testing.T) {
 	}
 }
 
+// Feet that land while they still go forward: the ground stops them, and that costs the body. A bent leg weighs more at its foot than a
+// stretched one; reckoned too light it lands for less than it took off with, and walking pays.
+@(test)
+landing_late_doesnt_pay :: proc(t: ^testing.T) {
+	plan := strings.concatenate({SPIDER[:strings.last_index(SPIDER, "}")], "	habits: {stays: [1.9000, 0.6982], swings: [1.1875, 1.0332], keeps: 0.5000, gathers: 0.3500, rolls: 0.8000, straight: 0.9825, rises: 0.5775, clears: 0.0570},\n}\n"})
+	defer delete(plan)
+	r := energy(t, plan, 5)
+	testing.expect(t, !r.fallen)
+	testing.expectf(t, r.extra < 0, "%.0f J from nowhere, the drives worked %.0f", r.extra, r.work)
+	when #config(SHOW, false) do fmt.printf("late: went %.1f m, extra %.0f J, work %.0f\n", r.went, r.extra, r.work)
+}
+
 // The spider walks with springs that throw its legs, and the body gets no more than drives and springs give.
 @(test)
 springs_throw_the_legs :: proc(t: ^testing.T) {

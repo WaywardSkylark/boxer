@@ -43,7 +43,7 @@ Leg_Def :: struct {
 	soles:  int,
 	reach:  f64,               // from the root to `home`, stretched
 	mass:   f64,
-	light:  f64,               // what of it moves with the foot, kilograms
+	light:  f64,               // what of it moves with the foot when it is stretched, kilograms
 	quick:  f64,               // about the most its foot can gain, metres a second squared
 	set:    int,               // the legs of one set swing together
 	grip, claws: f64,

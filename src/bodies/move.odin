@@ -615,8 +615,11 @@ swing :: proc(m: ^Mover, w: ^physics.World, b: ^Body, t: ^Trunk, c: ^Course, i: 
 	// Still on its way: rather a little late than hard, as long as others stand.
 	if !under && until > -0.1 && linalg.length(past.xy) > 1 + abs(c.going) && standing(m, 1 - l.set) do return
 	// The trunk stands for all the weight, the leg's too: what the ground takes along itself from a foot that comes late, it takes there.
-	_ = physics.push(w, t.body, units(V3{-past.x, -past.y, 0} * l.light, metre), units(t.centre, metre))
-	m.book.knocks += l.light * linalg.dot(past, past) / 2
+	// The nearer the foot is to the hip, the more of the leg's weight it feels: `light` is for a stretched one.
+	far := foot.point - l.root
+	light := min(l.light * l.reach * l.reach / max(linalg.dot(far, far), 1e-6), l.mass)
+	_ = physics.push(w, t.body, units(V3{-past.x, -past.y, 0} * light, metre), units(t.centre, metre))
+	m.book.knocks += light * linalg.dot(past, past) / 2
 	stand_on(w, foot, hit.body, at, metre)
 	foot.heel = 0
 	foot.point = to_body * (at - t.at)
