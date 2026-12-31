@@ -42,6 +42,14 @@ practice_keeps_only_what_is_better :: proc(t:^testing.T) {
     testing.expect(t,yes) // as fast and as dear, but it stays up
     yes,_=try(&fell,{ride(100,80000),ride(100,80000)})
     testing.expect(t,!yes) // staying up at any price is not
+    // Two speeds at once: cheaper at one does not pay for a fall at the other, and worth is their mean.
+    speeds_now={1,2}
+    defer speeds_now=nil
+    two:=Batch{kinds=kinds,starts=1,rides={ride(100,50000),ride(100,50000),ride(50,50000),ride(50,50000)}}
+    yes,why=try(&two,{ride(100,30000),ride(100,30000),ride(50,50000),ride(50,50000,.Fell)})
+    testing.expectf(t,!yes && why=="falls more on wet at 2.0 m/s","%s",why)
+    yes,_=try(&two,{ride(100,48000),ride(100,48000),ride(50,50000),ride(50,50000)})
+    testing.expect(t,yes) // 4 % cheaper at one speed is 2 % in the mean
     fell.aim=.Through
     yes,_=try(&fell,{ride(100,80000),ride(100,80000)})
     testing.expect(t,yes) // unless staying up is what it practises

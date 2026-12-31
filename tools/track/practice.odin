@@ -69,9 +69,15 @@ Outcome :: struct {
 Aim :: enum { Worth, Grip, Through }
 Batch :: struct { file:string, habits:Ways, kinds:[]Section, first,starts,sub:int, target,dt:f64, rides:[]Outcome, next:int, slippery:f64, aim:Aim }
 
+// Speeds asked for at once, when there are several: every ground from every start at each. The rides then lie speed by speed.
+speeds_now:[]f64
+per_speed :: proc(b:^Batch)->int { return len(b.kinds)*b.starts }
+speeds_in :: proc(b:^Batch)->int { return max(len(b.rides)/max(per_speed(b),1),1) }
+asked_at :: proc(b:^Batch,n:int)->f64 { return speeds_now[n] if n<len(speeds_now) else b.target }
+
 rate :: proc(b:^Batch,count:int) {
     b.next=0
-    b.rides=make([]Outcome,len(b.kinds)*b.starts)
+    b.rides=make([]Outcome,max(len(speeds_now),1)*len(b.kinds)*b.starts)
     threads:=make([]^thread.Thread,count,context.temp_allocator)
     for &t in threads do t=thread.create_and_start_with_data(b,proc(data:rawptr) {
         b:=cast(^Batch)data
@@ -82,16 +88,17 @@ rate :: proc(b:^Batch,count:int) {
         for {
             i:=sync.atomic_add(&b.next,1)
             if i>=len(b.rides) do return
-            kind,start:=b.kinds[i/b.starts],b.first+i%b.starts
+            target:=asked_at(b,i/per_speed(b))
+            kind,start:=b.kinds[(i/b.starts)%len(b.kinds)],b.first+i%b.starts
             w:physics.World
             check(physics.init(&w,{gravity={0,0,-9.8*M},metre=M,sub_steps=b.sub})==.None,"world")
             defer physics.destroy(&w)
-            line,from,to:=lay(&w,kind,b.target,start)
+            line,from,to:=lay(&w,kind,target,start)
             k:=new(Plan_Ride)
             defer { bodies.destroy(&k.b); free(k) }
             k.habits,k.balance=b.habits.habits,b.habits.balance
             k.slippery=b.slippery
-            body:=ready_plan(k,&w,b.file,kind,from,to,b.target,start,b.dt)
+            body:=ready_plan(k,&w,b.file,kind,from,to,target,start,b.dt)
             had,book:=has(k,&w),k.m.book
             r:=&b.rides[i]
             r.tried=judge(&body,&w,kind,line,from,to,1,b.dt)
@@ -132,10 +139,17 @@ slip_of :: proc(s:Sum)->f64 { return 10*s.skid/max(s.metres,1e-9) }
 
 // Is the tried one better than the kept one, ridden from the same starts? Gives why not.
 better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
-    for kind,i in kept.kinds {
-        a,b:=sum_of(kept.rides[i*kept.starts:][:kept.starts]),sum_of(tried.rides[i*kept.starts:][:kept.starts])
-        names:=NAMES
-        if b.through<a.through do return false,fmt.tprintf("falls more on %s",names[kind])
+    worth_a,worth_b:f64 // the mean over the speeds: no speed pays for another by being walked longer
+    many:=speeds_in(kept)
+    for n in 0..<many {
+        for kind,i in kept.kinds {
+            at:=n*per_speed(kept)+i*kept.starts
+            a,b:=sum_of(kept.rides[at:][:kept.starts]),sum_of(tried.rides[at:][:kept.starts])
+            names:=NAMES
+            if b.through<a.through do return false,fmt.tprintf("falls more on %s",names[kind]) if many==1 else fmt.tprintf("falls more on %s at %.1f m/s",names[kind],asked_at(kept,n))
+        }
+        worth_a+=worth_of(sum_of(kept.rides[n*per_speed(kept):][:per_speed(kept)]))/f64(many)
+        worth_b+=worth_of(sum_of(tried.rides[n*per_speed(kept):][:per_speed(kept)]))/f64(many)
     }
     a,b:=sum_of(kept.rides),sum_of(tried.rides)
     if b.extra>0.05*b.work do return false,fmt.tprintf("%.0f J from nowhere, of %.0f J worked",b.extra,b.work)
@@ -151,17 +165,20 @@ better :: proc(kept,tried:^Batch,margin:f64)->(yes:bool,why:string) {
         return true,""
     }
     // More starts through, on no ground fewer, at no worse a price: that is better by itself.
-    if b.through>a.through && worth_of(b)>=worth_of(a)*(1-margin) do return true,""
-    if !(worth_of(b)>worth_of(a)*(1+margin)) do return false,"no better"
+    if b.through>a.through && worth_b>=worth_a*(1-margin) do return true,""
+    if !(worth_b>worth_a*(1+margin)) do return false,"no better"
     return true,""
 }
 
 practised:=PRACTISED // the grounds of this run
 table :: proc(title:string,b:^Batch) {
-    fmt.printf("%s\n%-22s through | m/s   | J/m    | from nowhere\n",title,"ground")
     names:=NAMES
+    many:=speeds_in(b)
+    for n in 0..<many {
+    if many>1 do fmt.printf("%s, asked for %.1f m/s\n%-22s through | m/s   | J/m    | from nowhere\n",title,asked_at(b,n),"ground")
+    else do fmt.printf("%s\n%-22s through | m/s   | J/m    | from nowhere\n",title,"ground")
     for kind,i in b.kinds {
-        s:=sum_of(b.rides[i*b.starts:][:b.starts])
+        s:=sum_of(b.rides[n*per_speed(b)+i*b.starts:][:b.starts])
         fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %% of the work%s\n",names[kind],s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9),"" if kind in practised else "   (never practised)")
         // Seconds times the part missing, as a part of the time walked: a joint that gave half for a tenth of the time is short 5 %.
         for v,k in s.short do if v>0.005*s.clock do fmt.printf("    joint %d of a leg was short %.1f %% of the time: too slow %.1f s, too weak %.1f s, of %.0f s\n",k+1,100*v/s.clock,s.too_slow[k],s.too_weak[k],s.clock)
@@ -169,8 +186,13 @@ table :: proc(title:string,b:^Batch) {
         if s.fell>0 do fmt.printf("; in the second before the last of its %d falls, %.1f %%",s.fell,100*s.before/f64(s.fell))
         fmt.println()
     }
-    s:=sum_of(b.rides)
+    s:=sum_of(b.rides[n*per_speed(b):][:per_speed(b)])
     fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %%\n","all of it",s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9))
+    }
+    if many>1 {
+        s:=sum_of(b.rides)
+        fmt.printf("%-22s %3d / %d |       | %6.0f | %5.1f %%\n","all speeds",s.through,s.runs,cost_of(s),100*s.extra/max(s.work,1e-9))
+    }
 }
 
 habits_line :: proc(h:Ways)->string {
@@ -205,7 +227,7 @@ write_body :: proc(from,to:string,h:Ways) {
     check(os.write_entire_file(to,transmute([]u8)out)==nil,"can't write",to)
 }
 
-PRACTICE_USAGE :: "usage: track practice|spread|judge FILE.json5 [target=1.4] [rounds=30] [ground=N] [grounds=N,N] [balance=1] [from=60] [grip=0.17] [aim=worth|grip|through] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
+PRACTICE_USAGE :: "usage: track practice|spread|judge FILE.json5 [target=1.4] [speeds=1.4,3,5] [rounds=30] [ground=N] [grounds=N,N] [balance=1] [from=60] [grip=0.17] [aim=worth|grip|through] [step=0.05] [margin=0.01] [starts=4] [judge=10] [seed=1] [hz=240] [sub=4] [threads=2] [out=FILE.json5] [log=FILE.csv]"
 
 Practice_Mode :: enum { Practice, Spread, Judge }
 
@@ -228,6 +250,16 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
         whole:=ok && n>=0 && n==math.floor(n)
         switch key {
         case "target": check(ok && n>0 && n<=80,"expected 0 < target <= 80 m/s"); target=n
+        case "speeds":
+            // Several at once, as 1.4,3,5: a change must hold at each.
+            list:[dynamic]f64
+            for part in strings.split(value,",",context.temp_allocator) {
+                v,fine:=strconv.parse_f64(part)
+                check(fine && v>0 && v<=80,"expected speeds=N,N,... each above 0 and at most 80 m/s")
+                append(&list,v)
+            }
+            speeds_now=list[:]
+            target=list[0]
         case "step": check(ok && n>0 && n<=0.3,"expected 0 < step <= 0.3, the part a habit is changed by"); step=n
         case "margin": check(ok && n>=0 && n<1,"expected 0 <= margin < 1"); margin=n
         case "hz": check(ok && n>=20 && n<=960,"expected 20 to 960 Hz"); hz=n
@@ -418,7 +450,7 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
     bodies.read(&b,text)
     short:[bodies.TURNS]f64
     seconds:=0.0
-    for r,i in judged.rides do if judged.kinds[i/judged.starts]==.Level {
+    for r,i in judged.rides do if judged.kinds[(i/judged.starts)%len(judged.kinds)]==.Level {
         seconds+=r.seconds
         for v,k in r.short do short[k]+=v
     }
@@ -431,7 +463,7 @@ run_practice :: proc(args:[]string,mode:Practice_Mode) {
     fmt.println("" if any else "no joint was short for long: balance, grip or the habits' limits decide")
     for r,i in judged.rides do if r.end!=.Through {
         names:=NAMES
-        fmt.printf("  %s, start %d: %v after %.0f m%s%s\n",names[judged.kinds[i/judged.starts]],JUDGED_FROM+i%judged.starts,r.end,r.at,(", " if r.why!="" else ""),r.why)
+        fmt.printf("  %s, start %d: %v after %.0f m%s%s\n",names[judged.kinds[(i/judged.starts)%len(judged.kinds)]],JUDGED_FROM+i%judged.starts,r.end,r.at,(", " if r.why!="" else ""),r.why)
     }
     if kept.balance!=bodies.NATURE do fmt.println(balance_line(kept))
     fmt.printf("%s\nwritten to %s; `track try %s speed=%.1f` says which joint gives out first\n",habits_line(kept),out,out,target)

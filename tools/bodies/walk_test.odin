@@ -72,11 +72,12 @@ Trial :: struct {went, extra, work: f64, hooked: int, open: f64, fallen: bool}
 
 // Ten seconds after a start of its own. `extra` is what the body gained beyond what drives and springs gave: less than 0 is a loss that
 // isn't in the book, more is made from nothing.
-energy :: proc(t: ^testing.T, plan: string, speed: f64) -> (r: Trial) {
+energy :: proc(t: ^testing.T, plan: string, speed: f64, usual := false) -> (r: Trial) {
 	b: bodies.Body
 	problem := bodies.read(&b, transmute([]byte)plan)
 	defer bodies.destroy(&b)
 	testing.expect_value(t, problem.text, "")
+	if usual do b.plan.habits = bodies.HABITS
 	w: physics.World
 	_ = physics.init(&w, {gravity = {0, 0, -9.8 * M}, metre = M, sub_steps = 2})
 	defer physics.destroy(&w)
@@ -141,7 +142,8 @@ springs_throw_the_legs :: proc(t: ^testing.T) {
 	THROW :: `drives: [{name: "throw", kind: "spring", over: ["hip.turn"], torque: 183, rest: 0, wind: 35, clutch: true},`
 	with, _ := strings.replace(SPIDER, "drives: [", THROW, 1)
 	defer delete(with)
-	plain, sprung := energy(t, SPIDER, 1.4), energy(t, with, 1.4)
+	// With everybody's habits: the spring is fitted to their swing, and this is about springs, not about what the spider has practised.
+	plain, sprung := energy(t, SPIDER, 1.4, true), energy(t, with, 1.4, true)
 	testing.expect(t, !plain.fallen && !sprung.fallen)
 	testing.expect_value(t, sprung.hooked, 8)
 	testing.expectf(t, abs(sprung.went - plain.went) < 0.5, "%.2f m, %.2f without springs", sprung.went, plain.went)
