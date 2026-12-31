@@ -20,6 +20,7 @@ Plan_Ride :: struct {
     warned:bool, // it expects the wet part: from `early` metres before it, it goes no faster than `slow` (0: as asked) and steps by `careful`
     slow,early:f64,
     careful:Maybe(bodies.Habits),
+    balance:Maybe(bodies.Nature), // for practice, like `habits`
     slippery:f64, // the grip of the wet part. 0: SLIPPERY
     skid:f64, // what its feet asked of the wet part and did not get, newton seconds
 }
@@ -35,6 +36,7 @@ ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,t
     check(problem.text=="",file,problem.text)
     tried,practising:=k.habits.?
     if practising do k.b.plan.habits=tried
+    if n,ok:=k.balance.?;ok do k.b.plan.balance=n
     problem=bodies.start(&k.m,w,&k.b,FIRST,{},M)
     check(problem.text=="",file,problem.text)
     k.target=target

@@ -6,11 +6,11 @@ import "../../src/bodies"
 
 @(test)
 habits_stay_within_sense :: proc(t:^testing.T) {
-    h:=bodies.HABITS
-    for i in 0..<HABIT_COUNT {
+    h:=WAYS
+    for i in 0..<WAY_COUNT {
         usual:=habit(&h,i)^
         testing.expect_value(t,within(i,usual),usual) // what everybody starts with is allowed
-        testing.expect(t,within(i,100*usual)<=1.5*usual && within(i,0)>=0.6*usual)
+        testing.expect(t,within(i,100*usual)<=2*usual && within(i,0)>=0.5*usual)
     }
     testing.expect(t,within(7,2)<1) // no leg more than straight
 }
@@ -42,12 +42,17 @@ practice_keeps_only_what_is_better :: proc(t:^testing.T) {
     testing.expect(t,yes) // as fast and as dear, but it stays up
     yes,_=try(&fell,{ride(100,80000),ride(100,80000)})
     testing.expect(t,!yes) // staying up at any price is not
+    fell.aim=.Through
+    yes,_=try(&fell,{ride(100,80000),ride(100,80000)})
+    testing.expect(t,yes) // unless staying up is what it practises
+    yes,_=try(&fell,{ride(90,50000),ride(90,50000,.Fell)})
+    testing.expect(t,!yes) // then speed alone is nothing
 }
 
 @(test)
 practised_habits_come_back_from_the_file :: proc(t:^testing.T) {
-    h:=bodies.HABITS
-    h.stays[0],h.clears=2.1,0.05
+    h:=WAYS
+    h.stays[0],h.clears,h.balance.minds=2.1,0.05,0.2
     text,ok:=with_habits(#load("../../assets/bodies/human.json5",string),h)
     testing.expect(t,ok)
     again,_:=with_habits(text,h) // a second time replaces, it doesn't add
@@ -58,5 +63,7 @@ practised_habits_come_back_from_the_file :: proc(t:^testing.T) {
     testing.expect_value(t,problem.text,"")
     testing.expect_value(t,b.plan.habits.stays[0],2.1)
     testing.expect_value(t,b.plan.habits.clears,0.05)
+    testing.expect_value(t,b.plan.balance.minds,0.2)
+    testing.expect_value(t,b.plan.balance.late,bodies.NATURE.late)
     testing.expect_value(t,b.plan.habits.rolls,bodies.HABITS.rolls) // what the line leaves as it was
 }
