@@ -21,6 +21,12 @@ Plan_Ride :: struct {
     slow,early:f64,
     careful:Maybe(bodies.Habits),
     balance:Maybe(bodies.Nature), // for practice, like `habits`
+    // What its joints could not give: seconds times the part missing, of each joint of any leg, apart by why. Too weak: more was
+    // wanted than it can hold at rest. Too slow: it could hold that, but not while turning so fast.
+    too_weak,too_slow:[bodies.TURNS]f64,
+    clock,missed:f64, // seconds it has lived, and the seconds of push the body missed in them: the part no sharing could give, times the time
+    lately:[2048]f32, // the same for each of its last steps, round and round
+    steps:int,
     slippery:f64, // the grip of the wet part. 0: SLIPPERY
     skid:f64, // what its feet asked of the wet part and did not get, newton seconds
 }
@@ -87,8 +93,29 @@ ready_plan :: proc(k:^Plan_Ride,w:^physics.World,file:string,kind:Section,from,t
     }
 }
 
+// The part of its push the body missed in the second that ended one second ago: before a fall, that is before it was falling.
+missed_before :: proc(k:^Plan_Ride,dt:f64)->f64 {
+    second:=int(1/dt)
+    if k.steps<2*second || 2*second>len(k.lately) do return 0
+    sum:f64
+    for n in k.steps-2*second..<k.steps-second do sum+=f64(k.lately[n%len(k.lately)])
+    return sum
+}
+
 moves :: proc(k:^Plan_Ride,w:^physics.World,wish:bodies.Wish,dt:f64)->bool {
     bodies.step(&k.m,w,&k.b,wish,dt,M)
+    k.clock+=dt
+    for &foot,i in k.m.feet {
+        l:=&k.m.legs[i]
+        for j in 0..<l.count do if foot.lacks[j]>0 {
+            strong:=l.strong[j][1 if foot.wants[j]>0 else 0]
+            if abs(foot.wants[j])>strong do k.too_weak[j]+=dt*foot.lacks[j]
+            else do k.too_slow[j]+=dt*foot.lacks[j]
+        }
+    }
+    k.missed+=k.m.missed*dt
+    k.lately[k.steps%len(k.lately)]=f32(k.m.missed*dt)
+    k.steps+=1
     if physics.step(w,f32(dt))!=.None do return false
     bodies.after(&k.m,w,M)
     return true

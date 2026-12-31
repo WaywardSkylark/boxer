@@ -62,6 +62,8 @@ Outcome :: struct {
     work,extra:f64, // joules its drives gave, and what it gained beyond them: above 0 is energy from nowhere
     short:[bodies.TURNS]f64, // seconds each joint of a leg could not give what was asked
     skid:f64, // seconds of its weight that the wet part did not hold
+    too_weak,too_slow:[bodies.TURNS]f64, // `short` apart by why, see Plan_Ride
+    clock,missed,before:f64, // seconds it lived; the seconds of push the body missed in them; and in the second that ended a second before its end
 }
 // More speed for each joule a metre; less asked of slippery ground than it holds; or more starts through, and only then cheaper.
 Aim :: enum { Worth, Grip, Through }
@@ -97,6 +99,7 @@ rate :: proc(b:^Batch,count:int) {
             r.work=now.work-book.work
             r.extra=has(k,&w)-had-(r.work-(now.taken-book.taken)+(now.springs-book.springs))
             r.short=k.m.weakest
+            r.too_weak,r.too_slow,r.clock,r.missed,r.before=k.too_weak,k.too_slow,k.clock,k.missed,missed_before(k,b.dt)
             r.skid=k.skid/(k.m.mass*bodies.GRAVITY)
             free_all(context.temp_allocator)
         }
@@ -104,7 +107,7 @@ rate :: proc(b:^Batch,count:int) {
     for t in threads do thread.destroy(t)
 }
 
-Sum :: struct { runs,through:int, metres,seconds,joules,work,extra,skid:f64, short:[bodies.TURNS]f64 }
+Sum :: struct { runs,through:int, metres,seconds,joules,work,extra,skid:f64, short,too_weak,too_slow:[bodies.TURNS]f64, clock,missed,before:f64, fell:int }
 sum_of :: proc(rides:[]Outcome)->(s:Sum) {
     for r in rides {
         s.runs+=1
@@ -113,6 +116,10 @@ sum_of :: proc(rides:[]Outcome)->(s:Sum) {
         s.work,s.extra=s.work+r.work,s.extra+max(r.extra,0)
         s.skid+=r.skid
         s.short+=r.short
+        s.too_weak+=r.too_weak
+        s.too_slow+=r.too_slow
+        s.clock,s.missed=s.clock+r.clock,s.missed+r.missed
+        if r.end!=.Through do s.fell,s.before=s.fell+1,s.before+r.before
     }
     return
 }
@@ -157,7 +164,10 @@ table :: proc(title:string,b:^Batch) {
         s:=sum_of(b.rides[i*b.starts:][:b.starts])
         fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %% of the work%s\n",names[kind],s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9),"" if kind in practised else "   (never practised)")
         // Seconds times the part missing, as a part of the time walked: a joint that gave half for a tenth of the time is short 5 %.
-        for v,k in s.short do if v>0.005*s.seconds do fmt.printf("    joint %d of a leg was short %.1f %% of the time\n",k+1,100*v/s.seconds)
+        for v,k in s.short do if v>0.005*s.clock do fmt.printf("    joint %d of a leg was short %.1f %% of the time: too slow %.1f s, too weak %.1f s, of %.0f s\n",k+1,100*v/s.clock,s.too_slow[k],s.too_weak[k],s.clock)
+        fmt.printf("    the body missed %.1f %% of its push",100*s.missed/max(s.clock,1e-9))
+        if s.fell>0 do fmt.printf("; in the second before the last of its %d falls, %.1f %%",s.fell,100*s.before/f64(s.fell))
+        fmt.println()
     }
     s:=sum_of(b.rides)
     fmt.printf("%-22s %3d / %d | %5.2f | %6.0f | %5.1f %%\n","all of it",s.through,s.runs,speed_of(s),cost_of(s),100*s.extra/max(s.work,1e-9))

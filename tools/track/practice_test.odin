@@ -67,3 +67,19 @@ practised_habits_come_back_from_the_file :: proc(t:^testing.T) {
     testing.expect_value(t,b.plan.balance.late,bodies.NATURE.late)
     testing.expect_value(t,b.plan.habits.rolls,bodies.HABITS.rolls) // what the line leaves as it was
 }
+
+@(test)
+the_second_before_the_last_is_remembered :: proc(t:^testing.T) {
+    k:=new(Plan_Ride)
+    defer free(k)
+    dt:=1.0/240
+    // Five seconds: nothing missed, but a tenth in the second before the last, and all of it in the last (it is falling by then).
+    for n in 0..<5*240 {
+        part:f64=0.1 if n>=3*240 && n<4*240 else 1 if n>=4*240 else 0
+        k.lately[k.steps%len(k.lately)]=f32(part*dt)
+        k.steps+=1
+    }
+    testing.expect(t,abs(missed_before(k,dt)-0.1)<1e-4)
+    k.steps=100
+    testing.expect_value(t,missed_before(k,dt),0) // too young to say
+}
