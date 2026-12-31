@@ -17,6 +17,7 @@ Game :: struct {
     menu:proc(^Program),
     key:proc(^Program,int),
     pointer:proc(^Program,f32,f32),
+    loading:proc(^Program,string)->core.Kind, // optional still page, 2D only, before world registration
     open:proc(^Program,string)->core.Kind, // sets session.match if accepted
     retry:proc(^Program),
     step:proc(^Program,int),

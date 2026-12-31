@@ -10,6 +10,8 @@ import c "../console"
 import "../core"
 import "../files"
 import "../own"
+import "../render"
+import ms "../render/mapscene"
 import sh "../shell"
 import "../sound"
 import "../world"
@@ -356,7 +358,15 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     defer delete(path)
     if !files.safe_path(name) || !own.has(&p.fs,path) do return fail(p,fmt.tprintf("Map not found: %s",name))
     p.own.walking=true
+    started:=sdl.GetTicks()
     begin_level(p) or_return
+    if d:=p.display; d!=nil && d.window!=nil && p.game.loading!=nil {
+        g:=&d.scene
+        ms.begin_loading(g,i32(p.real))
+        defer g.loading=false
+        p.game.loading(p,name) or_return
+        if len(g.scene.batches)>0 do render.loading_page(&d.gpu,g,started) or_return
+    }
     r:=&p.modules.media.render
     if r.load_world==nil do return fail(p,"Map display unavailable")
     s:=&p.own.session
@@ -378,6 +388,7 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     }
     r.load_world(r.data,path) or_return
     if d:=p.display; d!=nil {
+        render.show_page(&d.gpu) or_return
         w=&d.scene.bsp
         d.scene.scene.reverse_depth=true
         d.scene.scene.pack_unfogged=true
@@ -387,6 +398,7 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     if d:=p.display; d!=nil { own.start_cells(s,&p.fs,&p.engine.errors,false,&d.scene,&d.gpu) or_return }
     else { own.start_cells(s,&p.fs,&p.engine.errors) or_return }
     own_assets(p) or_return
+    if d:=p.display; d!=nil do render.show_page(&d.gpu) or_return
     if p.game.open!=nil {
         p.game.open(p,name) or_return
         p.own.playing=s.match

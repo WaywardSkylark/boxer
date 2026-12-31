@@ -32,3 +32,11 @@ timestamp_period :: proc(t: ^testing.T) {
 		testing.expect_value(t, r.clock.period, 20)
 	}
 }
+
+@(test)
+delayed_page :: proc(t:^testing.T) {
+	after:=u64(1200)
+	testing.expect(t,!page_due(&after,1000) && !page_due(&after,1199))
+	testing.expect(t,page_due(&after,1200))
+	testing.expect(t,!page_due(&after,1700))
+}

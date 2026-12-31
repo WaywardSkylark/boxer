@@ -22,6 +22,7 @@ Map_State :: struct {
 	poses:[FRAME_COUNT]Buffer,
 	scene: ^ms.Scene,
 	loading:bool,
+	page_after:u64, // zero when no delayed page is pending
 	camera: ms.Camera,
 	vertices:[FRAME_COUNT]Buffer,
 	fixed,packed:Buffer,
@@ -72,6 +73,14 @@ attach_map :: proc(r: ^Renderer, level: ^ms.Scene, files: ^fs.System) -> engine.
 		return fail(r,"Invalid map attachment")
 	}
 	if l.loading {
+		// A fast registration can still be followed by a long texture upload.
+		// Keep the page buffers alive until those pictures are available.
+		show_page(r) or_return
+		if l.page_after!=0 {
+			sync_images(r,files) or_return
+			show_page(r) or_return
+			l.page_after=0
+		}
 		check(r,vk.QueueWaitIdle(r.queue),"Finish loading views") or_return
 		for &b in l.vertices do free_buffer(r.device,&b)
 		for &b in l.indices do free_buffer(r.device,&b)
@@ -151,6 +160,7 @@ sync_images :: proc(r:^Renderer,files:^fs.System) -> engine.Kind {
 	grid_id := -1
 	for i in start..<len(level.sources) {
 		if r.window!=nil && (i-start)%32==31 do sdl.PumpEvents()
+		if l.page_after!=0 do show_page(r) or_return
 		source:=level.sources[i]
 		if strings.equal_fold(source.name,"*identityLight") {
 			v:=byte(255>>level.settings.overbright)
