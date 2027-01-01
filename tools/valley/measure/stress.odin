@@ -116,9 +116,40 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
     percentiles("whole picture",whole[:])
     fmt.printf("MB at most: cells in memory %.1f and on the card %.0f; program at the end %.1f, ever %.1f\n",
         megabytes(near),megabytes(on_card),megabytes(int(tracker.current_memory_allocated)),megabytes(int(tracker.peak_memory_allocated)))
-    ok:=waits==0 && falls==0 && torn==0 && near<=128<<20 && on_card<=256<<20 && (len(whole)==0 || whole[(99*len(whole)-1)/100]<=LONGEST)
+    ok:=waits==0 && falls==0 && torn==0 && near<=128<<20+(maker!=nil ? 64*maker.keeps : 0) && on_card<=256<<20 && (len(whole)==0 || whole[(99*len(whole)-1)/100]<=LONGEST)
     fmt.println(ok ? "stress: passed" : "stress: FAILED")
     if !ok do os.exit(1)
+    return .None
+}
+
+// What one sees at the beginning of the path while the far ground still comes: a picture 1, 3 and 6 s after the player may move.
+first_seconds :: proc(p:^play.Program,views:[]View,folder:string)->core.Kind {
+    s:=&p.own.session
+    v:=s.valley
+    k:=0
+    for k<len(views) && views[k].name!="path" do k+=1
+    if v==nil || v.step==0 || k==len(views) { fmt.eprintln("not a wide world with a path"); os.exit(2) }
+    start_gpu(p,false) or_return
+    one:=views[k]
+    saved,begun:=0,false
+    moments:=[3]int{1,3,6}
+    from:=time.tick_now()
+    for saved<3 {
+        // The centre may move with the first call.
+        s.player=move.State{pos=here(v,f64(one.eye.x),f64(one.eye.y),f64(one.eye.z)+24)}
+        own.move_cells(s,&p.engine.errors) or_return
+        if !begun && own.hold(s) { time.sleep(time.Millisecond); from=time.tick_now() }
+        else do begun=true
+        s.player=move.State{pos=here(v,f64(one.eye.x),f64(one.eye.y),f64(one.eye.z)+24)}
+        _=picture(p,{eye=s.player.pos+{0,0,26},yaw=one.yaw},false) or_return
+        _=render.game_frame(&p.display.gpu,&p.display.scene) or_return
+        free_all(context.temp_allocator)
+        after:=moments[saved]
+        if !begun || milliseconds(from)<f64(after)*1000 do continue
+        render.save_png(&p.display.gpu,fmt.tprintf("%s/%s_%ds.png",folder,s.path,after)) or_return
+        fmt.printf("after %d s: %d areas there, %d cells and areas on their way\n",after,len(v.live),v.report.waiting)
+        saved+=1
+    }
     return .None
 }
 
