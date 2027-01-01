@@ -4,6 +4,7 @@ package main
 import "core:fmt"
 import "core:math"
 import "core:os"
+import "core:slice"
 import "core:time"
 import "../../../src/core"
 import "../../../src/own"
@@ -14,6 +15,10 @@ import "../../../src/render"
 FAST :: 90*32.0 // 90 m/s
 SECONDS :: 30
 LONGEST :: 1000.0/60 // ms, for 99 pictures of 100
+
+// Where a picture's time went. Waiting: for the card, beyond the time it says it worked. Record: also handing over.
+Part :: enum { Cells, View, Upload, Record, Card, Waiting }
+Parts :: struct { n:int, total:f64, ms:[Part]f64, sent:int }
 
 // A place of the world, counted from where the centre is now. In 64 bits, since the centre may be 22 km away.
 here :: proc(v:^own.Valley,x,y,z:f64)->move.Vec {
@@ -49,7 +54,8 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
     fmt.printf("%s: map %.0f ms, then ground at the edge after %.0f ms and all in reach after %.0f ms\n",s.path,loaded,ground,milliseconds(from))
 
     whole,card,cells:[dynamic]f64
-    defer { delete(whole); delete(card); delete(cells) }
+    parts:[dynamic]Parts
+    defer { delete(whole); delete(card); delete(cells); delete(parts) }
     waits,falls,torn,late,near,on_card,n:=0,0,0,0,0,0,0
     begin:=time.tick_now()
     for ;n<SECONDS*RATE;n+=1 {
@@ -68,6 +74,11 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
         s.player.pos=here(v,x,y,24)
         append(&whole,t[.Total]+took)
         append(&card,t[.Gpu])
+        gpu:=&p.display.gpu
+        upload:=time.duration_milliseconds(gpu.level.cells.took)
+        waiting:=time.duration_milliseconds(gpu.waited)-t[.Gpu]
+        append(&parts,Parts{n,t[.Total]+took,{.Cells=took,.View=t[.Walk]+t[.Picture],.Upload=upload,
+            .Record=t[.Submit]-upload-waiting,.Card=t[.Gpu],.Waiting=waiting},gpu.level.cells.last_bytes})
         near,on_card=max(near,v.report.bytes),max(on_card,held_on_card(p))
         free_all(context.temp_allocator)
         due:=time.Duration(n+1)*time.Second/RATE
@@ -75,6 +86,12 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
     }
     fmt.printf("drive: %d pictures, %.1f km at 90 m/s; %d waits, %d without ground, %d with a hole or two pieces in one place, %d late\n",
         n,f64(n)*90/RATE/1000,waits,falls,torn,late)
+    slice.sort_by(parts[:],proc(a,b:Parts)->bool { return a.total>b.total })
+    for one in parts[:min(5,len(parts))] {
+        fmt.printf("long: picture %4d  %6.2f ms =",one.n,one.total)
+        for ms,part in one.ms do fmt.printf("  %v %.2f",part,ms)
+        fmt.printf("  (%d KB sent)\n",one.sent>>10)
+    }
     percentiles("cells, main thread",cells[:])
     percentiles("graphics card",card[:])
     percentiles("whole picture",whole[:])

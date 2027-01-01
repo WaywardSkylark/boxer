@@ -4,6 +4,7 @@ package render
 import "core:dynlib"
 import "core:fmt"
 import "core:strings"
+import "core:time"
 import vk "vendor:vulkan"
 import sdl "vendor:sdl3"
 import engine "../core"
@@ -31,6 +32,7 @@ Renderer :: struct {
 	timestamp_bits: u32,
 	clock: Timestamp_Clock,
 	timing_pool: vk.QueryPool, // two times for each frame
+	waited: time.Duration, // for the card, after the last picture without a window was sent
 	shown: struct {ms: f64, ready: bool, end: u64}, // of a picture on the screen
 	queue, present_queue: vk.Queue,
 	pool: vk.CommandPool,

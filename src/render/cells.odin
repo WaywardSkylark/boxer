@@ -2,6 +2,7 @@
 package render
 
 import "core:mem"
+import "core:time"
 import vk "vendor:vulkan"
 import ms "mapscene"
 import "api"
@@ -50,6 +51,7 @@ Cell_Store :: struct {
 	stage:[FRAME_COUNT]Buffer,
 	budget:int,
 	last_bytes:int,
+	took:time.Duration, // the last picture's upload, on the processor
 }
 
 cell_ready :: proc(r:^Renderer,h:Cell_Handle)->bool {
@@ -225,6 +227,8 @@ stage_cell :: proc(slot:^Cell_Slot,dst:[]byte)->int {
 
 upload_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer)->core.Kind {
 	store:=&r.level.cells
+	from_tick:=time.tick_now()
+	defer store.took=time.tick_since(from_tick)
 	collect_cells(store,r.next)
 	stage:=&store.stage[r.next]
 	budget:=store.budget>0 ? clamp(store.budget,4,CELL_UPLOAD) : CELL_UPLOAD

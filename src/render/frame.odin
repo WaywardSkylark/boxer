@@ -158,7 +158,9 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		}
 		check(r, result, "QueuePresent") or_return
 	} else {
+		from:=time.tick_now()
 		wait(r, f) or_return
+		r.waited=time.tick_since(from)
 	}
 	return true, .None
 }
