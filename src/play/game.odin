@@ -22,6 +22,7 @@ Game :: struct {
     retry:proc(^Program),
     place:proc(^Program)->(at,speed:[3]f32), // optional, asked before each step: what a map in cells follows, in units and units a second. While own.hold says so, the ground there isn't loaded yet and the game should wait
     moved:proc(^Program,[3]f32), // optional, for a world so wide that its centre goes along: add this to every position the game keeps. Without it the centre stays, and far out positions get coarse
+    maker:^own.Maker, // optional, for a world whose cells are made on the way instead of read
     step:proc(^Program,int),
     view:proc(^Program)->core.Kind,
     overlay:proc(^Program)->core.Kind,

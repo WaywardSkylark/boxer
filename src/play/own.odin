@@ -400,8 +400,8 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
     if v:=c.find(&p.shell.console,"startplace");v!=nil do wanted=v.value
     own.start(s,w,r,&p.engine.errors,wanted) or_return
     if s.no_such_start do c.say(&p.shell.console,"%s has no start named %s, this is its first\n",name,wanted)
-    if d:=p.display; d!=nil { own.start_cells(s,&p.fs,&p.engine.errors,false,&d.scene,&d.gpu) or_return }
-    else { own.start_cells(s,&p.fs,&p.engine.errors) or_return }
+    if d:=p.display; d!=nil { own.start_cells(s,&p.fs,&p.engine.errors,false,&d.scene,&d.gpu,maker=p.game.maker) or_return }
+    else { own.start_cells(s,&p.fs,&p.engine.errors,maker=p.game.maker) or_return }
     own_assets(p) or_return
     if d:=p.display; d!=nil do render.show_page(&d.gpu) or_return
     if p.game.open!=nil {

@@ -42,6 +42,7 @@ drop_area :: proc(a:^Area) {
     context.allocator=heap()
     for e in a.entries do delete(e.loose)
     files.close_pak(&a.pak)
+    delete(a.room)
     free(a)
 }
 
@@ -68,8 +69,8 @@ read_areas :: proc(v:^Valley,text:^string)->bool {
 @(private)
 start_areas :: proc(v:^Valley,fs:^files.System,name:string,no_loader:bool)->cells.Error {
     v.fs,v.name=fs,name
-    def:=cells.Def{size=v.ground.size*AREA,must=KEPT,active=KEPT,load=FAR_LOADED,free=FAR_KEPT,ahead=AHEAD,budget=FAR_MEMORY,
-        temp=5*v.far_bytes+512<<10,no_loader=no_loader}
+    def:=cells.Def{size=v.ground.size*AREA,must=KEPT,active=KEPT,load=FAR_LOADED,free=FAR_KEPT,ahead=AHEAD,budget=FAR_MEMORY+(v.maker!=nil ? 64*v.maker.keeps : 0), // no more areas than that lie within reach
+        temp=5*v.far_bytes+512<<10+(v.maker!=nil ? v.maker.temp+3*v.maker.keeps : 0),no_loader=no_loader}
     return cells.init(&v.wide,def,{v,measure_area,load_area,finish_area,free_area})
 }
 
@@ -97,15 +98,7 @@ measure_area :: proc(data:rawptr,cell:cells.Cell)->cells.Need {
     }
     if l.path=="" do return {block= -1}
     drawn:=v.paint.gpu!=nil ? l.vertices*size_of(ms.Draw_Vertex)+l.indices*size_of(u32)+l.surfaces*(size_of(render.Cell_Part)+1) : 0
-    return {block=drawn+SPARE}
-}
-
-@(private="file")
-member :: proc(p:^files.Pak,name:string,most:int)->(data:[]byte,ok:bool) {
-    i:=p.index[name] or_return
-    if p.entries[i].size>most do return
-    read:=files.extract(p,p.entries[i]) or_return
-    return read[:],true
+    return {block=drawn+SPARE,beside=v.maker!=nil ? v.maker.keeps : 0}
 }
 
 // On a loading thread of its own.
@@ -134,6 +127,8 @@ read_area :: proc(v:^Valley,a:^Area,l:^Line,memory:runtime.Allocator)->string {
     if !opened do return "cannot be read"
     list,ok:=member(&a.pak,"list",256<<10)
     if !ok do return "has no list"
+    has_part:="part" in a.pak.index
+    if has_part do if why:=open_part(v,a);why!="" do return why
     text:=string(list)
     for line in strings.split_lines_iterator(&text) {
         if len(line)==0 do continue
@@ -141,16 +136,28 @@ read_area :: proc(v:^Valley,a:^Area,l:^Line,memory:runtime.Allocator)->string {
         if !fine || min(at.x,at.y)<0 || max(at.x,at.y)>=AREA || with_ground!=(v.most.ground>0) do return "has a damaged list"
         if e.bytes>v.most.bytes || e.ground>v.most.ground || e.rim>v.most.rim || e.count>v.most.count do return "has a cell beyond the list's limits"
         i,there:=a.pak.index[fmt.tprintf("%d_%d.bsp",at.x,at.y)]
-        if !there do return "lacks the file of a cell"
-        e.pak,e.entry=&a.pak,a.pak.entries[i]
-        if e.entry.size!=e.bytes do return "has a cell of another size"
+        if !there && !has_part do return "lacks the file of a cell"
+        e.made=!there
+        if there {
+            e.pak,e.entry=&a.pak,a.pak.entries[i]
+            if e.entry.size!=e.bytes do return "has a cell of another size"
+        }
         own:=&a.entries[at.y*AREA+at.x]
         if own.bytes!=0 do return "has a cell twice"
         own^=e
     }
     if v.paint.gpu==nil do return ""
-    bytes,read:=member(&a.pak,"far.bsp",l.bytes)
-    if !read do return "has no far ground"
+    bytes:[]byte
+    if "far.bsp" in a.pak.index || !has_part {
+        read:bool
+        bytes,read=member(&a.pak,"far.bsp",l.bytes)
+        if !read do return "has no far ground"
+    } else {
+        why:string
+        bytes,why=v.maker.far(v.maker.data,a.part)
+        if why!="" do return why
+        if len(bytes)!=l.bytes do return "has far ground of another size than the list's"
+    }
     far:w.World
     errors:=new(core.Errors)
     if w.load(&far,bytes,errors)!=.None do return "has a damaged far ground"

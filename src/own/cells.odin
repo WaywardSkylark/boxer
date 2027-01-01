@@ -2,6 +2,7 @@
 package own
 
 import "core:math"
+import "core:mem"
 import "../files"
 import w "../world"
 import "move"
@@ -25,6 +26,9 @@ Area :: struct {
     entries:[AREA*AREA]Entry,
     far:Piece, // its cells as seen from afar, in one piece with a part for each
     pak:files.Pak, // its files, unless they are in the game's own
+    part:rawptr, // what its cells are made from, see maker.odin
+    keep:mem.Arena, // in room, holds the part
+    room:[]byte,
     users:int, // cells begun and not yet freed. Atomic, the loading thread counts up
     gone:bool, // no longer wanted, and dropped when nothing uses it
 }

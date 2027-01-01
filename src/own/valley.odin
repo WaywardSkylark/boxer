@@ -34,6 +34,7 @@ Entry :: struct {
     pak:^files.Pak,
     entry:files.Entry,
     loose:string, // or a file of its own
+    made:bool, // or none, see maker.odin
     bytes,planes,brushes,vertices,indices:int,
     near:Piece,
     ground,rim,count:int, // triangles of the ground and beyond it, and things
@@ -53,6 +54,7 @@ Valley :: struct {
     most:Entry, // what one cell takes at most, or only whether there is ground for things
     // For a world in areas, see areas.odin.
     wide:cells.Grid,
+    maker:^Maker, // the game's, or nil
     step:int, // cells the player may be from the centre before it moves. 0: it stays where it is
     lines:[]Line,
     far_bytes:int, // of the largest far ground
@@ -132,7 +134,10 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     e.loads+=1
     context.allocator=context.temp_allocator
     bytes:[]byte
-    if e.pak!=nil {
+    if e.made {
+        bytes,e.why=made_cell(v,int(work.cell.x)-v.ground.from.x,int(work.cell.y)-v.ground.from.y)
+        if e.why!="" do return .Failed
+    } else if e.pak!=nil {
         read,ok:=files.extract(e.pak,e.entry)
         if !ok { e.why="cannot be read"; return .Failed }
         bytes=read[:]
@@ -241,7 +246,7 @@ read_numbers :: proc(f,names:[]string,numbers:[]^int)->bool {
 
 // Nothing to do for a map without a list. After start, because the base has to be there, and before the
 // level is complete, because of the materials. Draws only when given the game and its renderer. `lists`: nil is Boxer's own.
-start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false,game:^ms.Game=nil,gpu:^render.Renderer=nil,lists:^things.Lists=nil)->core.Kind {
+start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=false,game:^ms.Game=nil,gpu:^render.Renderer=nil,lists:^things.Lists=nil,maker:^Maker=nil)->core.Kind {
     path:=fmt.tprintf("maps/%s.list",s.path)
     f,found:=files.open(fs,path)
     if !found do return start_room(s,fs,errors,game,lists)
@@ -255,7 +260,7 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
     if len(words)<2 || words[0]!="cells" do return bad_list(errors,s.path)
     size,from,count,total:int // total: the things of all cells
     v:=new(Valley)
-    s.valley=v
+    s.valley,v.maker=v,maker
     most:=&v.most
     areas:=words[1]=="2"
     ok:bool
@@ -328,7 +333,7 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
         start_paint(&v.paint,s.space.world) or_return
         if !areas do load_far(s,fs,errors) or_return
     }
-    def:=cells.Def{size=f32(size),must=NEEDED,active=ACTIVE,load=LOADED,free=KEPT,ahead=AHEAD,budget=MEMORY,temp=largest+64<<10,no_loader=no_loader}
+    def:=cells.Def{size=f32(size),must=NEEDED,active=ACTIVE,load=LOADED,free=KEPT,ahead=AHEAD,budget=MEMORY,temp=largest+64<<10+(maker!=nil ? maker.temp : 0),no_loader=no_loader}
     err:=cells.init(&v.grid,def,{v,measure,load,finish,free_cell})
     if err==.None && areas do err=start_areas(v,fs,s.path,no_loader)
     if err!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: cells, %v.",s.path,err))

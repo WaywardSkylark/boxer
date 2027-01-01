@@ -90,6 +90,10 @@ far ground is one piece with 64 parts that can hide alone. The first cell has to
 1,024 cells. The packages have to lie beside the map as files of their own. A list of kind 1 holds all its far ground all the time
 and ends at 64 x 64 cells.
 
+A game can also have the files made on the way, from something smaller. It gives a `Maker` (src/own/maker.odin) in `Game.maker`; a package
+then has a member `part`, in whatever form the game likes, and may lack cells and `far.bsp`. The part is opened once for each area and kept
+as long as it. `list` and the map's list stay as they are, and a file made with another size or other counts is refused.
+
 Positions in a cell count from the corner of its cell, those in `far.bsp` from the corner of its area, except for things in the
 text of a cell, which count from the world's middle. So a cell far out is as exact as one in the middle. In memory all positions
 count from a centre, the corner of one cell. With `step` above 0 the centre moves by whole cells to the player once they are more
