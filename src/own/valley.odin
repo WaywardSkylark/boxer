@@ -6,6 +6,7 @@ import "core:mem"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
 import "core:time"
 import "../core"
 import "../files"
@@ -34,7 +35,7 @@ Entry :: struct {
     entry:files.Entry,
     loose:string, // or a file of its own
     bytes,planes,brushes,vertices,indices:int,
-    near,far:Piece,
+    near:Piece,
     ground,rim,count:int, // triangles of the ground and beyond it, and things
     things:^Cell_Things, // from the loading thread, until the cell goes
     why:string, // a constant
@@ -47,7 +48,14 @@ Valley :: struct {
     grid:cells.Grid,
     ground:Cells,
     paint:Paint,
-    entries:[]Entry,
+    live:[dynamic]^Area, // those of ground that are there
+    most:Entry, // what one cell takes at most, or only whether there is ground for things
+    // For a world in areas, see areas.odin.
+    wide:cells.Grid,
+    lines:[]Line,
+    far_bytes:int, // of the largest far ground
+    fs:^files.System,
+    name:string, // the session's
     report:cells.Report, // changes are only valid until the next picture
     begun:bool,
     held,stuck:int, // pictures without time since the beginning; without hope
@@ -58,9 +66,9 @@ Valley :: struct {
 
 entry_of :: proc(v:^Valley,cell:cells.Cell)->(e:^Entry,world:^^w.World) {
     x,y:=int(cell.x)-v.ground.from.x,int(cell.y)-v.ground.from.y
-    if x<0 || y<0 || x>=v.ground.count.x || y>=v.ground.count.y do return nil,nil
-    k:=y*v.ground.count.x+x
-    return &v.entries[k],&v.ground.worlds[k]
+    a,k:=area_of(&v.ground,x,y)
+    if a==nil do return nil,nil
+    return &a.entries[k],&a.worlds[k]
 }
 
 @(private="file")
@@ -107,6 +115,7 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     v:=cast(^Valley)data
     e,_:=entry_of(v,work.cell)
     from:=time.tick_now()
+    if work.step==0 do sync.atomic_add(users_of(v,work.cell),1)
     if work.step>0 {
         // The things in a step of their own: the file is no longer in temporary memory.
         defer e.took+=time.tick_since(from)
@@ -147,6 +156,13 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     return v.things.world!=nil ? .More : .Done
 }
 
+// Begun is counted here and ended in free_cell, whatever becomes of the cell in between.
+@(private="file")
+users_of :: proc(v:^Valley,cell:cells.Cell)->^int {
+    a,_:=area_of(&v.ground,int(cell.x)-v.ground.from.x,int(cell.y)-v.ground.from.y)
+    return &a.users
+}
+
 // What the loading thread hands over.
 @(private="file")
 Ready :: struct { world:^w.World, mesh:render.Cell_Mesh }
@@ -178,12 +194,41 @@ free_cell :: proc(data:rawptr,work:^cells.Work,reached:cells.Reached)->cells.Ans
     if reached==.Ready && v.things.world!=nil && things.leave(v.things.world,work.cell)!=.None do v.broken=true
     e.things,world^=nil,nil
     take_away(&v.paint,&e.near)
+    sync.atomic_sub(users_of(v,work.cell),1)
     return .Done
 }
 
 @(private="file")
 bad_list :: proc(errors:^core.Errors,name:string)->core.Kind {
     return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its list of cells is damaged.",name))
+}
+
+// One line of a list. ground, rim and count are missing in a list from before there were things.
+@(private)
+read_line :: proc(line:string)->(cell:[2]int,e:Entry,with_ground,ok:bool) {
+    f:=strings.fields(line,context.temp_allocator)
+    if len(f)!=12 && len(f)!=18 do return
+    cell.x=strconv.parse_int(f[0],10) or_return
+    cell.y=strconv.parse_int(f[1],10) or_return
+    read_numbers(f[2:12],{"file","planes","brushes","vertices","indices"},{&e.bytes,&e.planes,&e.brushes,&e.vertices,&e.indices}) or_return
+    // No more than a file can hold, so that the sums can't run over.
+    if abs(cell.x)>2048 || abs(cell.y)>2048 || e.bytes<=0 || e.bytes>16<<20 do return
+    for n in ([4]int{e.planes,e.brushes,e.vertices,e.indices}) do if n<0 || n>e.bytes do return
+    if len(f)==12 do return cell,e,false,true
+    read_numbers(f[12:],{"ground","rim","things"},{&e.ground,&e.rim,&e.count}) or_return
+    for n in ([3]int{e.ground,e.rim,e.count}) do if n<0 || n>e.bytes do return
+    return cell,e,true,true
+}
+
+// Each a word and its number, in this order.
+@(private)
+read_numbers :: proc(f,names:[]string,numbers:[]^int)->bool {
+    if len(f)!=2*len(names) do return false
+    for name,k in names {
+        if f[2*k]!=name do return false
+        numbers[k]^=strconv.parse_int(f[2*k+1],10) or_return
+    }
+    return true
 }
 
 // Nothing to do for a map without a list. After start, because the base has to be there, and before the
@@ -198,63 +243,64 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
     if kind!=.None do return kind
     text:=string(data[:])
     head,_:=strings.split_lines_iterator(&text)
-    size,from,count:int
     words:=strings.fields(head,context.temp_allocator)
-    if len(words)!=8 || words[0]!="cells" || words[1]!="1" do return bad_list(errors,s.path)
-    ok:=true
-    for x,k in ([3]^int{&size,&from,&count}) {
-        fine:bool
-        x^,fine=strconv.parse_int(words[3+2*k],10)
-        ok&&=fine
-    }
-    if !ok || size<1024 || size>65536 || count<1 || count>64 || abs(from)>256 do return bad_list(errors,s.path)
-
+    if len(words)<2 || words[0]!="cells" do return bad_list(errors,s.path)
+    size,from,count,total:int // total: the things of all cells
     v:=new(Valley)
     s.valley=v
-    v.entries=make([]Entry,count*count)
-    v.ground={base=s.space.world,size=f32(size),from={from,from},count={count,count},worlds=make([]^w.World,count*count)}
-    largest,filled,with_ground,total:=0,0,0,0
-    for line in strings.split_lines_iterator(&text) {
-        f:=strings.fields(line,context.temp_allocator)
-        if len(f)==0 do continue
-        n:[7]int
-        if len(f)<12 || f[2]!="file" || f[4]!="planes" || f[6]!="brushes" || f[8]!="vertices" || f[10]!="indices" do return bad_list(errors,s.path)
-        for k,i in ([7]int{0,1,3,5,7,9,11}) {
-            fine:bool
-            n[i],fine=strconv.parse_int(f[k],10)
-            ok&&=fine
-        }
-        if !ok || abs(n[0])>512 || abs(n[1])>512 do return bad_list(errors,s.path)
-        e,_:=entry_of(v,{i32(n[0]),i32(n[1])})
-        // No more than a file can hold, so that the sums can't run over.
-        if e==nil || e.bytes!=0 || n[2]<=0 || n[2]>16<<20 || n[3]<0 || n[3]>n[2] || n[4]<0 || n[4]>n[2] ||
-            n[5]<0 || n[5]>n[2] || n[6]<0 || n[6]>n[2] { return bad_list(errors,s.path) }
-        name:=fmt.tprintf("maps/%s/%d_%d.bsp",s.path,n[0],n[1])
-        file,there:=files.open(fs,name)
-        if !there do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its cell %d_%d is missing.",s.path,n[0],n[1]))
-        packed:=0
-        if file.pak!=nil { e.pak,e.entry,packed=file.pak,file.entry,file.entry.packed }
-        else { e.loose=fmt.aprintf("%s/%s",files.which(fs,name),name) }
-        files.close(&file)
-        e.bytes,e.planes,e.brushes,e.vertices,e.indices=n[2],n[3],n[4],n[5],n[6]
-        // A list from before there were things ends here.
-        if len(f)>12 {
-            if len(f)!=18 || f[12]!="ground" || f[14]!="rim" || f[16]!="things" do return bad_list(errors,s.path)
-            for x,k in ([3]^int{&e.ground,&e.rim,&e.count}) {
-                fine:bool
-                x^,fine=strconv.parse_int(f[13+2*k],10)
-                if !fine || x^<0 || x^>e.bytes do return bad_list(errors,s.path)
-            }
-            with_ground+=1
-            total+=e.count
-            largest=max(largest,things_temp(e.ground,e.rim,e.count))
-        }
-        filled+=1
-        // Unpacking may take twice the size while it grows.
-        largest=max(largest,packed+2*e.bytes)
+    most:=&v.most
+    areas:=words[1]=="2"
+    ok:bool
+    if areas {
+        ok=read_numbers(words[2:],{"size","from","count","file","ground","rim","things","all","far"},
+            {&size,&from,&count,&most.bytes,&most.ground,&most.rim,&most.count,&total,&v.far_bytes})
+        ok&&=count<=1024 && abs(from)<=1024 && from%AREA==0 && total>=0 && most.bytes>0 && most.bytes<=16<<20 && v.far_bytes>0 && v.far_bytes<=16<<20
+        for n in ([3]int{most.ground,most.rim,most.count}) do ok&&=n>=0 && n<=most.bytes
+    } else {
+        ok=words[1]=="1" && read_numbers(words[2:],{"size","from","count"},{&size,&from,&count}) && count<=64 && abs(from)<=256
     }
-    if with_ground>0 {
-        if with_ground!=filled do return bad_list(errors,s.path)
+    if !ok || size<1024 || size>65536 || count<1 do return bad_list(errors,s.path)
+
+    wide:=across(count)
+    v.ground={base=s.space.world,size=f32(size),from={from,from},count={count,count},areas=make([]^Area,wide*wide)}
+    largest:=0
+    if areas {
+        if !read_areas(v,&text) do return bad_list(errors,s.path)
+        largest=max(3*most.bytes,things_temp(most.ground,most.rim,most.count))
+    } else {
+        for &a,k in v.ground.areas {
+            a=new(Area,heap())
+            a.first={k%wide,k/wide}*AREA
+            append(&v.live,a)
+        }
+        filled,with_ground:=0,0
+        for line in strings.split_lines_iterator(&text) {
+            if len(strings.trim_space(line))==0 do continue
+            cell,one,ground,fine:=read_line(line)
+            if !fine do return bad_list(errors,s.path)
+            e,_:=entry_of(v,{i32(cell.x),i32(cell.y)})
+            if e==nil || e.bytes!=0 do return bad_list(errors,s.path)
+            name:=fmt.tprintf("maps/%s/%d_%d.bsp",s.path,cell.x,cell.y)
+            file,there:=files.open(fs,name)
+            if !there do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its cell %d_%d is missing.",s.path,cell.x,cell.y))
+            packed:=0
+            if file.pak!=nil { one.pak,one.entry,packed=file.pak,file.entry,file.entry.packed }
+            else { one.loose=fmt.aprintf("%s/%s",files.which(fs,name),name,allocator=heap()) }
+            files.close(&file)
+            e^=one
+            if ground {
+                with_ground+=1
+                total+=e.count
+                most.ground=max(most.ground,1)
+                largest=max(largest,things_temp(e.ground,e.rim,e.count))
+            }
+            filled+=1
+            // Unpacking may take twice the size while it grows.
+            largest=max(largest,packed+2*e.bytes)
+        }
+        if with_ground>0 && with_ground!=filled do return bad_list(errors,s.path)
+    }
+    if most.ground>0 {
         v.things.world=new(things.World)
         low,high:=cells.Cell{i32(from),i32(from)},cells.Cell{i32(from+count-1),i32(from+count-1)}
         floor:=s.space.world.models[0].bounds[0].z-1024
@@ -267,12 +313,12 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
     if gpu!=nil {
         v.paint.game,v.paint.gpu=game,gpu
         start_paint(&v.paint,s.space.world) or_return
-        load_far(s,fs,errors) or_return
+        if !areas do load_far(s,fs,errors) or_return
     }
     def:=cells.Def{size=f32(size),must=NEEDED,active=ACTIVE,load=LOADED,free=KEPT,ahead=AHEAD,budget=MEMORY,temp=largest+64<<10,no_loader=no_loader}
-    if err:=cells.init(&v.grid,def,{v,measure,load,finish,free_cell});err!=.None {
-        return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: cells, %v.",s.path,err))
-    }
+    err:=cells.init(&v.grid,def,{v,measure,load,finish,free_cell})
+    if err==.None && areas do err=start_areas(v,fs,s.path,no_loader)
+    if err!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: cells, %v.",s.path,err))
     s.space.cells=&v.ground
     return .None
 }
@@ -281,14 +327,17 @@ stop_cells :: proc(s:^Session) {
     v:=s.valley
     if v==nil do return
     if v.room==nil do cells.destroy(&v.grid)
+    cells.destroy(&v.wide)
     stop_paint(v)
     delete(v.look.places)
     delete(v.look.groups)
     let_go(&v.things) // after the cells, which lent it their ground
     if v.room!=nil do free_room(v.room)
-    for e in v.entries do delete(e.loose)
-    delete(v.entries)
-    delete(v.ground.worlds)
+    for a in v.live do drop_area(a)
+    delete(v.live)
+    delete(v.ground.areas)
+    for l in v.lines do delete(l.path)
+    delete(v.lines)
     free(v)
     s.valley,s.space.cells,s.space.things=nil,nil,nil
 }
@@ -305,7 +354,10 @@ follow_cells :: proc(s:^Session,errors:^core.Errors,at,speed:move.Vec,share:=SHA
     if v.room!=nil && !v.broken do return .None
     if v.room!=nil do return core.raise_error(errors,.Drop,"No memory for the room objects.")
     err:cells.Error
-    v.report,err=cells.update(&v.grid,cells.from_world({},at,v.ground.size),speed,share)
+    failed:string
+    if v.wide.impl!=nil do failed,err=update_areas(v,at,speed,share)
+    else do v.report,err=cells.update(&v.grid,cells.from_world({},at,v.ground.size),speed,share)
+    if failed!="" do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: %s.",s.path,failed))
     if err!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("Cells: %v.",err))
     for c in v.report.changes {
         e,_:=entry_of(v,c.cell)

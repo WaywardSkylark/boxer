@@ -26,10 +26,11 @@ start_room :: proc(s:^Session,fs:^files.System,errors:^core.Errors,game:^ms.Game
     s.valley=v
     v.begun=true
     v.room=new(Cell_Things)
-    v.ground={base=world,size=SIZE,count={1,1},worlds=make([]^w.World,1)}
-    v.ground.worlds[0]=world
-    v.entries=make([]Entry,1)
-    v.entries[0].things=v.room
+    v.ground={base=world,size=SIZE,count={1,1},areas=make([]^Area,1)}
+    a:=new(Area,heap())
+    a.worlds[0],a.entries[0].things=world,v.room
+    v.ground.areas[0]=a
+    append(&v.live,a)
     starts,at,why:=things.parse(string(bytes[:]),{},SIZE,context.allocator,lists)
     if why!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("%.28s.things at %d: %v",s.path,at,why))
     v.room.starts=starts

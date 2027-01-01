@@ -106,7 +106,7 @@ until_ground :: proc(t:^testing.T,r:^Trial,share:time.Duration=0)->(held:int) {
     for {
         testing.expect_value(t,move_cells(&r.s,&r.errors,share),core.Kind.None)
         // Never a question to a cell that isn't finished.
-        for world in r.s.valley.ground.worlds do if world!=nil do testing.expect(t,len(world.brushes)==1 && len(world.nodes)==1)
+        for a in r.s.valley.live do for world in a.worlds do if world!=nil do testing.expect(t,len(world.brushes)==1 && len(world.nodes)==1)
         if !hold(&r.s) do return
         held+=1
         if held>10000 { testing.expect(t,false,"no ground"); return }

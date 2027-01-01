@@ -45,6 +45,7 @@ hit :: proc(t:w.Trace)->move.Hit { return {t.fraction,t.endpos,t.plane.normal,t.
 Pair :: struct {
     whole:^w.World,
     cells:own.Cells,
+    worlds:[]^w.World, // of the cells, rows of x
     steps,air,landed,crossed,crossed_air,corners,different:int,
 }
 
@@ -164,7 +165,8 @@ loaded :: proc(p:^Pair,folder,name:string,path:[]Vec)->bool {
             s.player=a
         }
     }
-    for e in s.valley.entries do loads+=e.loads
+    // Of a world in areas only what is still there.
+    for a in s.valley.live do for e in a.entries do loads+=e.loads
     fmt.printf("road, loading: %d pictures until the start, %d steps, %d pictures waiting on the way, %d cells loaded, at most %.1f MB; %d different\n",
         first,steps,s.valley.held,loads,f64(most)/(1<<20),different)
     d:=path[len(path)-1]-s.player.pos
@@ -215,7 +217,7 @@ drawn :: proc(p:^Pair)->bool {
     }
     count,_=each(p.whole,&left,1)
     inside,skirts:=0,0
-    for world in p.cells.worlds {
+    for world in p.worlds {
         n,extra:=each(world,&left,-1)
         inside+=n-extra
         skirts+=extra
@@ -225,7 +227,7 @@ drawn :: proc(p:^Pair)->bool {
     lost:=0
     for _,n in left do lost+=n
     fmt.printf("drawn: %d triangles in one map, %d the same in cells and base, %d missing, %d skirts\n",count,inside,lost,skirts)
-    return lost==0 && extra==0 && skirts==len(p.cells.worlds)*256
+    return lost==0 && extra==0 && skirts==len(p.worlds)*256
 }
 
 // The ground alone and the neighbours' first row, as physics will want them.
@@ -238,7 +240,7 @@ ground :: proc(p:^Pair)->bool {
     grounds,rims,loose,open,open_border:=0,0,0,0,0
     lo:=f32(p.cells.from.x)*p.cells.size
     hi:=lo+f32(p.cells.count.x)*p.cells.size
-    for world in p.cells.worlds {
+    for world in p.worlds {
         edges:map[Edge]int
         defer delete(edges)
         for m in 1..=2 {
@@ -291,19 +293,25 @@ main :: proc() {
     for line in strings.split_lines_iterator(&text) {
         f:=strings.fields(line)
         if len(f)<8 do stop("not a list of cells:",line)
-        if p.cells.worlds==nil {
+        if p.worlds==nil {
             n:[3]int
             for &x,k in n do x,_=strconv.parse_int(f[3+2*k])
             p.cells.size,p.cells.from,p.cells.count=f32(n[0]),{n[1],n[1]},{n[2],n[2]}
-            p.cells.worlds=make([]^w.World,n[2]*n[2])
+            p.worlds=make([]^w.World,n[2]*n[2])
+            wide:=own.across(n[2])
+            p.cells.areas=make([]^own.Area,wide*wide)
+            for &a in p.cells.areas do a=new(own.Area)
             continue
         }
         x,_:=strconv.parse_int(f[0])
         y,_:=strconv.parse_int(f[1])
-        p.cells.worlds[(y-p.cells.from.y)*p.cells.count.x+x-p.cells.from.x]=load(fmt.tprintf("%s/valley_%s_cells/%s_%s.bsp",maps,size,f[0],f[1]))
+        x,y=x-p.cells.from.x,y-p.cells.from.y
+        world:=load(fmt.tprintf("%s/valley_%s_cells/%s_%s.bsp",maps,size,f[0],f[1]))
+        a,k:=own.area_of(&p.cells,x,y)
+        p.worlds[y*p.cells.count.x+x],a.worlds[k]=world,world
     }
     far:=load(fmt.tprintf("%s/valley_%s_cells/far.bsp",maps,size))
-    ok:=len(far.leaves)==len(p.cells.worlds)
+    ok:=len(far.leaves)==len(p.worlds)
     ok=drawn(&p) && ok
     ok=ground(&p) && ok
 
@@ -324,6 +332,7 @@ main :: proc() {
     ok=road(&p,path[:],127) && ok
     ok=report(&p,"road, jumping") && ok
     ok=loaded(&p,os.args[1],fmt.tprintf("valley_%s_cells",size),path[:]) && ok
+    if areas:=fmt.tprintf("valley_%s_areas",size);os.exists(fmt.tprintf("%s/%s.list",maps,areas)) do ok=loaded(&p,os.args[1],areas,path[:]) && ok
     jumps(&p,1500)
     ok=p.corners>0 && p.crossed_air>0 && ok
     ok=report(&p,"jumps") && ok

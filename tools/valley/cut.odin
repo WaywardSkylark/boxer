@@ -7,11 +7,13 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
 import "core:strings"
+import "../../src/files/pack"
 import bsp "../../src/lib/bsp/q3bsp"
 
 CUT :: 4 // blocks along one side of a cell
 SPAN :: CUT*BLOCK // ground cells along one side of a cell
 COARSE :: 4 // ground cells along one side of a square of the far ground, 16 m
+AREA :: 8 // cells along one side of an area, as src/own/cells.odin has it
 UNDER :: 8.0 // how much deeper than needed a skirt goes
 LARGEST_FILE :: 1_500_000 // the program reads a cell into a fixed piece of memory
 
@@ -292,20 +294,21 @@ base_file :: proc(v:^Valley,sky,clip:i32)->^Map {
     return m
 }
 
-// One leaf for each cell, in the order of the list.
-far_file :: proc(v:^Valley)->^Map {
+// One leaf for each cell, in the order of the list, for a square of cells.
+far_file :: proc(v:^Valley,ci,cj,side:int)->^Map {
     m:=new(Map)
     m.shaders=v.shaders
-    side:=v.side/CUT
     leaves:=make([]Cell_Block,side*side)
     for &b,k in leaves {
-        far_ground(&v.far[k],v.land,k%side*SPAN,k/side*SPAN)
-        first,count:=flush(m,&v.far[k])
-        for i in first..<first+count do append(&b.surfaces,i)
+        i,j:=ci+k%side,cj+k/side
+        mesh:=&v.far[j*v.side/CUT+i]
+        far_ground(mesh,v.land,i*SPAN,j*SPAN)
+        first,count:=flush(m,mesh)
+        for id in first..<first+count do append(&b.surfaces,id)
         b.lo,b.hi=extent(m,first,count)
     }
     size:=f64(SPAN*CELL)
-    tree_nodes(m,{leaves,side,size,{-v.land.half,-v.land.half}},0,0,side,side)
+    tree_nodes(m,{leaves,side,size,{f64(ci)*size-v.land.half,f64(cj)*size-v.land.half}},0,0,side,side)
     model_of(m,0,i32(len(m.surfaces)),0,0)
     return m
 }
@@ -320,7 +323,7 @@ start_text :: proc(name:string,at:Point,lighting:="")->string {
         name,lighting,at.x,at.y,at.z+40)
 }
 
-write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point,lighting:string) {
+write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point,lighting:string,areas:bool) {
     write_models(folder)
     // The list outlives the memory of the single cells.
     list:=strings.builder_make()
@@ -334,41 +337,86 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point,lighti
         fmt.eprintln("cannot make",cells)
         os.exit(1)
     }
-    fmt.sbprintf(&list,"cells 1 size %d from %d count %d\n",int(SPAN*CELL),-side/2,side)
-    total,largest:=0,0
-    for j in 0..<side do for i in 0..<side {
-        m:=cell_file(v,i,j,clip)
-        x,y:=i-side/2,j-side/2
-        middle:=Point{(f64(x)+0.5)*SPAN*CELL,(f64(y)+0.5)*SPAN*CELL,0}
-        middle.z=ground(v.land,middle.x,middle.y)
-        text:=start_text("A cell of the test valley",middle)
-        more,loose:=loose_text(v.land,v.trees[j*side+i][:],x,y)
-        text=fmt.tprintf("%s%s\x00",text[:len(text)-1],more)
-        bytes:=save_cell(m,text,cells,x,y,loose,&list)
-        total+=bytes
-        largest=max(largest,bytes)
-        virtual.arena_free_all(&arena)
-    }
+    if areas && side%(2*AREA)!=0 { fmt.eprintln("areas: only for a side of 16 cells or a multiple, as in large"); os.exit(2) }
+    if areas { write_areas(v,cells,&list,&arena,start,clip) } else { write_single(v,cells,&list,&arena,start,clip) }
     base:=save(base_file(v,sky,clip),start_text("Test valley in cells",start,lighting),fmt.tprintf("%s/maps/%s.bsp",folder,name))
-    far:=far_file(v)
-    bytes:=save(far,start_text("The test valley from afar",start),fmt.tprintf("%s/far.bsp",cells))
     path:=fmt.tprintf("%s/maps/%s.list",folder,name)
     if err:=os.write_entire_file(path,list.buf[:]);err!=nil {
         fmt.eprintln("cannot write",path,err)
         os.exit(1)
     }
-    fmt.printf("%s: %d cells of 128 m, %d bytes, the largest %d; base %d bytes; far ground %d triangles, %d bytes\n",
-        name,side*side,total,largest,base,len(far.indices)/3,bytes)
+    fmt.printf("%s: %d cells of 128 m; base %d bytes\n",name,side*side,base)
 }
 
-save_cell :: proc(m:^Map,text,cells:string,x,y,loose:int,list:^strings.Builder)->int {
-    bytes:=save(m,text,fmt.tprintf("%s/%d_%d.bsp",cells,x,y))
-    if bytes>LARGEST_FILE {
-        fmt.eprintf("cell %d %d takes %d bytes, more than %d\n",x,y,bytes,LARGEST_FILE)
+// The file of one cell, and its line in a list.
+cell_bytes :: proc(v:^Valley,i,j:int,clip:i32)->(bytes:[]byte,x,y:int,counts:[7]int) {
+    side:=v.side/CUT
+    m:=cell_file(v,i,j,clip)
+    x,y=i-side/2,j-side/2
+    middle:=Point{(f64(x)+0.5)*SPAN*CELL,(f64(y)+0.5)*SPAN*CELL,0}
+    middle.z=ground(v.land,middle.x,middle.y)
+    text:=start_text("A cell of the test valley",middle)
+    more,loose:=loose_text(v.land,v.trees[j*side+i][:],x,y)
+    bytes=file_of(m,fmt.tprintf("%s%s\x00",text[:len(text)-1],more))
+    if len(bytes)>LARGEST_FILE {
+        fmt.eprintf("cell %d %d takes %d bytes, more than %d\n",x,y,len(bytes),LARGEST_FILE)
         os.exit(1)
     }
-    fmt.sbprintf(list,"%d %d file %d planes %d brushes %d vertices %d indices %d ground %d rim %d things %d\n",
-        x,y,bytes,len(m.planes),len(m.brushes),len(m.vertices),len(m.indices),
-        triangles_of(m,1),triangles_of(m,2),loose)
-    return bytes
+    return bytes,x,y,counts_of(m,loose)
+}
+
+counts_of :: proc(m:^Map,loose:int)->[7]int {
+    return {len(m.planes),len(m.brushes),len(m.vertices),len(m.indices),triangles_of(m,1),triangles_of(m,2),loose}
+}
+
+cell_line :: proc(list:^strings.Builder,x,y,bytes:int,n:[7]int) {
+    fmt.sbprintf(list,"%d %d file %d planes %d brushes %d vertices %d indices %d ground %d rim %d things %d\n",x,y,bytes,n[0],n[1],n[2],n[3],n[4],n[5],n[6])
+}
+
+save_cell :: proc(m:^Map,text,cells:string,x,y,loose:int,list:^strings.Builder) {
+    bytes:=save(m,text,fmt.tprintf("%s/%d_%d.bsp",cells,x,y))
+    cell_line(list,x,y,bytes,counts_of(m,loose))
+}
+
+// Each cell a file, and one for the far ground of all. For up to 64 x 64 cells.
+write_single :: proc(v:^Valley,cells:string,list:^strings.Builder,arena:^virtual.Arena,start:Point,clip:i32) {
+    side:=v.side/CUT
+    fmt.sbprintf(list,"cells 1 size %d from %d count %d\n",int(SPAN*CELL),-side/2,side)
+    for j in 0..<side do for i in 0..<side {
+        bytes,x,y,counts:=cell_bytes(v,i,j,clip)
+        if os.write_entire_file(fmt.tprintf("%s/%d_%d.bsp",cells,x,y),bytes)!=nil { fmt.eprintln("cannot write a cell to",cells); os.exit(1) }
+        cell_line(list,x,y,len(bytes),counts)
+        virtual.arena_free_all(arena)
+    }
+    save(far_file(v,0,0,side),start_text("The test valley from afar",start),fmt.tprintf("%s/far.bsp",cells))
+}
+
+// 8 x 8 cells and their far ground in one package.
+write_areas :: proc(v:^Valley,cells:string,list:^strings.Builder,arena:^virtual.Arena,start:Point,clip:i32) {
+    side:=v.side/CUT
+    most:[7]int
+    largest,far_most,all:=0,0,0
+    lines:=strings.builder_make(os.heap_allocator())
+    for b in 0..<side/AREA do for a in 0..<side/AREA {
+        inside:=strings.builder_make()
+        members:=make([dynamic]pack.Member)
+        append(&members,pack.Member{},pack.Member{})
+        for k in 0..<AREA*AREA {
+            bytes,x,y,counts:=cell_bytes(v,a*AREA+k%AREA,b*AREA+k/AREA,clip)
+            cell_line(&inside,x,y,len(bytes),counts)
+            append(&members,pack.Member{fmt.aprintf("%d_%d.bsp",x,y),bytes})
+            for n,i in counts do most[i]=max(most[i],n)
+            largest=max(largest,len(bytes))
+            all+=counts[6]
+        }
+        m:=far_file(v,a*AREA,b*AREA,AREA)
+        far:=file_of(m,start_text("An area of the test valley from afar",start))
+        far_most=max(far_most,len(far))
+        members[0],members[1]={"list",inside.buf[:]},{"far.bsp",far}
+        if !pack.write(fmt.tprintf("%s/%d_%d.pk3",cells,a,b),members[:]) { fmt.eprintln("cannot write an area to",cells); os.exit(1) }
+        fmt.sbprintf(&lines,"%d %d file %d vertices %d indices %d surfaces %d\n",a,b,len(far),len(m.vertices),len(m.indices),len(m.leaf_surfaces))
+        virtual.arena_free_all(arena)
+    }
+    fmt.sbprintf(list,"cells 2 size %d from %d count %d file %d ground %d rim %d things %d all %d far %d\n%s",
+        int(SPAN*CELL),-side/2,side,largest,most[4],most[5],most[6],all,far_most,string(lines.buf[:]))
 }

@@ -19,7 +19,9 @@ contact_follows_ground :: proc(t:^testing.T) {
     testing.expect(t,w.load(&floor,tiny({0,0,-32},{256,256,0}),&errors)==.None)
     testing.expect(t,w.load(&base,tiny({0,0,500},{256,256,520}),&errors)==.None)
     defer {w.destroy(&base); w.destroy(&floor)}
-    cells:=Cells{base=&base,size=256,count={2,1},worlds=[]^w.World{&floor,nil}}
+    area:Area
+    area.worlds[0]=&floor
+    cells:=Cells{base=&base,size=256,count={2,1},areas=[]^Area{&area}}
     s:=Session{valley=v,space={world=&base,cells=&cells}}
     a:=&g.scene.daylight
     half:=[3]f64{0.3,0.06,0.06}

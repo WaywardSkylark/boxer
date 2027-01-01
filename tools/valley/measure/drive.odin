@@ -105,7 +105,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
             if under.fraction==1 do no_ground+=1
         }
         if draw {
-            for &e in s.valley.entries do if e.near.on==e.far.on { torn+=1; break }
+            if torn_cells(s.valley)>0 do torn+=1
             t:=picture(p,{eye=s.player.pos+{0,0,26},yaw=math.atan2(way.y,way.x)*(180/math.PI)},true) or_return
             append(&pictures,t[.Picture]+t[.Submit])
             append(&gpu,t[.Gpu])
@@ -129,7 +129,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
     percentiles("everything in a picture",whole[:])
     reads,loads:[dynamic]f64
     defer { delete(reads); delete(loads) }
-    for e in s.valley.entries do if e.loads>0 {
+    for a in s.valley.live do for e in a.entries do if e.loads>0 {
         append(&reads,time.duration_milliseconds(e.read))
         append(&loads,time.duration_milliseconds(e.took))
     }

@@ -73,12 +73,13 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
     m:=&s.moment
     if !m.saved do return "no moment is saved",.None
     if o:=s.space.things; o!=nil {
-        list,oops:=make([dynamic]things.Here,0,len(s.valley.entries))
+        list,oops:=make([dynamic]things.Here,0,len(s.valley.live)*AREA*AREA)
         defer delete(list)
         if oops!=nil do return "no memory for it",.None
-        for &e,k in s.valley.entries {
-            if s.valley.ground.worlds[k]==nil || e.things==nil do continue
-            append(&list,things.Here{cell_at(s.valley,k),e.things.ground,e.things.starts,e.things.friction})
+        // By place, since the order of the live ones is that of their coming.
+        for a in s.valley.ground.areas do if a!=nil do for &e,k in a.entries {
+            if a.worlds[k]==nil || e.things==nil do continue
+            append(&list,things.Here{cell_of(s.valley,a,k),e.things.ground,e.things.starts,e.things.friction})
         }
         ride,ok:=copy_ride(m.ride)
         if !ok do return "no memory for it",.None
@@ -112,14 +113,15 @@ go_back :: proc(s:^Session,errors:^core.Errors)->(why:string,kind:core.Kind) {
     if s.valley==nil do return
     // The grid tells only what changes, and it doesn't know what was active in the moment.
     move_cells(s,errors) or_return
-    if o:=s.space.things; o!=nil do for k in 0..<len(s.valley.entries) {
-        cell:=cell_at(s.valley,k)
+    if o:=s.space.things; o!=nil do for a in s.valley.ground.areas do if a!=nil do for k in 0..<AREA*AREA {
+        cell:=cell_of(s.valley,a,k)
         things.set_active(o.world,cell,s.valley.room!=nil || cells.state(&s.valley.grid,cell)==.Active)
     }
     return
 }
 
 @(private="file")
-cell_at :: proc(v:^Valley,k:int)->cells.Cell {
-    return {i32(v.ground.from.x+k%v.ground.count.x),i32(v.ground.from.y+k/v.ground.count.x)}
+cell_of :: proc(v:^Valley,a:^Area,k:int)->cells.Cell {
+    at:=v.ground.from+a.first+{k%AREA,k/AREA}
+    return {i32(at.x),i32(at.y)}
 }

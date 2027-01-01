@@ -371,8 +371,17 @@ extent :: proc(m:^Map,first,count:i32)->(lo,hi:Point) {
 }
 
 save :: proc(m:^Map,entities,path:string)->int {
+    bytes:=file_of(m,entities)
+    defer delete(bytes)
+    if err:=os.write_entire_file(path,bytes);err!=nil {
+        fmt.eprintln("cannot write",path,err)
+        os.exit(1)
+    }
+    return len(bytes)
+}
+
+file_of :: proc(m:^Map,entities:string)->[]byte {
     b:strings.Builder
-    defer strings.builder_destroy(&b)
     header:=bsp.Header{magic={'I','B','S','P'},version=46}
     none:[]byte
     lumps:=[17][]byte{transmute([]byte)entities,slice.to_bytes(slice.enumerated_array(&m.shaders)),slice.to_bytes(m.planes[:]),
@@ -390,11 +399,7 @@ save :: proc(m:^Map,entities,path:string)->int {
         strings.write_bytes(&b,l)
         for len(b.buf)%4!=0 do strings.write_byte(&b,0)
     }
-    if err:=os.write_entire_file(path,b.buf[:]);err!=nil {
-        fmt.eprintln("cannot write",path,err)
-        os.exit(1)
-    }
-    return len(b.buf)
+    return b.buf[:]
 }
 
 look :: proc(b:^strings.Builder,name:string,from,to:Point) {
@@ -435,7 +440,7 @@ cameras :: proc(l:^Land,b:^strings.Builder)->(start:Point) {
 main :: proc() {
     if len(os.args)==3 && os.args[1]=="models" { write_models(os.args[2]); return }
     if len(os.args)==3 && os.args[1]=="yard" { write_yard(os.args[2]); return }
-    usage :: "usage: valley yard FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells] [--dusk MIX]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in. MIX enables haze from day (0) to dusk (1)."
+    usage :: "usage: valley yard FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells|areas] [--dusk MIX]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in; areas puts 8 x 8 of them into one package. MIX enables haze from day (0) to dusk (1)."
     args:=os.args
     lighting:=""
     if len(args)>=6 && args[len(args)-2]=="--dusk" {
@@ -446,7 +451,7 @@ main :: proc() {
     }
     size:Size
     seed,objects:=0,600
-    cut:=len(args)==5 && args[4]=="cells"
+    cut:=len(args)==5 && (args[4]=="cells" || args[4]=="areas")
     ok:=len(args)==4 || len(args)==5
     if ok {
         for s in SIZES do if s.name==args[1] do size=s
@@ -567,8 +572,8 @@ main :: proc() {
 
     name:=fmt.tprintf("valley_%s",size.name)
     if cut {
-        name=fmt.tprintf("%s_cells",name)
-        write_cells(v,os.args[3],name,sky,clip,start,lighting)
+        name=fmt.tprintf("%s_%s",name,args[4])
+        write_cells(v,os.args[3],name,sky,clip,start,lighting,args[4]=="areas")
         path:=fmt.tprintf("%s/maps/%s.cameras",os.args[3],name)
         if err:=os.write_entire_file(path,views.buf[:]);err!=nil {
             fmt.eprintln("cannot write",path,err)

@@ -75,6 +75,21 @@ Where two pieces of the aqueduct's deck meet, the hidden faces between them are 
 The counts `ground` (the whole
 second model), `rim` and `things` at the end of a line of the list say how much memory they need. A list without them has no things.
 
+## In areas
+
+`build/valley large 7 base areas` writes the same cells for a world of any size: `valley_large_areas`. 8 x 8 cells are one
+package, and nothing is read of an area that is far away.
+
+| File in maps/ | Holds |
+|---|---|
+| `NAME.list` | `cells 2`, the size of a cell, the first cell and how many along a side, then what one cell takes at most; then for each area its place, counted from 0, and the counts of its far ground |
+| `NAME/X_Y.pk3` | `list`, the lines of its cells as above; `far.bsp`, one leaf for each cell; `CELL.bsp` for each cell |
+
+Areas come within 3 km and go beyond 3.5 km, on a loading thread of their own (src/own/areas.odin). On the graphics card an area's
+far ground is one piece with 64 parts that can hide alone. The first cell has to be a multiple of 8, the side at most
+1,024 cells. The packages have to lie beside the map as files of their own. A list of kind 1 holds all its far ground all the time
+and ends at 64 x 64 cells.
+
 ## Checking and measuring
 
 ```sh

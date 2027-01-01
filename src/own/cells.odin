@@ -2,6 +2,7 @@
 package own
 
 import "core:math"
+import "../files"
 import w "../world"
 import "move"
 
@@ -11,7 +12,33 @@ Cells :: struct {
     base:^w.World, // asked every time
     size:f32,
     from,count:[2]int,
-    worlds:[]^w.World, // rows of x
+    areas:[]^Area, // rows of x. One that isn't there is nil
+}
+
+AREA :: 8 // cells along one side
+
+Area :: struct {
+    first:[2]int, // its first cell, counted from the list's
+    worlds:[AREA*AREA]^w.World, // rows of x
+    entries:[AREA*AREA]Entry,
+    far:Piece, // its cells as seen from afar, in one piece with a part for each
+    pak:files.Pak, // its files, unless they are in the game's own
+    users:int, // cells begun and not yet freed. Atomic, the loading thread counts up
+    gone:bool, // no longer wanted, and dropped when nothing uses it
+}
+
+// How many areas lie along one side.
+across :: proc(cells:int)->int { return (cells+AREA-1)/AREA }
+
+// For a cell counted from the list's first.
+area_of :: proc(c:^Cells,x,y:int)->(a:^Area,k:int) {
+    if x<0 || y<0 || x>=c.count.x || y>=c.count.y do return nil,0
+    return c.areas[y/AREA*across(c.count.x)+x/AREA],y%AREA*AREA+x%AREA
+}
+
+world_of :: proc(c:^Cells,x,y:int)->^w.World {
+    a,k:=area_of(c,x,y)
+    return a!=nil ? a.worlds[k] : nil
 }
 
 @(private)
@@ -30,7 +57,7 @@ trace_cells :: proc(c:^Cells,start,end,mins,maxs:move.Vec,mask:i32)->w.Trace {
     for i in 0..=x1-x0 do for j in 0..=y1-y0 {
         x:=start.x<end.x || start==end ? x0+i : x1-i
         y:=start.y<end.y || start==end ? y0+j : y1-j
-        world:=c.worlds[y*c.count.x+x]
+        world:=world_of(c,x,y)
         if world==nil do continue
         o:=w.trace(world,start,end,{mins,maxs},0,mask)
         solid:=t.startsolid || o.startsolid
@@ -40,17 +67,13 @@ trace_cells :: proc(c:^Cells,start,end,mins,maxs:move.Vec,mask:i32)->w.Trace {
     return t
 }
 
-// Which of the cells a point lies in, seen from above, or -1.
-cell_at :: proc(c:^Cells,point:move.Vec)->int {
-    x,y:=int(math.floor(point.x/c.size))-c.from.x,int(math.floor(point.y/c.size))-c.from.y
-    if x<0 || y<0 || x>=c.count.x || y>=c.count.y do return -1
-    return y*c.count.x+x
+// Which of the cells a point lies in, seen from above. It may lie outside.
+cell_at :: proc(c:^Cells,point:move.Vec)->(x,y:int) {
+    return int(math.floor(point.x/c.size))-c.from.x,int(math.floor(point.y/c.size))-c.from.y
 }
 
 contents_cells :: proc(c:^Cells,point:move.Vec)->i32 {
     bits:=w.point_contents(c.base,point)
-    k:=cell_at(c,point)
-    if k<0 do return bits
-    if world:=c.worlds[k];world!=nil do bits|=w.point_contents(world,point)
+    if world:=world_of(c,cell_at(c,point));world!=nil do bits|=w.point_contents(world,point)
     return bits
 }

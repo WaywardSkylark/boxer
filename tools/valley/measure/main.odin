@@ -105,6 +105,21 @@ report :: proc(name:string,rows:[][Phase]f64,draws,tris:int,picture_only:=false)
     fmt.println()
 }
 
+// Cells shown as none or both of their pieces.
+torn_cells :: proc(v:^own.Valley)->(n:int) {
+    for a in v.live do if !a.gone do for &e,k in a.entries do if e.bytes>0 {
+        near,far:=own.pieces_shown(a,k)
+        if near==far do n+=1
+    }
+    return
+}
+
+// Loaded cells that aren't on the graphics card yet.
+waiting_cells :: proc(v:^own.Valley)->(n:int) {
+    for a in v.live do for &e in a.entries do if e.near.mesh.parts!=nil && e.near.shown==0 do n+=1
+    return
+}
+
 // Pictures until every cell in reach is there and drawn. Nothing to wait for in a map of one piece.
 settle :: proc(p:^play.Program,draw:=true)->core.Kind {
     s:=&p.own.session
@@ -113,7 +128,7 @@ settle :: proc(p:^play.Program,draw:=true)->core.Kind {
     for milliseconds(from)<20000 {
         own.move_cells(s,&p.engine.errors) or_return
         coming:=s.valley.report.missing+s.valley.report.waiting
-        if draw do for &e in s.valley.entries do if e.near.mesh.parts!=nil && !e.near.on || e.near.mesh.parts==nil && !e.far.on do coming+=1
+        if draw do coming+=torn_cells(s.valley)+waiting_cells(s.valley)
         if coming==0 do return .None
         if !draw { time.sleep(time.Millisecond); continue }
         play.begin_frame(p) or_return
