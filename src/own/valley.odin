@@ -52,6 +52,7 @@ Valley :: struct {
     most:Entry, // what one cell takes at most, or only whether there is ground for things
     // For a world in areas, see areas.odin.
     wide:cells.Grid,
+    step:int, // cells the player may be from the centre before it moves. 0: it stays where it is
     lines:[]Line,
     far_bytes:int, // of the largest far ground
     fs:^files.System,
@@ -119,7 +120,9 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     if work.step>0 {
         // The things in a step of their own: the file is no longer in temporary memory.
         defer e.took+=time.tick_since(from)
-        e.things,e.why=things_load((cast(^Ready)work.user).world,work.cell,v.ground.size,work.memory,lists=v.things.world.def.lists)
+        // With things the centre never moves.
+        corner:=v.ground.apart ? move.Vec{f32(work.cell.x),f32(work.cell.y),0}*v.ground.size : {}
+        e.things,e.why=things_load((cast(^Ready)work.user).world,work.cell,v.ground.size,work.memory,lists=v.things.world.def.lists,corner=corner)
         return e.things!=nil ? .Done : .Failed
     }
     defer e.took=time.tick_since(from)
@@ -252,8 +255,10 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
     areas:=words[1]=="2"
     ok:bool
     if areas {
-        ok=read_numbers(words[2:],{"size","from","count","file","ground","rim","things","all","far"},
-            {&size,&from,&count,&most.bytes,&most.ground,&most.rim,&most.count,&total,&v.far_bytes})
+        ok=read_numbers(words[2:],{"size","from","count","step","file","ground","rim","things","all","far"},
+            {&size,&from,&count,&v.step,&most.bytes,&most.ground,&most.rim,&most.count,&total,&v.far_bytes})
+        // Only then whole cells are exact in 32-bit numbers, and multiples of the graphics card's steps.
+        ok&&=size&(size-1)==0 && v.step>=0 && v.step<=64
         ok&&=count<=1024 && abs(from)<=1024 && from%AREA==0 && total>=0 && most.bytes>0 && most.bytes<=16<<20 && v.far_bytes>0 && v.far_bytes<=16<<20
         for n in ([3]int{most.ground,most.rim,most.count}) do ok&&=n>=0 && n<=most.bytes
     } else {
@@ -262,7 +267,7 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
     if !ok || size<1024 || size>65536 || count<1 do return bad_list(errors,s.path)
 
     wide:=across(count)
-    v.ground={base=s.space.world,size=f32(size),from={from,from},count={count,count},areas=make([]^Area,wide*wide)}
+    v.ground={base=s.space.world,size=f32(size),from={from,from},count={count,count},apart=areas,areas=make([]^Area,wide*wide)}
     largest:=0
     if areas {
         if !read_areas(v,&text) do return bad_list(errors,s.path)
@@ -300,6 +305,8 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
         }
         if with_ground>0 && with_ground!=filled do return bad_list(errors,s.path)
     }
+    // shortcut: things can't go along when the centre moves, teach the physics to shift when such a world needs them.
+    if most.ground>0 && v.step>0 do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: a world whose centre moves can't have things.",s.path))
     if most.ground>0 {
         v.things.world=new(things.World)
         low,high:=cells.Cell{i32(from),i32(from)},cells.Cell{i32(from+count-1),i32(from+count-1)}
@@ -344,6 +351,7 @@ stop_cells :: proc(s:^Session) {
 
 // Once for each picture, before tick, also while a menu is open.
 move_cells :: proc(s:^Session,errors:^core.Errors,share:=SHARE)->core.Kind {
+    _=centre_on(s,s.player.pos)
     return follow_cells(s,errors,s.player.pos,s.player.velocity,share)
 }
 
@@ -356,7 +364,7 @@ follow_cells :: proc(s:^Session,errors:^core.Errors,at,speed:move.Vec,share:=SHA
     err:cells.Error
     failed:string
     if v.wide.impl!=nil do failed,err=update_areas(v,at,speed,share)
-    else do v.report,err=cells.update(&v.grid,cells.from_world({},at,v.ground.size),speed,share)
+    else do v.report,err=cells.update(&v.grid,cells.from_world(middle_of(v),at,v.ground.size),speed,share)
     if failed!="" do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: %s.",s.path,failed))
     if err!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("Cells: %v.",err))
     for c in v.report.changes {

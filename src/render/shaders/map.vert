@@ -26,7 +26,9 @@ layout(location=5) in vec3 surfaceNormal;
 layout(location=3) in vec3 surfaceNormal;
 #endif
 void main() {
-    gl_Position = camera.mvp * vec4(position,1);
+    // Whole steps from the centre of the world, see cell_instance. 0 for everything but cells.
+    vec3 at = position + vec3(bitfieldExtract(gl_InstanceIndex,0,16),gl_InstanceIndex>>16,0)*256.;
+    gl_Position = camera.mvp * vec4(at,1);
     uv = texture_uv;
 #ifdef PAGE
     lightUV=pageUV;
@@ -34,7 +36,7 @@ void main() {
 #endif
 #ifdef SUN
     beam=1.;
-    sunPosition=position; sunNormal=vec3(0);
+    sunPosition=at; sunNormal=vec3(0);
 #endif
 #ifdef CURVED
     sunNormal=surfaceNormal;

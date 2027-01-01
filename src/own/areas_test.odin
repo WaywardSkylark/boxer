@@ -16,7 +16,7 @@ import "move"
 // 1,048,576 cells, of which the areas around the two corners given and the middle are there.
 WORLD :: 1024
 
-open_areas :: proc(t:^testing.T)->^Trial {
+open_areas :: proc(t:^testing.T,step:=0)->^Trial {
     r:=new(Trial)
     err:os.Error
     r.root,err=os.make_directory_temp("","areas-*",context.allocator)
@@ -30,9 +30,8 @@ open_areas :: proc(t:^testing.T)->^Trial {
         members:=make([dynamic]pack.Member,context.temp_allocator)
         append(&members,pack.Member{})
         for k in 0..<AREA*AREA {
-            x,y:=a.x*AREA+k%AREA-WORLD/2,a.y*AREA+k/AREA-WORLD/2
-            at:=move.Vec{f32(x),f32(y),0}*CELL_SIZE
-            data:=tiny(at-{0,0,64},at+{CELL_SIZE,CELL_SIZE,0})
+            x,y:=k%AREA,k/AREA
+            data:=tiny({0,0,-64},{CELL_SIZE,CELL_SIZE,f32(x&1)*10}) // from its own corner. Every other one is higher
             size=len(data)
             append(&members,pack.Member{fmt.tprintf("%d_%d.bsp",x,y),data})
             fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1 vertices 0 indices 0\n",x,y,size)
@@ -41,7 +40,7 @@ open_areas :: proc(t:^testing.T)->^Trial {
         testing.expect(t,pack.write(fmt.tprintf("%s/%d_%d.pk3",folder,a.x,a.y),members[:]))
         fmt.sbprintf(&lines,"%d %d file 1000 vertices 0 indices 0 surfaces 0\n",a.x,a.y)
     }
-    text:=fmt.tprintf("cells 2 size %d from %d count %d file %d ground 0 rim 0 things 0 all 0 far 1000\n%s",CELL_SIZE,-WORLD/2,WORLD,size,string(lines.buf[:]))
+    text:=fmt.tprintf("cells 2 size %d from %d count %d step %d file %d ground 0 rim 0 things 0 all 0 far 1000\n%s",CELL_SIZE,-WORLD/2,WORLD,step,size,string(lines.buf[:]))
     testing.expect(t,os.write_entire_file(fmt.tprintf("%s.list",folder),text)==nil)
     files.init(&r.fs,&r.errors,r.root)
     testing.expect(t,files.add_game(&r.fs,r.root,"base")==.None)
@@ -95,6 +94,45 @@ areas_come_and_go :: proc(t:^testing.T) {
         arrive(t,r,{1e6,-1e6,24},share)
         testing.expect(t,!solid(s,{1e6,-1e6,24}))
     }
+}
+
+// The same walk in the middle and 64 km out, with the centre going along: the same in every bit.
+@(test)
+far_out_is_as_exact :: proc(t:^testing.T) {
+    OUT :: move.Vec{500*CELL_SIZE,500*CELL_SIZE,0}
+    walks:[2][700]move.State
+    for &walk,far in walks {
+        r:=open_areas(t,step=1)
+        defer close_trial(r)
+        s:=&r.s
+        testing.expect_value(t,start_cells(s,&r.fs,&r.errors,true),core.Kind.None)
+        // 32-bit numbers have steps of 1/8 unit out there, so the start has to be one of them.
+        s.player=move.State{pos={100.25,2000.75,40}+(far==1 ? OUT : 0)}
+        s.launcher.bursts[0].at=s.player.pos
+        moves:=0
+        for n:=0;n<len(walk); {
+            before:=s.valley.ground.centre
+            if move_cells(s,&r.errors,0)!=.None { testing.expect(t,false,string(r.errors.message[:r.errors.length])); return }
+            moves+=int(s.valley.ground.centre!=before)
+            if hold(s) do continue
+            // Past the edge of a cell each 260 pictures, up and down the steps between them.
+            s.player=move.advance(s.player,{ms=50,yaw=10,axes={127,0,0}},collision(&s.space))
+            // The first centre is far out moved to at once.
+            at:=s.player
+            corner:=s.valley.ground.centre-(far==1 ? 500 : 0)
+            at.pos+=move.Vec{f32(corner.x),f32(corner.y),0}*CELL_SIZE
+            walk[n]=at
+            n+=1
+        }
+        testing.expect(t,s.valley.ground.centre.x>=(far==1 ? 502 : 2) && moves==(far==1 ? 2 : 1))
+        // What was left behind is where it was.
+        way:=s.launcher.bursts[0].at+corner_of(&s.valley.ground,-s.valley.ground.from.x,-s.valley.ground.from.y)*-1
+        testing.expect_value(t,way.xy,[2]f32{100.25,2000.75}+(far==1 ? OUT.xy : 0))
+        testing.expect(t,s.player.grounded)
+    }
+    different:=0
+    for &a,n in walks[0] do if a!=walks[1][n] do different+=1
+    testing.expect_value(t,different,0)
 }
 
 @(test)

@@ -21,6 +21,7 @@ Game :: struct {
     open:proc(^Program,string)->core.Kind, // sets session.match if accepted
     retry:proc(^Program),
     place:proc(^Program)->(at,speed:[3]f32), // optional, asked before each step: what a map in cells follows, in units and units a second. While own.hold says so, the ground there isn't loaded yet and the game should wait
+    moved:proc(^Program,[3]f32), // optional, for a world so wide that its centre goes along: add this to every position the game keeps. Without it the centre stays, and far out positions get coarse
     step:proc(^Program,int),
     view:proc(^Program)->core.Kind,
     overlay:proc(^Program)->core.Kind,
@@ -35,6 +36,10 @@ Game :: struct {
 step_game :: proc(p:^Program,elapsed:int)->core.Kind {
     if p.game.place!=nil {
         at,speed:=p.game.place(p)
+        if p.game.moved!=nil {
+            by:=own.centre_on(&p.own.session,at)
+            if by!={} { p.game.moved(p,by); at+=by }
+        }
         own.follow_cells(&p.own.session,&p.engine.errors,at,speed) or_return
     }
     p.game.step(p,elapsed)

@@ -27,12 +27,14 @@ CELL_PARTS :: 64 // of each piece
 CELL_PIECES :: 64
 CELL_PAGE :: 8<<20
 CELL_UPLOAD :: 2<<20
+CELL_STEP :: 256 // units, as in map.vert
 
 Cell_Draw :: struct { first,count:u32, mode,picture:int, finish:u64, piece:u8 }
 Cell_Slot :: struct {
 	id:Cell_Handle,
 	mesh:Cell_Mesh,
-	box:world.Bounds,
+	corner:[2]int, // its vertices count from here, in units
+	box:world.Bounds, // from there too
 	draws:[]Cell_Draw,
 	page,offset,size,uploaded,index_at:int,
 	boxes:[]world.Bounds, // of the pieces, when there are several
@@ -44,6 +46,7 @@ Cell_Store :: struct {
 	pages:[dynamic]Cell_Page,
 	slots:[dynamic]^Cell_Slot, // ordered by page, offset
 	serial:u64,
+	centre:[2]int, // what the view and all else in the scene count from, in multiples of CELL_STEP
 	stage:[FRAME_COUNT]Buffer,
 	budget:int,
 	last_bytes:int,
@@ -126,7 +129,9 @@ cell_group :: proc(g:^ms.Group)->bool {
 	return !p.offset && p.count==1 && p.sort==3 && p.deform_count==0 && ms.fixed_stage(&p.stages[0])
 }
 
-add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
+// `corner`: where its vertices count from, in multiples of CELL_STEP.
+add_cell :: proc(r:^Renderer,mesh:Cell_Mesh,corner:=[2]int{})->(Cell_Handle,Cell_Result) {
+	if corner.x%CELL_STEP!=0 || corner.y%CELL_STEP!=0 {return 0,.Invalid}
 	scene:=r.level.scene
 	if scene==nil || scene.owner==nil || len(mesh.vertices)==0 || len(mesh.parts)==0 || len(mesh.indices)==0 {return 0,.Invalid}
 	store:=&r.level.cells
@@ -175,7 +180,7 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 	if !ok {return 0,.No_Room}
 	store.serial+=1
 	slot:=new(Cell_Slot)
-	slot^={id=Cell_Handle(store.serial),mesh=mesh,box=box,draws=draws,boxes=boxes,
+	slot^={id=Cell_Handle(store.serial),mesh=mesh,corner=corner,box=box,draws=draws,boxes=boxes,
 		page=page,offset=offset,size=size,index_at=index_at}
 	kept=true
 	append(&store.slots,slot)
@@ -250,17 +255,17 @@ upload_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer)->core.Kind {
 }
 
 // The pieces to draw from here, as bits.
-seen_pieces :: proc(slot:^Cell_Slot,c:^ms.Camera,tally:^[ms.Culled]ms.Tally)->(seen:u64) {
+seen_pieces :: proc(slot:^Cell_Slot,c:^ms.Camera,tally:^[ms.Culled]ms.Tally,at:=[3]f32{})->(seen:u64) {
 	if slot.shown==0 {return 0}
 	single:=len(slot.boxes)==0
 	all:=&tally[single ? .Cells : .Groups]
 	all.tested+=1
-	if !ms.in_view(c,slot.box) {return 0}
+	if !ms.in_view(c,{slot.box[0]+at,slot.box[1]+at}) {return 0}
 	all.drawn+=1
 	if single {return ~u64(0)}
 	for &b,k in slot.boxes do if slot.shown>>uint(k)&1!=0 && b[0].x<=b[1].x {
 		tally[.Cells].tested+=1
-		if ms.in_view(c,b) { seen|=1<<uint(k); tally[.Cells].drawn+=1 }
+		if ms.in_view(c,{b[0]+at,b[1]+at}) { seen|=1<<uint(k); tally[.Cells].drawn+=1 }
 	}
 	return
 }
@@ -282,11 +287,17 @@ next_run :: proc(draws:[]Cell_Draw,seen:u64,at:^int)->(run:Cell_Draw,ok:bool) {
 	return
 }
 
+// Each draw has a number its instances begin with. It is 0 for all else that map.vert draws, and for a cell map.vert
+// reads the way from the centre out of it, in steps: x below, y above.
+cell_instance :: proc(way:[2]int)->u32 { return u32(u16(i16(way.x))) | u32(u16(i16(way.y)))<<16 }
+
 draw_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera) {
 	l:=&r.level
 	last,texture:= -1,-1
 	for slot in l.cells.slots {
-		seen:=seen_pieces(slot,c,&l.scene.tally)
+		way:=(slot.corner-l.cells.centre)/CELL_STEP
+		if max(abs(way.x),abs(way.y))>32767 {continue} // over 250 km
+		seen:=seen_pieces(slot,c,&l.scene.tally,{f32(way.x),f32(way.y),0}*CELL_STEP)
 		if seen==0 {continue}
 		slot.busy[r.next]=true
 		buffer:=l.cells.pages[slot.page].buffer.handle
@@ -312,7 +323,7 @@ draw_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera) {
 				vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,0,1,&r.pictures[id].set,0,nil)
 				texture=id
 			}
-			vk.CmdDrawIndexed(cmd,part.count,1,part.first,0,0)
+			vk.CmdDrawIndexed(cmd,part.count,1,part.first,0,cell_instance(way))
 		}
 	}
 }

@@ -117,6 +117,14 @@ cell_pieces :: proc(t:^testing.T) {
 	testing.expect(t,tally[.Groups]=={1,1} && tally[.Cells]=={2,1})
 	c.all=true
 	testing.expect_value(t,seen_pieces(slot,&c,&tally),3)
+	// 51 steps on lies the cell, and so does the centre.
+	slot.corner=51*CELL_STEP
+	testing.expect_value(t,seen_pieces(slot,&c,&tally,{51*CELL_STEP,0,0}),3)
+	c.all=false
+	testing.expect_value(t,seen_pieces(slot,&c,&tally,{51*CELL_STEP,0,0}),3) // both lie ahead now
+	testing.expect(t,cell_instance({})==0 && cell_instance({-1,2})==0x2ffff && cell_instance({3,-32768})==0x80000003)
+	_,crooked:=add_cell(r,{v[:],index[:],parts[:],pieces[:]},{CELL_STEP,1})
+	testing.expect_value(t,crooked,Cell_Result.Invalid)
 	pieces[2]=64
 	_,bad:=add_cell(r,{v[:],index[:],parts[:],pieces[:]})
 	testing.expect(t,bad==.Invalid && len(store.slots)==1)

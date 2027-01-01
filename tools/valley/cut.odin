@@ -348,8 +348,18 @@ write_cells :: proc(v:^Valley,folder,name:string,sky,clip:i32,start:Point,lighti
     fmt.printf("%s: %d cells of 128 m; base %d bytes\n",name,side*side,base)
 }
 
+// Counts everything from this corner instead. Cells are a power of two wide, so a position loses nothing.
+count_from :: proc(m:^Map,x,y:f64) {
+    shift :: proc(p:^[3]f32,x,y:f64) { p.x,p.y=f32(f64(p.x)-x),f32(f64(p.y)-y) }
+    for &p in m.vertices do shift(cast(^[3]f32)&p,x,y)
+    for &p in m.planes do p.dist=f32(f64(p.dist)-f64(p.normal.x)*x-f64(p.normal.y)*y)
+    for &n in m.nodes do for &b in n.bounds do b.x,b.y=b.x-i32(x),b.y-i32(y)
+    for &l in m.leaves do for &b in l.bounds do b.x,b.y=b.x-i32(x),b.y-i32(y)
+    for &one in m.models do for &b in one.bounds do shift(&b,x,y)
+}
+
 // The file of one cell, and its line in a list.
-cell_bytes :: proc(v:^Valley,i,j:int,clip:i32)->(bytes:[]byte,x,y:int,counts:[7]int) {
+cell_bytes :: proc(v:^Valley,i,j:int,clip:i32,apart:bool)->(bytes:[]byte,x,y:int,counts:[7]int) {
     side:=v.side/CUT
     m:=cell_file(v,i,j,clip)
     x,y=i-side/2,j-side/2
@@ -357,6 +367,7 @@ cell_bytes :: proc(v:^Valley,i,j:int,clip:i32)->(bytes:[]byte,x,y:int,counts:[7]
     middle.z=ground(v.land,middle.x,middle.y)
     text:=start_text("A cell of the test valley",middle)
     more,loose:=loose_text(v.land,v.trees[j*side+i][:],x,y)
+    if apart do count_from(m,f64(x)*SPAN*CELL,f64(y)*SPAN*CELL)
     bytes=file_of(m,fmt.tprintf("%s%s\x00",text[:len(text)-1],more))
     if len(bytes)>LARGEST_FILE {
         fmt.eprintf("cell %d %d takes %d bytes, more than %d\n",x,y,len(bytes),LARGEST_FILE)
@@ -383,7 +394,7 @@ write_single :: proc(v:^Valley,cells:string,list:^strings.Builder,arena:^virtual
     side:=v.side/CUT
     fmt.sbprintf(list,"cells 1 size %d from %d count %d\n",int(SPAN*CELL),-side/2,side)
     for j in 0..<side do for i in 0..<side {
-        bytes,x,y,counts:=cell_bytes(v,i,j,clip)
+        bytes,x,y,counts:=cell_bytes(v,i,j,clip,false)
         if os.write_entire_file(fmt.tprintf("%s/%d_%d.bsp",cells,x,y),bytes)!=nil { fmt.eprintln("cannot write a cell to",cells); os.exit(1) }
         cell_line(list,x,y,len(bytes),counts)
         virtual.arena_free_all(arena)
@@ -402,14 +413,15 @@ write_areas :: proc(v:^Valley,cells:string,list:^strings.Builder,arena:^virtual.
         members:=make([dynamic]pack.Member)
         append(&members,pack.Member{},pack.Member{})
         for k in 0..<AREA*AREA {
-            bytes,x,y,counts:=cell_bytes(v,a*AREA+k%AREA,b*AREA+k/AREA,clip)
-            cell_line(&inside,x,y,len(bytes),counts)
-            append(&members,pack.Member{fmt.aprintf("%d_%d.bsp",x,y),bytes})
+            bytes,_,_,counts:=cell_bytes(v,a*AREA+k%AREA,b*AREA+k/AREA,clip,true)
+            cell_line(&inside,k%AREA,k/AREA,len(bytes),counts)
+            append(&members,pack.Member{fmt.aprintf("%d_%d.bsp",k%AREA,k/AREA),bytes})
             for n,i in counts do most[i]=max(most[i],n)
             largest=max(largest,len(bytes))
             all+=counts[6]
         }
         m:=far_file(v,a*AREA,b*AREA,AREA)
+        count_from(m,f64(a*AREA-side/2)*SPAN*CELL,f64(b*AREA-side/2)*SPAN*CELL)
         far:=file_of(m,start_text("An area of the test valley from afar",start))
         far_most=max(far_most,len(far))
         members[0],members[1]={"list",inside.buf[:]},{"far.bsp",far}
@@ -417,6 +429,6 @@ write_areas :: proc(v:^Valley,cells:string,list:^strings.Builder,arena:^virtual.
         fmt.sbprintf(&lines,"%d %d file %d vertices %d indices %d surfaces %d\n",a,b,len(far),len(m.vertices),len(m.indices),len(m.leaf_surfaces))
         virtual.arena_free_all(arena)
     }
-    fmt.sbprintf(list,"cells 2 size %d from %d count %d file %d ground %d rim %d things %d all %d far %d\n%s",
+    fmt.sbprintf(list,"cells 2 size %d from %d count %d step 0 file %d ground %d rim %d things %d all %d far %d\n%s",
         int(SPAN*CELL),-side/2,side,largest,most[4],most[5],most[6],all,far_most,string(lines.buf[:]))
 }

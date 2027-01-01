@@ -57,3 +57,42 @@ game_leads_cells :: proc(t:^testing.T) {
     testing.expect_value(t,step_game(p,16),core.Kind.Drop)
     testing.expect_value(t,d.stepped,100)
 }
+
+// In a wide world the centre goes along, but only with a game that goes along too.
+@(test)
+game_goes_along :: proc(t:^testing.T) {
+    root,err:=os.make_directory_temp("","game-wide-*",context.allocator)
+    testing.expect(t,err==nil)
+    if err!=nil do return
+    defer delete(root)
+    defer os.remove_all(root)
+    maps:=fmt.tprintf("%s/base/maps",root)
+    testing.expect(t,os.make_directory_all(maps)==nil)
+    testing.expect(t,os.write_entire_file(fmt.tprintf("%s/wide.list",maps),
+        "cells 2 size 4096 from -512 count 1024 step 4 file 1000 ground 0 rim 0 things 0 all 0 far 1000\n")==nil)
+    p:=new(Program)
+    defer free(p)
+    files.init(&p.fs,&p.engine.errors,root)
+    defer files.destroy(&p.fs)
+    testing.expect(t,files.add_game(&p.fs,root,"base")==.None)
+    world:w.World
+    s:=&p.own.session
+    s.path=strings.clone("wide")
+    s.space.world=&world
+    defer own.clear(s)
+    testing.expect_value(t,own.start_cells(s,&p.fs,&p.engine.errors,true),core.Kind.None)
+    d:=Steps{at={4096*100+7,-4096*50+9,3}}
+    p.game={data=&d,
+        place=proc(p:^Program)->(at,speed:[3]f32) { return (cast(^Steps)p.game.data).at,{} },
+        step=proc(p:^Program,elapsed:int) {},
+        view=proc(p:^Program)->core.Kind { return .None },
+    }
+    testing.expect_value(t,step_game(p,16),core.Kind.None)
+    testing.expect(t,s.valley.ground.centre=={})
+    p.game.moved=proc(p:^Program,by:[3]f32) { d:=cast(^Steps)p.game.data; d.at+=by; d.asked+=1 }
+    testing.expect_value(t,step_game(p,16),core.Kind.None)
+    testing.expect(t,s.valley.ground.centre=={100,-50} && d.at=={7,9,3} && d.asked==1)
+    d.at.x+=4*4096 // not yet far enough
+    testing.expect_value(t,step_game(p,16),core.Kind.None)
+    testing.expect_value(t,d.asked,1)
+}

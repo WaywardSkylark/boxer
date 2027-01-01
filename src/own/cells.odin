@@ -12,6 +12,8 @@ Cells :: struct {
     base:^w.World, // asked every time
     size:f32,
     from,count:[2]int,
+    centre:[2]int, // the cell whose corner all positions in memory count from, see centre_on
+    apart:bool, // the file of a cell counts from the corner of its own cell, not from the world's
     areas:[]^Area, // rows of x. One that isn't there is nil
 }
 
@@ -41,11 +43,21 @@ world_of :: proc(c:^Cells,x,y:int)->^w.World {
     return a!=nil ? a.worlds[k] : nil
 }
 
+// Where the corner of a cell of the list is now. Whole cells, so nothing is rounded however far out it lies.
+corner_of :: proc(c:^Cells,x,y:int)->move.Vec {
+    at:=c.from+{x,y}-c.centre
+    return {f32(at.x),f32(at.y),0}*c.size
+}
+
+// What has to be taken from a position before this cell's file is asked.
+@(private)
+shift_of :: proc(c:^Cells,x,y:int)->move.Vec { return c.apart ? corner_of(c,x,y) : {} }
+
 @(private)
 reached :: proc(c:^Cells,lo,hi:f32,axis:int)->(a,b:int) {
     // One unit more, as wide as the tools that write cells sort brushes in.
-    a=int(math.floor((lo-1)/c.size))-c.from[axis]
-    b=int(math.floor((hi+1)/c.size))-c.from[axis]
+    a=int(math.floor((lo-1)/c.size))+c.centre[axis]-c.from[axis]
+    b=int(math.floor((hi+1)/c.size))+c.centre[axis]-c.from[axis]
     return max(a,0),min(b,c.count[axis]-1)
 }
 
@@ -59,7 +71,9 @@ trace_cells :: proc(c:^Cells,start,end,mins,maxs:move.Vec,mask:i32)->w.Trace {
         y:=start.y<end.y || start==end ? y0+j : y1-j
         world:=world_of(c,x,y)
         if world==nil do continue
-        o:=w.trace(world,start,end,{mins,maxs},0,mask)
+        off:=shift_of(c,x,y)
+        o:=w.trace(world,start-off,end-off,{mins,maxs},0,mask)
+        o.endpos=o.fraction==1 ? end : start+(end-start)*o.fraction
         solid:=t.startsolid || o.startsolid
         if !t.allsolid && (o.allsolid || o.fraction<t.fraction) do t=o
         t.startsolid=solid
@@ -69,11 +83,12 @@ trace_cells :: proc(c:^Cells,start,end,mins,maxs:move.Vec,mask:i32)->w.Trace {
 
 // Which of the cells a point lies in, seen from above. It may lie outside.
 cell_at :: proc(c:^Cells,point:move.Vec)->(x,y:int) {
-    return int(math.floor(point.x/c.size))-c.from.x,int(math.floor(point.y/c.size))-c.from.y
+    return int(math.floor(point.x/c.size))+c.centre.x-c.from.x,int(math.floor(point.y/c.size))+c.centre.y-c.from.y
 }
 
 contents_cells :: proc(c:^Cells,point:move.Vec)->i32 {
     bits:=w.point_contents(c.base,point)
-    if world:=world_of(c,cell_at(c,point));world!=nil do bits|=w.point_contents(world,point)
+    x,y:=cell_at(c,point)
+    if world:=world_of(c,x,y);world!=nil do bits|=w.point_contents(world,point-shift_of(c,x,y))
     return bits
 }

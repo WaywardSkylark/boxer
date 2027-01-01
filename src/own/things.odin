@@ -161,13 +161,13 @@ things_temp :: proc(ground,rim,count:int)->int {
 }
 
 // Everything of a cell that things.enter wants. Any thread. Nil with a reason when the cell can't be used.
-things_load :: proc(world:^w.World,cell:cells.Cell,size:f32,allocator:=context.allocator,temp:=context.temp_allocator,lists:^things.Lists=nil)->(c:^Cell_Things,reason:string) {
+things_load :: proc(world:^w.World,cell:cells.Cell,size:f32,allocator:=context.allocator,temp:=context.temp_allocator,lists:^things.Lists=nil,corner:=move.Vec{})->(c:^Cell_Things,reason:string) {
     context.temp_allocator=temp
     oops:mem.Allocator_Error
     c,oops=new(Cell_Things,allocator)
     if oops!=nil do return nil,"no memory for its things"
     bad:physics.Error
-    c.ground,bad=ground_of(world,allocator)
+    c.ground,bad=ground_of(world,allocator,corner)
     if bad!=.None do return nil,bad==.Out_Of_Memory ? "no memory for its ground" : "its ground can't be used"
     solid:=world.models[1]
     if solid.surfaces==0 do return nil,"empty ground"
@@ -190,8 +190,8 @@ things_load :: proc(world:^w.World,cell:cells.Cell,size:f32,allocator:=context.a
 }
 
 // The ground of a cell for physics, from its second model, the ground's triangles, and its third, those beyond the border. Any
-// thread. `allocator` keeps it, the rest is temporary. The caller has checked the map, as world.load does.
-ground_of :: proc(world:^w.World,allocator:=context.allocator)->(ground:physics.Ground,err:physics.Error) {
+// thread. The file counts from `corner`. `allocator` keeps it, the rest is temporary. The caller has checked the map, as world.load does.
+ground_of :: proc(world:^w.World,allocator:=context.allocator,corner:=move.Vec{})->(ground:physics.Ground,err:physics.Error) {
     if len(world.models)<3 do return {},.Bad_Value
     corners,indices:=0,0
     for m in world.models[1:3] do for s in world.surfaces[m.first_surface:][:m.surfaces] {
@@ -210,7 +210,7 @@ ground_of :: proc(world:^w.World,allocator:=context.allocator)->(ground:physics.
             for at:=0;at+2<len(indices);at+=3 {
                 t:[3]u32
                 for &c,k in t {
-                    p:=corners[indices[at+k]].xyz
+                    p:=corners[indices[at+k]].xyz+corner
                     number,there:=known[p]
                     if !there {
                         number=u32(len(points))

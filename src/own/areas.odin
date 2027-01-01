@@ -3,6 +3,7 @@ package own
 
 import "base:runtime"
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
@@ -16,9 +17,10 @@ import w "../world"
 import "move"
 
 // A list of kind 2 names areas of 8 x 8 cells, not cells. Each is a package of its own beside the map,
-// maps/NAME/X_Y.pk3, counted from the list's first, with the lines of its cells, their files and its far
-// ground. They come and go around the player as cells do, only further out, so that the size of the
-// world decides nothing but the length of the list.
+// maps/NAME/X_Y.pk3, with the lines of its cells, their files and its far ground. X and Y count from the list's
+// first area, and everything in the package from its own first cell, so areas with the same in them can be the same
+// file. They come and go around the player as cells do, only further out, so that the size of the world decides
+// nothing but the length of the list.
 FAR_LOADED :: 98304 // 3 km
 FAR_KEPT :: 114688
 FAR_MEMORY :: 64<<20
@@ -135,11 +137,10 @@ read_area :: proc(v:^Valley,a:^Area,l:^Line,memory:runtime.Allocator)->string {
     text:=string(list)
     for line in strings.split_lines_iterator(&text) {
         if len(line)==0 do continue
-        cell,e,with_ground,fine:=read_line(line)
-        at:=cell-v.ground.from-a.first
+        at,e,with_ground,fine:=read_line(line)
         if !fine || min(at.x,at.y)<0 || max(at.x,at.y)>=AREA || with_ground!=(v.most.ground>0) do return "has a damaged list"
         if e.bytes>v.most.bytes || e.ground>v.most.ground || e.rim>v.most.rim || e.count>v.most.count do return "has a cell beyond the list's limits"
-        i,there:=a.pak.index[fmt.tprintf("%d_%d.bsp",cell.x,cell.y)]
+        i,there:=a.pak.index[fmt.tprintf("%d_%d.bsp",at.x,at.y)]
         if !there do return "lacks the file of a cell"
         e.pak,e.entry=&a.pak,a.pak.entries[i]
         if e.entry.size!=e.bytes do return "has a cell of another size"
@@ -155,8 +156,11 @@ read_area :: proc(v:^Valley,a:^Area,l:^Line,memory:runtime.Allocator)->string {
     if w.load(&far,bytes,errors)!=.None do return "has a damaged far ground"
     leaves:[AREA*AREA]int
     for &leaf,i in far.leaves do if leaf.surfaces>0 {
-        b,k:=leaf_cell(v,&leaf)
-        if b!=a.first || leaves[k]!=0 do return "has far ground of another"
+        // Counted from the area's own corner. Trees reach over the border, but never half a cell.
+        x:=int(math.floor(f32(leaf.bounds[0].x+leaf.bounds[1].x)/2/v.ground.size))
+        y:=int(math.floor(f32(leaf.bounds[0].y+leaf.bounds[1].y)/2/v.ground.size))
+        if min(x,y)<0 || max(x,y)>=AREA || leaves[y*AREA+x]!=0 do return "has far ground of another"
+        k:=y*AREA+x
         leaves[k]=i+1
     }
     context.allocator=memory
@@ -210,16 +214,44 @@ sweep_areas :: proc(v:^Valley) {
     }
 }
 
+@(private)
+middle_of :: proc(v:^Valley)->cells.Cell { return {i32(v.ground.centre.x),i32(v.ground.centre.y)} }
+
+// The same place among areas instead of cells.
+@(private="file")
+area_at :: proc(v:^Valley,at:move.Vec)->cells.Place {
+    p:=cells.from_world(middle_of(v),at,v.ground.size)
+    area:=cells.Cell{i32(math.floor(f32(p.cell.x)/AREA)),i32(math.floor(f32(p.cell.y)/AREA))}
+    inside:=p.cell-area*AREA
+    return {area,p.at+{f32(inside.x),f32(inside.y),0}*v.ground.size}
+}
+
+// Moves the centre under the player once they are more cells from it than the list allows, and what the walk keeps with
+// it. `by` is to be added to every other position in memory. Call before follow_cells.
+centre_on :: proc(s:^Session,at:move.Vec)->(by:move.Vec) {
+    v:=s.valley
+    if v==nil || v.step==0 do return {}
+    now:=cells.from_world(middle_of(v),at,v.ground.size).cell
+    way:=[2]int{int(now.x),int(now.y)}-v.ground.centre
+    if max(abs(way.x),abs(way.y))<=v.step || max(abs(now.x),abs(now.y))>2048 do return {} // or not a place
+    v.ground.centre+=way
+    by=move.Vec{f32(-way.x),f32(-way.y),0}*v.ground.size
+    s.player.pos+=by
+    for &shot in s.launcher.shots do shot.at+=by
+    for &burst in s.launcher.bursts do burst.at+=by
+    return by
+}
+
 // Both grids. Cells are only asked for where their area is there, since it knows their size.
 @(private)
 update_areas :: proc(v:^Valley,at,speed:move.Vec,share:time.Duration)->(failed:string,err:cells.Error) {
-    wide:=cells.update(&v.wide,cells.from_world({},at,v.ground.size*AREA),speed,share/2) or_return
+    wide:=cells.update(&v.wide,area_at(v,at),speed,share/2) or_return
     for c in wide.changes do if c.now==.Failed {
         k,place:=index_of(v,c.cell)
         return fmt.tprintf("its area %d_%d %s",place.x,place.y,k>=0 ? v.lines[k].why : "is unknown"),.None
     }
     if wide.missing>0 { v.report={missing=wide.missing,waiting=wide.waiting,ready=v.report.ready,bytes=wide.bytes}; return }
-    v.report=cells.update(&v.grid,cells.from_world({},at,v.ground.size),speed,share/2) or_return
+    v.report=cells.update(&v.grid,cells.from_world(middle_of(v),at,v.ground.size),speed,share/2) or_return
     v.report.waiting+=wide.waiting
     v.report.bytes+=wide.bytes
     sweep_areas(v)

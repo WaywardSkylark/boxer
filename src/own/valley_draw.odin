@@ -166,28 +166,32 @@ paint :: proc(v:^Valley,at:move.Vec) {
     turn :: proc(p:^Paint,piece:^Piece,shown:u64) {
         if piece.shown!=shown && render.show_pieces(p.gpu,piece.handle,shown) do piece.shown=shown
     }
-    add :: proc(p:^Paint,piece:^Piece) {
+    add :: proc(p:^Paint,piece:^Piece,corner:[2]int) {
         if piece.handle!=0 || len(piece.mesh.parts)==0 do return
         // Without room the far piece stays, and the next picture tries again.
         result:render.Cell_Result
-        piece.handle,result=render.add_cell(p.gpu,piece.mesh)
+        piece.handle,result=render.add_cell(p.gpu,piece.mesh,corner)
         if result==.Invalid do piece.mesh={}
     }
+    g:=&v.ground
+    size:=int(g.size)
+    p.gpu.level.cells.centre=g.centre*size
     for a in v.live {
         far:=~u64(0)
         if sync.atomic_load(&a.users)>0 do for &e,k in a.entries {
-            add(p,&e.near)
+            cell:=g.from+a.first+{k%AREA,k/AREA}
+            add(p,&e.near,g.apart ? cell*size : 0)
             if e.near.handle==0 do continue
             if e.near.shown!=0 || render.cell_ready(p.gpu,e.near.handle) {
                 turn(p,&e.near,~u64(0))
                 far&~=1<<uint(k)
                 continue
             }
-            cell:=v.ground.from+a.first+{k%AREA,k/AREA}
-            lo:=move.Vec{f32(cell.x),f32(cell.y),0}*v.ground.size-at
+            cell-=g.centre
+            lo:=move.Vec{f32(cell.x),f32(cell.y),0}*g.size-at
             if max(lo.x,-lo.x-v.ground.size,lo.y,-lo.y-v.ground.size)<=NEEDED do p.unseen+=1
         }
-        add(p,&a.far)
+        add(p,&a.far,g.apart ? (g.from+a.first)*size : 0)
         if a.far.handle!=0 do turn(p,&a.far,far)
     }
 }
