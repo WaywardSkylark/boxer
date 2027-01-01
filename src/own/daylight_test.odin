@@ -24,6 +24,9 @@ contact_follows_ground :: proc(t:^testing.T) {
     cells:=Cells{base=&base,size=256,count={2,1},areas=[]^Area{&area}}
     s:=Session{valley=v,space={world=&base,cells=&cells}}
     a:=&g.scene.daylight
+    // Copies alone need none of it.
+    daylight(&s,nil)
+    testing.expect_value(t,a.mode,0)
     half:=[3]f64{0.3,0.06,0.06}
     foot:=physics.Place{at={255,100,1.92},turn=1}
     foot_mark(&s,foot,half)

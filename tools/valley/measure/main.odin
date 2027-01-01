@@ -144,7 +144,10 @@ save :: proc(p:^play.Program,views:[]View,folder:string)->core.Kind {
     for v,i in views {
         if v.name=="path" || (i>0 && views[i-1].name==v.name && i+1<len(views) && views[i+1].name==v.name) do continue
         s:=&p.own.session
-        s.player=move.State{pos=v.eye-{0,0,26}}
+        at:=v.eye
+        // The centre may have moved since the last one.
+        if s.valley!=nil do at=here(s.valley,f64(at.x),f64(at.y),f64(at.z))
+        s.player=move.State{pos=at-{0,0,26}}
         s.pitch,s.yaw=v.pitch,v.yaw
         settle(p) or_return
         play.begin_frame(p) or_return

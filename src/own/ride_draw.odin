@@ -147,6 +147,8 @@ daylight :: proc(s:^Session,h:^sh.Shell) {
     if v==nil || v.look.game==nil do return
     scene:=&v.look.game.scene
     a:=&scene.daylight
+    // Only a world with things has its buffers on the graphics card.
+    if !a.enabled do return
     a.mode=clamp(int(sh.value(h,"r_sun")),0,2)
     if a.mode==0 do return
     a.centre=s.player.pos
