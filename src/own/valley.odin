@@ -295,12 +295,17 @@ stop_cells :: proc(s:^Session) {
 
 // Once for each picture, before tick, also while a menu is open.
 move_cells :: proc(s:^Session,errors:^core.Errors,share:=SHARE)->core.Kind {
+    return follow_cells(s,errors,s.player.pos,s.player.velocity,share)
+}
+
+// The same around any place, for a game with a player of its own.
+follow_cells :: proc(s:^Session,errors:^core.Errors,at,speed:move.Vec,share:=SHARE)->core.Kind {
     v:=s.valley
     if v==nil do return .None
     if v.room!=nil && !v.broken do return .None
     if v.room!=nil do return core.raise_error(errors,.Drop,"No memory for the room objects.")
     err:cells.Error
-    v.report,err=cells.update(&v.grid,cells.from_world({},s.player.pos,v.ground.size),s.player.velocity,share)
+    v.report,err=cells.update(&v.grid,cells.from_world({},at,v.ground.size),speed,share)
     if err!=.None do return core.raise_error(errors,.Drop,fmt.tprintf("Cells: %v.",err))
     for c in v.report.changes {
         e,_:=entry_of(v,c.cell)
@@ -311,7 +316,7 @@ move_cells :: proc(s:^Session,errors:^core.Errors,share:=SHARE)->core.Kind {
         return core.raise_error(errors,.Drop,fmt.tprintf("Cannot load %.28s: its cell %d_%d: %s.",s.path,c.cell.x,c.cell.y,e.why))
     }
     if v.broken do return core.raise_error(errors,.Drop,fmt.tprintf("Cannot go on with %.28s: no memory for its things.",s.path))
-    paint(v,s.player.pos)
+    paint(v,at)
     if v.report.missing==0 && v.paint.unseen==0 do v.begun=true
     // Nothing on its way, for longer than a cell takes to go: no room for what is needed.
     v.stuck=v.report.missing>0 && v.report.waiting==0 ? v.stuck+1 : 0

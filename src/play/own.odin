@@ -425,8 +425,7 @@ own_frame :: proc(p:^Program,elapsed:int)->core.Kind {
     begin_frame(p) or_return
     if p.own.walking {
         if p.own.playing {
-            p.game.step(p,elapsed)
-            p.game.view(p) or_return
+            step_game(p,elapsed) or_return
         } else {
             own.move_cells(s,&p.engine.errors) or_return
             own.tick(s,h,i32(p.wall),elapsed)

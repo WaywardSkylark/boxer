@@ -160,6 +160,28 @@ ground_comes_and_goes :: proc(t:^testing.T) {
     }
 }
 
+// A game's player is somewhere else than Boxer's own.
+@(test)
+ground_follows_a_game :: proc(t:^testing.T) {
+    r:=open_trial(t,"trial")
+    defer close_trial(r)
+    s:=&r.s
+    testing.expect_value(t,start_cells(s,&r.fs,&r.errors,true),core.Kind.None)
+    solid :: proc(s:^Session,at:move.Vec)->bool { return trace(&s.space,at,at-{0,0,8},{-15,-15,-24},{15,15,32}).fraction<1 }
+    for at in ([2]move.Vec{{20000,20000,24},{-20000,-20000,24}}) {
+        held:=0
+        for {
+            testing.expect_value(t,follow_cells(s,&r.errors,at,{960,0,0},0),core.Kind.None)
+            if !hold(s) do break
+            held+=1
+            if held>10000 { testing.expect(t,false,"no ground"); return }
+        }
+        for s.valley.report.waiting>0 do testing.expect_value(t,follow_cells(s,&r.errors,at,{},0),core.Kind.None)
+        testing.expect(t,held>0 && solid(s,at) && !solid(s,-at))
+    }
+    testing.expect_value(t,s.player.pos,move.Vec{64,64,25})
+}
+
 @(test)
 bad_cells :: proc(t:^testing.T) {
     Case :: enum { Missing, Short, Garbage, Curve, List, Twice, Huge }

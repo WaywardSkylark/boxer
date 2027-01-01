@@ -20,6 +20,7 @@ Game :: struct {
     loading:proc(^Program,string)->core.Kind, // optional still page, 2D only, before world registration
     open:proc(^Program,string)->core.Kind, // sets session.match if accepted
     retry:proc(^Program),
+    place:proc(^Program)->(at,speed:[3]f32), // optional, asked before each step: what a map in cells follows, in units and units a second. While own.hold says so, the ground there isn't loaded yet and the game should wait
     step:proc(^Program,int),
     view:proc(^Program)->core.Kind,
     overlay:proc(^Program)->core.Kind,
@@ -28,6 +29,16 @@ Game :: struct {
     live:proc(^Program)->bool,
     close:proc(^Program),
     destroy:proc(^Program),
+}
+
+// Without a place a game still plays, on maps in one piece.
+step_game :: proc(p:^Program,elapsed:int)->core.Kind {
+    if p.game.place!=nil {
+        at,speed:=p.game.place(p)
+        own.follow_cells(&p.own.session,&p.engine.errors,at,speed) or_return
+    }
+    p.game.step(p,elapsed)
+    return p.game.view(p)
 }
 
 game_name :: proc(game:Game)->string {
