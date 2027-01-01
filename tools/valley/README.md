@@ -96,12 +96,15 @@ and ends at 64 x 64 cells.
 build/valley-measure ROOT HOME valley_large_cells drive       # 40 seconds; drive-all is the whole road
 build/valley-measure ROOT HOME valley_large_cells drive-cold  # Linux: files read from the disk, not from memory
 build/valley-measure ROOT HOME valley_large_cells drive-draw  # also draws, without a window; or drive-draw-cold
+build/valley-measure ROOT HOME valley_large_cells cull        # needs a graphics card, no window
 build/valley-measure ROOT HOME valley_large_cells things FOLDER # pictures of a crate, of it pushed, and of a lift
 ```
 
 `drive` moves along the road at 30 m/s in real time, without a window. It fails if the ground was missing
 once, if cells took over 2 ms of the main thread (99th percentile), or if memory grew after five times there and back.
-With drawing it also fails if a cell was ever shown as none or both of its pieces.
+`cull` looks round at 200 places and draws each picture with and without leaving out what lies outside the view. Both must be
+the same in every dot. It prints how many pieces were tested and drawn.
+With drawing, `drive` also fails if a cell was ever shown as none or both of its pieces.
 It also prints how long reading one file took, and fails if a thing got lost.
 
 `build/valley-rest base small` (from tools/valley/rest) loads all cells, lets every thing settle for 20 seconds, compares its height

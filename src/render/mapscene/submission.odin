@@ -30,6 +30,7 @@ begin_frame :: proc(g:^Game,time_ms:i32) {
 	g.frame+=1
 	g.view_number=0
 	s:=&g.scene
+	s.tally={}
 	clear(&s.spans);clear(&s.output);clear(&s.indices);clear(&s.batches)
 	clear(&s.copies.poses);clear(&s.copies.draws)
 	clear(&s.toys.draws);s.toys.cast_done=false
@@ -193,6 +194,7 @@ submit :: proc(g:^Game,c:^Camera,m:^Material,input:^Inputs,first:int,transform:=
 // The most positive corner in local space suffices for each plane, even
 // for scaled axes. Leave near clipping to the GPU, as in R_CullLocalBox.
 mesh_visible :: proc(c:^Camera,e:^api.Entity,a,b:^md3.Frame) -> bool {
+	if c.all {return true}
 	bounds:api.Bounds
 	for i in 0..<3 {
 		bounds[0][i]=min(a.bounds[0][i],b.bounds[0][i])
@@ -330,6 +332,7 @@ begin_loading :: proc(g:^Game,time_ms:i32) {
 // Test the support point of the transformed box against each side plane.
 // The near clip is configurable, so only reject behind the eye.
 outside_model :: proc(c:^Camera,e:^api.Entity,b:world.Bounds)->bool {
+	if c.all {return false}
 	for n in c.planes {
 		d:=world.dot(e.origin-c.eye,n)
 		for axis,i in e.axis {

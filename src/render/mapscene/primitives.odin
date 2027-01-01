@@ -220,6 +220,7 @@ draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	s:=&g.scene
 	c:=camera_value
 	c.mist_strength=s.mist.strength
+	c.all=s.settings.no_cull
 	g.view=&c
 	clear(&s.lines)
 	defer g.view=nil

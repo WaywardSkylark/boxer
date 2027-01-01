@@ -6,7 +6,7 @@ import engine "../../core"
 import sh "../script"
 
 Settings :: struct {
-	single_shader,no_curves,no_entities,no_portals,no_vis,lock_pvs,clear_color,no_bind:bool,
+	single_shader,no_cull,no_curves,no_entities,no_portals,no_vis,lock_pvs,clear_color,no_bind:bool,
 	light_scales:bool,
 	ambient,directed,near,flare_size,flare_fade,factor,units,debug_sort:f32,
 	measure,tris,normals,draw_sun,debug_light,print_shaders:bool,

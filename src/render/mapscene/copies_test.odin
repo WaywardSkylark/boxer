@@ -140,10 +140,13 @@ empty_copy_groups :: proc(t:^testing.T) {
 caster_before_camera_cull :: proc(t:^testing.T) {
 	g:=Game{}
 	s:=&g.scene
-	defer {destroy(s);delete(g.entities)}
+	defer {destroy(s);delete(g.entities);delete(g.models)}
+	mesh:Mesh
+	append(&g.models,&mesh)
 	a:=&s.daylight
 	a.part=1
 	a.width=640
+	a.direction={0.3,0,1}
 	append(&s.copies.parts,Part{count=36})
 	s.copies.models[1]=Copy_Model{}
 	m:=s.copies.models[1]
@@ -229,5 +232,49 @@ mixed_copies :: proc(t:^testing.T) {
 		light:=s.copies.poses[i].light
 		colour:=light.ambient+light.directed*max(0,light.direction.z)
 		testing.expect(t,abs(f32(s.output[i*3].color.a)-min(255,max(colour.x,colour.y,colour.z)))<2)
+	}
+}
+
+// A caster counts by the sun's own box: its whole size, not where its origin lies.
+@(test)
+sun_box :: proc(t:^testing.T) {
+	a:=Sun{width=640,direction={0,0,1},centre={1000,0,0}}
+	axes:=sun_axes(&a)
+	testing.expect(t,in_sun(&a,&axes,{1000,300,600},0) && !in_sun(&a,&axes,{1000,330,0},0))
+	testing.expect(t,in_sun(&a,&axes,{1000,1200,0},900) && !in_sun(&a,&axes,{1000,1300,0},900))
+	testing.expect(t,!in_sun(&a,&axes,{1000,0,700},10))
+}
+
+// Places in runs of 32: whatever the eye sees one by one is there, and a run behind it costs one question.
+@(test)
+copies_in_runs :: proc(t:^testing.T) {
+	g:=Game{}
+	s:=&g.scene
+	defer {destroy(s);delete(g.models)}
+	mesh:=Mesh{name="box",inline_id=1}
+	g.bsp.models=[]world.Model{{},{bounds={{-20,-20,-20},{20,20,20}}}}
+	append(&g.models,&mesh)
+	append(&s.copies.parts,Part{count=3})
+	m:Copy_Model
+	m.details[0].count=1
+	s.copies.models[1]=m
+	places:[200]Instance
+	for &p,i in places do p={at={f32(i%32)*9-140,f32(i/32)*300-900,0},turn=1}
+	for yaw in 0..<24 {
+		c:=camera(View{yaw=f32(yaw)*15},1)
+		counts:[2]int
+		for all,k in ([2]bool{false,true}) {
+			begin_frame(&g,0)
+			append(&s.spans,Span{world_view=true})
+			c.all=all
+			testing.expect(t,draw_copies(&g,places[:],{{1,0,len(places)}}))
+			collect_copies(&g,&c)
+			counts[k]=len(s.copies.poses)
+			if !all do testing.expect(t,s.tally[.Groups].tested==7 && s.tally[.Things].tested<200)
+		}
+		single:=0
+		c.all=false
+		for &p in places do if !outside_model(&c,&api.Entity{origin=p.at,axis={{1,0,0},{0,1,0},{0,0,1}}},g.bsp.models[1].bounds) do single+=1
+		testing.expect(t,counts[0]==single && counts[1]==200)
 	}
 }

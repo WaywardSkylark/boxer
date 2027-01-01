@@ -174,13 +174,14 @@ toy_sun :: proc(s:^Scene) {
 	// Both ranges are adjacent and cast the same silhouette. The second
 	// camera can have different LODs, so use full detail for both shadows.
 	used:[SUN_POSES]bool
+	axes:=sun_axes(a)
 	for q,i in t.queue {
 		if used[i] || q.hand do continue
 		first:=len(a.casters)
 		for other,j in t.queue[i:] {
 			p:=other.part
 			if other.hand || p.model!=q.part.model do continue
-			sun_pose(a,Pose{origin=p.origin,axis=p.axis})
+			sun_pose(s,&axes,Pose{origin=p.origin,axis=p.axis},a.width) // the width already covers all of them
 			used[i+j]=true
 		}
 		if len(a.casters)==first do continue

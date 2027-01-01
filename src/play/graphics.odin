@@ -11,7 +11,7 @@ graphics_settings :: proc(con:^c.Console)->core.Kind {
     for v in ([]struct{name,val:string,bits:u32}{
         {"r_dlightBacks","1",c.ARCHIVE},{"r_lodCurveError","250",c.CHEAT|c.ARCHIVE},
         {"r_railWidth","16",c.ARCHIVE},{"r_railCoreWidth","6",c.ARCHIVE},{"r_railSegmentLength","32",c.ARCHIVE},
-        {"r_nocurves","0",c.CHEAT},{"r_drawentities","1",c.CHEAT},{"r_noportals","0",c.CHEAT},
+        {"r_nocurves","0",c.CHEAT},{"r_drawentities","1",c.CHEAT},{"r_noportals","0",c.CHEAT},{"r_nocull","0",c.CHEAT},
         {"r_novis","0",c.CHEAT},{"r_lockpvs","0",c.CHEAT},{"r_singleShader","0",c.CHEAT|c.LATCH},
         {"r_clear","0",c.CHEAT},{"r_nobind","0",c.CHEAT},{"r_debugSort","0",c.CHEAT},
         {"r_ambientScale","0.6",c.CHEAT},{"r_directedScale","1",c.CHEAT},
@@ -88,6 +88,7 @@ live_settings :: proc(p:^Program)->core.Kind {
     o.core_width=f32(number(p,"r_railCoreWidth"))
     o.segment=max(f32(1),sh.value(s,"r_railSegmentLength"))
     o.no_curves=sh.enabled(s,"r_nocurves")
+    o.no_cull=sh.enabled(s,"r_nocull")
     o.no_entities=!sh.enabled(s,"r_drawentities")
     o.no_portals=sh.enabled(s,"r_noportals")
     o.no_vis=sh.enabled(s,"r_novis")
@@ -163,6 +164,10 @@ graphics_stats :: proc(p:^Program) {
         for b in s.batches do if b.picture==ms.DLIGHT {draws+=1;tris+=int(b.count)/3}
         c.say(con,"dlight draws:%d tris:%d\n",draws,tris)
     case 5: c.say(con,"zFar: 262144\n")
+    case 7:
+        // Of each kind: tested, drawn, left out.
+        for t,kind in s.tally do c.say(con,"%v %d/%d/%d ",kind,t.tested,t.drawn,t.tested-t.drawn)
+        c.say(con,"\n")
     case 6:
         active,visible:=0,0
         for f in d.scene.fade do if f.frame==d.scene.frame {active+=1;visible+=int(f.visible)}

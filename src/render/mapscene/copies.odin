@@ -216,6 +216,20 @@ draw_copies :: proc(g:^Game,places:[]Instance,groups:[]Copies)->bool {
 	return true
 }
 
+// How far a model reaches from its origin, in any of its details.
+reach_of :: proc(l:^md3.Levels)->(r:f32) {
+	for &m in l.models[:max(1,l.count)] do for &f in m.frames do r=max(r,far_corner(f.bounds))
+	return
+}
+far_corner :: proc(b:world.Bounds)->f32 {
+	far:Vec
+	for i in 0..<3 do far[i]=max(abs(b[0][i]),abs(b[1][i]))
+	return math.sqrt(world.dot(far,far))
+}
+
+// So many places next to each other in the list are looked at as one first. Things that came together lie together.
+RUN :: 32
+
 collect_copies :: proc(g:^Game,c:^Camera) {
 	s:=&g.scene
 	store:=&s.copies
@@ -228,9 +242,24 @@ collect_copies :: proc(g:^Game,c:^Camera) {
 		first:=len(s.daylight.casters)
 		casts:=s.daylight.mode==2 && s.daylight.moving[group.model]
 		for &b in store.buckets do clear(&b)
-		for p in store.places[group.first:group.first+group.count] {
+		places:=store.places[group.first:group.first+group.count]
+		radius:=mesh.inline_id!=0 ? far_corner(g.bsp.models[mesh.inline_id].bounds) : reach_of(&mesh.levels)
+		axes:=casts ? sun_axes(&s.daylight) : {}
+		seen,shades:bool
+		for p,at in places {
+			if at%RUN==0 {
+				lo,hi:=p.at,p.at
+				for q in places[at:min(at+RUN,len(places))] do for x,i in q.at { lo[i]=min(lo[i],x); hi[i]=max(hi[i],x) }
+				seen=in_view(c,{lo-radius,hi+radius})
+				shades=casts && (c.all || in_sun(&s.daylight,&axes,(lo+hi)/2,radius+math.sqrt(world.dot(hi-lo,hi-lo))/2))
+				s.tally[.Groups].tested+=1
+				s.tally[.Groups].drawn+=int(seen)
+			}
+			if !seen && !shades {continue}
 			e:=api.Entity{origin=p.at,axis=transmute(api.Axes)la.matrix3_from_quaternion_f32(p.turn)}
-			if casts do sun_pose(&s.daylight,Pose{origin=p.at,axis=e.axis})
+			if shades do sun_pose(s,&axes,Pose{origin=p.at,axis=e.axis},radius)
+			if !seen {continue}
+			s.tally[.Things].tested+=1
 			level:=0
 			if mesh.inline_id!=0 {
 				if outside_model(c,&e,g.bsp.models[mesh.inline_id].bounds) {continue}
@@ -250,6 +279,7 @@ collect_copies :: proc(g:^Game,c:^Camera) {
 					submit_surface(g,c,pane.mesh,pane.material,&inputs,0,0,0,-1)
 				}
 			}
+			s.tally[.Things].drawn+=1
 			append(&store.buckets[level],pose)
 		}
 		if casts do caster_group(s,model.details[0],first)

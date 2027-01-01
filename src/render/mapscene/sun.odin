@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package mapscene
 
+import "core:math"
+import la "core:math/linalg"
 import "../api"
 import "../../world"
 
@@ -34,10 +36,31 @@ prepare_sun :: proc(s:^Scene) {
 	reserve(&s.copies.draws,2*len(s.copies.parts))
 }
 
-sun_pose :: proc(a:^Sun,p:Pose) {
-	if a.mode!=2 || len(a.casters)>=SUN_POSES do return
-	dist:=p.origin-a.centre
-	if world.dot(dist,dist)<a.width*a.width do append(&a.casters,p)
+// Two across and one towards the sun.
+sun_axes :: proc(a:^Sun)->[3]Vec {
+	z:=la.normalize(a.direction)
+	up:=Vec{0,0,1}
+	if abs(z.z)>0.99 do up={0,1,0}
+	x:=la.normalize(la.cross(up,z))
+	return {x,la.cross(z,x),z}
+}
+
+// Whether a ball reaches into the box that the sun's picture covers: half the width to each side, all of it up and down.
+// What the eye can't see may still throw its shadow into view, so only this counts for a caster.
+in_sun :: proc(a:^Sun,axes:^[3]Vec,centre:Vec,radius:f32)->bool {
+	// The picture is moved by up to half a dot against the centre.
+	most:=radius+a.width/256
+	for axis,i in axes do if abs(world.dot(axis,centre-a.centre))>(i==2 ? a.width : a.width/2)+most do return false
+	return true
+}
+
+sun_pose :: proc(s:^Scene,axes:^[3]Vec,p:Pose,radius:f32) {
+	a:=&s.daylight
+	if a.mode!=2 do return
+	s.tally[.Casters].tested+=1
+	if !s.settings.no_cull && !in_sun(a,axes,p.origin,radius) || len(a.casters)>=SUN_POSES do return
+	s.tally[.Casters].drawn+=1
+	append(&a.casters,p)
 }
 
 caster_group :: proc(s:^Scene,d:Detail,start:int) {
@@ -55,6 +78,8 @@ scaled_parts :: proc(g:^Game) {
 	if a.mode==0 || a.part==0 do return
 	d:=store.models[a.part].details[0]
 	start,first:=len(store.poses),len(a.casters)
+	axes:=sun_axes(a)
+	radius:=reach_of(&g.models[a.part-1].levels)
 	for &e in g.entities {
 		if e.kind!=.Model || e.model!=a.part {continue}
 		pose:=Pose{origin=e.origin,axis=e.axis}
@@ -65,7 +90,11 @@ scaled_parts :: proc(g:^Game) {
 			for &v,i in pose.light.directed do v=f32(e.shader_rgba[i])/255
 		}
 		// The covered cab gets fill only. Keep the other movers in sunlight.
-		if a.covered {pose.light.ambient.x= -1} else {sun_pose(a,pose)}
+		if a.covered {pose.light.ambient.x= -1} else {
+			grown:f32
+			for axis in e.axis do grown=max(grown,world.dot(axis,axis))
+			sun_pose(s,&axes,pose,radius*math.sqrt(grown))
+		}
 		if e.renderfx&api.RF_THIRD_PERSON==0 && len(store.poses)<MAX_COPIES+SUN_PARTS do append(&store.poses,pose)
 	}
 	caster_group(s,d,first)

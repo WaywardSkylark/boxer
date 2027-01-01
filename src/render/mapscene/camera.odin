@@ -11,6 +11,7 @@ Camera :: struct {
 	mist_strength: f32,
 	eye, forward, right, up: Vec,
 	mirror:bool,
+	all:bool, // nothing is left out for lying outside the view
 	planes: [5]Vec,
 	transform, sky: la.Matrix4f32,
 }
@@ -37,6 +38,7 @@ camera :: proc(v: View, aspect: f32) -> Camera {
 }
 
 in_view :: proc(c: ^Camera, bounds: world.Bounds) -> bool {
+	if c.all {return true}
 	for n,i in c.planes {
 		v: Vec
 		for a,k in n do v[k] = bounds[a>0 ? 1 : 0][k]

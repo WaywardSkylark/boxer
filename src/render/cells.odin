@@ -250,10 +250,18 @@ upload_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer)->core.Kind {
 }
 
 // The pieces to draw from here, as bits.
-seen_pieces :: proc(slot:^Cell_Slot,c:^ms.Camera)->(seen:u64) {
-	if slot.shown==0 || !ms.in_view(c,slot.box) {return 0}
-	if len(slot.boxes)==0 {return ~u64(0)}
-	for &b,k in slot.boxes do if slot.shown>>uint(k)&1!=0 && b[0].x<=b[1].x && ms.in_view(c,b) do seen|=1<<uint(k)
+seen_pieces :: proc(slot:^Cell_Slot,c:^ms.Camera,tally:^[ms.Culled]ms.Tally)->(seen:u64) {
+	if slot.shown==0 {return 0}
+	single:=len(slot.boxes)==0
+	all:=&tally[single ? .Cells : .Groups]
+	all.tested+=1
+	if !ms.in_view(c,slot.box) {return 0}
+	all.drawn+=1
+	if single {return ~u64(0)}
+	for &b,k in slot.boxes do if slot.shown>>uint(k)&1!=0 && b[0].x<=b[1].x {
+		tally[.Cells].tested+=1
+		if ms.in_view(c,b) { seen|=1<<uint(k); tally[.Cells].drawn+=1 }
+	}
 	return
 }
 
@@ -278,7 +286,7 @@ draw_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera) {
 	l:=&r.level
 	last,texture:= -1,-1
 	for slot in l.cells.slots {
-		seen:=seen_pieces(slot,c)
+		seen:=seen_pieces(slot,c,&l.scene.tally)
 		if seen==0 {continue}
 		slot.busy[r.next]=true
 		buffer:=l.cells.pages[slot.page].buffer.handle

@@ -22,7 +22,13 @@ Face :: struct {
 	stamp: u64,
 }
 Batch :: struct { picture: int, first, count: u32, sky: bool, mode:int, base:i32, sort:f32, weapon:bool, shader_order:u16, fixed:bool, resident:bool, finish:u64 }
+// What was asked and what came through in one picture: whole groups of cells or things first, then each one in those
+// that were seen. Casters are asked from the sun.
+Culled :: enum { Groups, Cells, Things, Casters }
+Tally :: struct { tested,drawn:int }
+
 Scene :: struct {
+	tally:[Culled]Tally,
 	daylight:Sun,
 	toys:Toys,
 	air: Atmosphere,

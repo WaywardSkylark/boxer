@@ -112,7 +112,11 @@ cell_pieces :: proc(t:^testing.T) {
 	testing.expect(t,show_pieces(r,id,~u64(32)))
 	c:=ms.Camera{eye={50,0,0}}
 	for &p in c.planes do p={1,0,0}
-	testing.expect_value(t,seen_pieces(slot,&c),2)
+	tally:[ms.Culled]ms.Tally
+	testing.expect_value(t,seen_pieces(slot,&c,&tally),2)
+	testing.expect(t,tally[.Groups]=={1,1} && tally[.Cells]=={2,1})
+	c.all=true
+	testing.expect_value(t,seen_pieces(slot,&c,&tally),3)
 	pieces[2]=64
 	_,bad:=add_cell(r,{v[:],index[:],parts[:],pieces[:]})
 	testing.expect(t,bad==.Invalid && len(store.slots)==1)

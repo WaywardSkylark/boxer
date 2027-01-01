@@ -223,6 +223,7 @@ enable it and 0 to turn it off unless noted below.
 - `r_nocurves`, `r_noportals`, `r_drawentities 0` and `r_drawworld 0`
   isolate scene elements. `r_novis` bypasses visibility and door masks.
   `r_lockpvs` freezes the current visibility set while the camera moves.
+  `r_nocull 1` also draws what lies outside the view; the picture must stay the same.
 - `r_singleShader 1` followed by `vid_restart` uses the default material
   on non-sky map surfaces. `r_nobind` replaces texture bindings with
   the light texture. `r_clear` clears the background pink.
@@ -232,7 +233,8 @@ enable it and 0 to turn it off unless noted below.
   load. `r_debugLight` prints first-person ambient and directed lighting.
 - `r_showcluster` prints cluster and area changes. `r_speeds` shows draw
   counts (1), patches and models (2), cluster (3), dynamic lights (4),
-  far plane (5) or flares (6). With `r_speeds 1`, `r_measureOverdraw 1`
+  far plane (5), flares (6) or what was left out (7: tested/drawn/left out for
+  groups, cells, things and the sun's casters). With `r_speeds 1`, `r_measureOverdraw 1`
   counts fragments per pixel using stencil readback. This slows rendering,
   requires stencil and cannot run with multisampling or `cg_shadows 2`.
 - `r_ambientScale` (0.6) and `r_directedScale` (1) scale grid lighting.

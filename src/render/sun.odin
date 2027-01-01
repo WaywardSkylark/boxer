@@ -118,12 +118,9 @@ create_sun :: proc(r:^Renderer)->engine.Kind {
 }
 
 sun_params :: proc(s:^ms.Sun,shadow:bool)->(p:Sun_Params) {
-	z:=la.normalize(s.direction)
-	up:=ms.Vec{0,0,1}
-	if abs(z.z)>0.99 do up={0,1,0}
-	x:=la.normalize(la.cross(up,z))
-	y:=la.cross(z,x)
-	for v,i in ([3]ms.Vec{x,y,-z}) {
+	axes:=ms.sun_axes(s)
+	z:=axes.z
+	for v,i in ([3]ms.Vec{axes.x,axes.y,-z}) {
 		k:=(i==2 ? f32(0.5) : 2)/s.width
 		for j in 0..<3 do p.light[i,j]=v[j]*k
 		offset:=la.dot(s.centre,v)*k
