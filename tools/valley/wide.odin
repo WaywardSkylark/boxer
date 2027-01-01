@@ -145,7 +145,7 @@ write_wide :: proc(folder:string,count:int,shaders:^[Material]bsp.Shader) {
     halves:=[2]Cell_Block{half,half}
     tree_nodes(base,{halves[:],2,E,{-E,-E}},0,0,2,1)
     model_of(base,0,i32(len(base.surfaces)),0,0)
-    _=save(base,start_text("Wide test world",{WIDE/2,WIDE/2,0}),fmt.aprintf("%s/maps/%s.bsp",folder,name))
+    _=save(base,start_text("Wide test world",{WIDE/2,WIDE/2,0},"\"boxerMist\" \"3200 48000 6400\"\n"),fmt.aprintf("%s/maps/%s.bsp",folder,name))
 
     // Along the road from one edge through the middle to the other.
     views:=strings.builder_make()
