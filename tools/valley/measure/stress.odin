@@ -31,37 +31,54 @@ held_on_card :: proc(p:^play.Program)->(n:int) {
     return
 }
 
-// A wide world (see ../wide.odin): how long the start takes, a drive at 90 m/s from its edge in real time, and the same
-// picture in two places 22 km apart, if the world is that wide.
+// So far along the path's points, and which way it goes there. `leg` is where the last answer was, as the drive never turns back.
+along :: proc(path:[]View,leg:^int,begun:^f64,far:f64)->(at:[3]f64,yaw:f32,there:bool) {
+    for ;leg^<len(path)-1;leg^+=1 {
+        a,b:=path[leg^].eye,path[leg^+1].eye
+        way:=[3]f64{f64(b.x)-f64(a.x),f64(b.y)-f64(a.y),f64(b.z)-f64(a.z)}
+        long:=math.sqrt(way.x*way.x+way.y*way.y)
+        if far<=begun^+long && long>0 {
+            return {f64(a.x),f64(a.y),f64(a.z)}+way*((far-begun^)/long),f32(math.to_degrees(math.atan2(way.y,way.x))),true
+        }
+        begun^+=long
+    }
+    return
+}
+
+// A world in areas whose centre moves, such as ../wide.odin: how long the start takes, a drive at 90 m/s along its path in real
+// time, and the same picture in two places 22 km apart, if the world is that wide.
 stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
     s:=&p.own.session
     v:=s.valley
     path:[dynamic]View
     defer delete(path)
     for one in views do if one.name=="path" do append(&path,one)
-    if v==nil || v.step==0 || len(path)!=2 { fmt.eprintln("not a wide world"); os.exit(2) }
+    if v==nil || v.step==0 || len(path)<2 { fmt.eprintln("not a wide world"); os.exit(2) }
     start_gpu(p,true) or_return
-    x0,x1,y:=f64(path[0].eye.x),f64(path[1].eye.x),f64(path[0].eye.y)
+    leg,begun:=0,0.0
+    at,yaw,there:=along(path[:],&leg,&begun,0)
+    if !there { fmt.eprintln("the path has no length"); os.exit(2) }
     from:=time.tick_now()
-    s.player=move.State{pos=here(v,x0,y,24)}
+    s.player=move.State{pos=here(v,at.x,at.y,at.z+24)}
     own.move_cells(s,&p.engine.errors) or_return
     for own.hold(s) {
-        _=picture(p,{eye=s.player.pos+{0,0,26}},true) or_return
+        _=picture(p,{eye=s.player.pos+{0,0,26},yaw=yaw},true) or_return
         own.move_cells(s,&p.engine.errors) or_return
     }
     ground:=milliseconds(from)
     settle(p) or_return
-    fmt.printf("%s: map %.0f ms, then ground at the edge after %.0f ms and all in reach after %.0f ms\n",s.path,loaded,ground,milliseconds(from))
+    fmt.printf("%s: map %.0f ms, then ground at the start after %.0f ms and all in reach after %.0f ms\n",s.path,loaded,ground,milliseconds(from))
 
     whole,card,cells:[dynamic]f64
     parts:[dynamic]Parts
     defer { delete(whole); delete(card); delete(cells); delete(parts) }
-    waits,falls,torn,late,near,on_card,n:=0,0,0,0,0,0,0
+    waits,falls,torn,late,near,on_card,copies,n:=0,0,0,0,0,0,0,0
     begin:=time.tick_now()
     for ;n<SECONDS*RATE;n+=1 {
-        x:=x0+f64(n)*FAST/RATE
-        if x>x1 do break
-        s.player.pos,s.player.velocity=here(v,x,y,24),{FAST,0,0}
+        at,yaw,there=along(path[:],&leg,&begun,f64(n)*FAST/RATE)
+        if !there do break
+        sin,cos:=math.sincos(math.to_radians(yaw))
+        s.player.pos,s.player.velocity=here(v,at.x,at.y,at.z+24),{FAST*cos,FAST*sin,0}
         from=time.tick_now()
         own.move_cells(s,&p.engine.errors) or_return
         took:=milliseconds(from)
@@ -70,8 +87,9 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
         space:=own.collision(&s.space)
         if space.trace(space.data,s.player.pos,s.player.pos-{0,0,16},{-15,-15,-24},{15,15,32}).fraction==1 do falls+=1
         if torn_cells(v)>0 do torn+=1
-        t:=picture(p,{eye=s.player.pos+{0,0,26}},true) or_return
-        s.player.pos=here(v,x,y,24)
+        t:=picture(p,{eye=s.player.pos+{0,0,26},yaw=yaw},true) or_return
+        s.player.pos=here(v,at.x,at.y,at.z+24)
+        copies=max(copies,int(p.display.scene.scene.tally[.Things].drawn))
         append(&whole,t[.Total]+took)
         append(&card,t[.Gpu])
         gpu:=&p.display.gpu
@@ -92,6 +110,7 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
         for ms,part in one.ms do fmt.printf("  %v %.2f",part,ms)
         fmt.printf("  (%d KB sent)\n",one.sent>>10)
     }
+    if copies>0 do fmt.println("copies in a picture, at most:",copies)
     percentiles("cells, main thread",cells[:])
     percentiles("graphics card",card[:])
     percentiles("whole picture",whole[:])

@@ -8,6 +8,7 @@ import "../lib/physics"
 import "../render/api"
 import ms "../render/mapscene"
 import "../things"
+import "move"
 
 // What is drawn of the things: all places in one list, grouped by model. The renderer borrows it for one picture.
 Things_Look :: struct {
@@ -90,11 +91,12 @@ list_things :: proc(o:^Things,l:^Things_Look) {
     }
 }
 
-// Between clear_scene and render_scene.
-@(private)
-draw_things :: proc(v:^Valley) {
+// The things and the copies in the cells as seen from a place. Between clear_scene and render_scene, for a game that draws its own view too.
+draw_copies :: proc(s:^Session,eye:move.Vec) {
+    v:=s.valley
     if v==nil || v.look.game==nil do return
     list_things(&v.things,&v.look)
+    list_copies(v,eye)
     // A refusal is in the console, once for each reason.
     _=ms.draw_copies(v.look.game,v.look.places[:],v.look.groups[:])
 }

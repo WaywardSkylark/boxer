@@ -38,6 +38,7 @@ Entry :: struct {
     near:Piece,
     ground,rim,count:int, // triangles of the ground and beyond it, and things
     things:^Cell_Things, // from the loading thread, until the cell goes
+    copies:[]Standing, // as long as the cell is there
     why:string, // a constant
     read,took:time.Duration, // from the disk; altogether
     loads:int,
@@ -61,6 +62,8 @@ Valley :: struct {
     begun:bool,
     held,stuck:int, // pictures without time since the beginning; without hope
     look:Things_Look,
+    kinds:[COPY_KINDS]Copy_Kind, // the models of what stands in the cells
+    kind_count:int,
     things:Things, // without a world when the list has no ground for them
     broken:bool, // no memory for things
 }
@@ -148,6 +151,8 @@ load :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     if w.load(world,bytes,errors)!=.None { e.why="damaged"; return .Failed }
     ready:=new(Ready)
     ready.world=world
+    ready.copies,e.why=read_copies(world.entities,v.kind_count,v.ground.apart ? {} : corner_of(&v.ground,int(work.cell.x)-v.ground.from.x,int(work.cell.y)-v.ground.from.y))
+    if e.why!="" do return .Failed
     if v.paint.gpu!=nil {
         first,count:=world.models[0].first_surface,world.models[0].surfaces
         ids:=make([]i32,count,context.temp_allocator)
@@ -168,7 +173,7 @@ users_of :: proc(v:^Valley,cell:cells.Cell)->^int {
 
 // What the loading thread hands over.
 @(private="file")
-Ready :: struct { world:^w.World, mesh:render.Cell_Mesh }
+Ready :: struct { world:^w.World, mesh:render.Cell_Mesh, copies:[]Standing }
 
 // The walk sees a cell from here on, and no longer once free begins. Its picture comes when the
 // graphics card has it, see paint: waiting for that here would use up the share.
@@ -185,7 +190,7 @@ finish :: proc(data:rawptr,work:^cells.Work)->cells.Answer {
     }
     ready:=cast(^Ready)work.user
     world^=ready.world
-    e.near.mesh=ready.mesh
+    e.near.mesh,e.copies=ready.mesh,ready.copies
     return .Done
 }
 
@@ -195,7 +200,7 @@ free_cell :: proc(data:rawptr,work:^cells.Work,reached:cells.Reached)->cells.Ans
     e,world:=entry_of(v,work.cell)
     // The ground is in the memory that goes now.
     if reached==.Ready && v.things.world!=nil && things.leave(v.things.world,work.cell)!=.None do v.broken=true
-    e.things,world^=nil,nil
+    e.things,e.copies,world^=nil,nil,nil
     take_away(&v.paint,&e.near)
     sync.atomic_sub(users_of(v,work.cell),1)
     return .Done
@@ -317,6 +322,7 @@ start_cells :: proc(s:^Session,fs:^files.System,errors:^core.Errors,no_loader:=f
         s.space.things=&v.things
         if game!=nil do start_look(&v.look,game,v.things.world.def.lists) or_return
     }
+    start_copies(v,s.space.world,game,errors,s.path) or_return
     if gpu!=nil {
         v.paint.game,v.paint.gpu=game,gpu
         start_paint(&v.paint,s.space.world) or_return

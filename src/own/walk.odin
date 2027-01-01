@@ -156,7 +156,7 @@ view :: proc(s:^Session,r:^api.Calls,cfg:^api.Config,h:^sh.Shell)->core.Kind {
     if r.render_scene==nil || cfg.width<=0 || cfg.height<=0 do return .None
     r.clear_scene(r.data) or_return
     for &b in s.models do r.add_entity(r.data,&b.entity) or_return
-    draw_things(s.valley)
+    draw_copies(s,s.player.pos)
     daylight(s,h)
     axis:=move.axes(s.yaw,s.pitch)
     eye:=s.player.pos+move.Vec{0,0,move.eye(s.player)}

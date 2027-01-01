@@ -97,6 +97,21 @@ than so many cells from it; then the base map goes along, so it may only hold wh
 there can be no things. A game has to say that it goes along, see `moved` in src/play/game.odin. The size of a cell must be a
 power of two.
 
+## Copies
+
+What stands in a world many times, such as lamps, signs and trees, needs no corners in the cells. The base map's entity text names the
+models, 32 at most, and how far off each is still drawn, in units. A cell's text says where they stand in it, 512 at most
+(src/own/copies.odin):
+
+```
+{ "classname" "copies" "model" "models/street/lamp.md3" "reach" "12800" }
+{ "classname" "copy" "of" "0" "origin" "100 200 16" "angle" "90" }
+```
+
+`of` counts the models from 0, `angle` turns around the upright axis, and places count from where the cell's file does. A model has one
+frame and plain materials, and `NAME_1.md3` beside it is drawn from further off. Each model is one drawing for each material, however often
+it stands there. Copies are only for the eye, and they go along when the centre moves.
+
 ## A wide world
 
 `build/valley wide 352 base` writes `wide_352`: 352 x 352 cells, 45 km across, flat, with two roads and four blocks in each cell and
@@ -108,7 +123,7 @@ build/valley-measure ROOT HOME wide_352 stress   # start, then 30 seconds at 90 
 build/valley-measure ROOT HOME wide_352 twins    # 16 pictures each in two places 32 km apart: the same in every dot
 ```
 
-`stress` takes a wide world of any size. It fails after a wait, a place without ground, a cell shown as none or both of its pieces, over
+`stress` takes a wide world of any size, and follows the `path` points of its `.cameras` file, two or more. It fails after a wait, a place without ground, a cell shown as none or both of its pieces, over
 16.7 ms for 99 of 100 pictures, 128 MB of cells in memory or 256 MB on the graphics card.
 
 ## Checking and measuring

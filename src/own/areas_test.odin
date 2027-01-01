@@ -16,7 +16,7 @@ import "move"
 // 1,048,576 cells, of which the areas around the two corners given and the middle are there.
 WORLD :: 1024
 
-open_areas :: proc(t:^testing.T,step:=0)->^Trial {
+open_areas :: proc(t:^testing.T,step:=0,text:="")->^Trial {
     r:=new(Trial)
     err:os.Error
     r.root,err=os.make_directory_temp("","areas-*",context.allocator)
@@ -31,10 +31,10 @@ open_areas :: proc(t:^testing.T,step:=0)->^Trial {
         append(&members,pack.Member{})
         for k in 0..<AREA*AREA {
             x,y:=k%AREA,k/AREA
-            data:=tiny({0,0,-64},{CELL_SIZE,CELL_SIZE,f32(x&1)*10}) // from its own corner. Every other one is higher
+            data:=tiny({0,0,-64},{CELL_SIZE,CELL_SIZE,f32(x&1)*10},text) // from its own corner. Every other one is higher
             size=len(data)
             append(&members,pack.Member{fmt.tprintf("%d_%d.bsp",x,y),data})
-            fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1 vertices 0 indices 0\n",x,y,size)
+            fmt.sbprintf(&list,"%d %d file %d planes 6 brushes 1 vertices %d indices %d\n",x,y,size,text=="" ? 0 : 8,text=="" ? 0 : 18)
         }
         members[0]={"list",list.buf[:]}
         testing.expect(t,pack.write(fmt.tprintf("%s/%d_%d.pk3",folder,a.x,a.y),members[:]))
