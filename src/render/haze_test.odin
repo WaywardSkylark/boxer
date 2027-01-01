@@ -24,3 +24,17 @@ air_rays :: proc(t:^testing.T) {
 	testing.expect(t,middle.dusk==0.5 && middle.ray==day.ray)
 	testing.expect(t,air_for_view(&s,&c,vp,false).dusk<0)
 }
+
+@(test)
+mist_push_and_blends :: proc(t:^testing.T) {
+	s:=ms.Scene{air={true,0},mist={1024,4096,2048,1}}
+	c:=ms.camera({eye={0,0,512}},1)
+	c.mist_strength=0.5
+	vp:=vk.Viewport{width=640,height=720}
+	a:=air_for_view(&s,&c,vp,true)
+	testing.expect(t,a.forward.w==0.5 && a.altitude==512)
+	testing.expect(t,air_for_view(&s,&c,vp,false).dusk<0)
+	testing.expect(t,mist_blend(0)==1 && mist_blend(0x65)==1)
+	testing.expect(t,mist_blend(0x22)==2 && mist_blend(0x25)==2)
+	testing.expect(t,mist_blend(0x13)==3 && mist_blend(0x31)==3)
+}

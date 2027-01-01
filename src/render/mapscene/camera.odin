@@ -8,6 +8,7 @@ import world "../../world"
 
 View :: struct { eye: Vec, pitch, yaw: f32 }
 Camera :: struct {
+	mist_strength: f32,
 	eye, forward, right, up: Vec,
 	mirror:bool,
 	planes: [5]Vec,

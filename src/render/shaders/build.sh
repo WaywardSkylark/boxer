@@ -16,6 +16,7 @@ done
 glslc --target-env=vulkan1.2 -DSUN -DHAZE map.frag -o sun_haze.frag.spv
 glslc --target-env=vulkan1.2 caster.vert -o caster.vert.spv
 for shader in toy.vert toy.frag; do glslc --target-env=vulkan1.2 "$shader" -o "$shader.spv"; done
+glslc --target-env=vulkan1.2 -DHAZE toy.frag -o haze_toy.frag.spv
 glslc --target-env=vulkan1.2 -DSHINE -DSUN map.vert -o shine.vert.spv
 glslc --target-env=vulkan1.2 -DSHINE -DHAZE map.frag -o shine.frag.spv
 glslc --target-env=vulkan1.2 -DSHINE -DHAZE -DSUN map.frag -o shine_sun.frag.spv

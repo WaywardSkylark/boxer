@@ -219,6 +219,7 @@ render_scene :: proc(data:rawptr,r:^api.Refdef) -> engine.Kind {
 draw_view :: proc(g:^Game,r:^api.Refdef,camera_value:Camera,sub,marked:bool) {
 	s:=&g.scene
 	c:=camera_value
+	c.mist_strength=s.mist.strength
 	g.view=&c
 	clear(&s.lines)
 	defer g.view=nil

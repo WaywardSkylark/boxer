@@ -26,6 +26,8 @@ Scene :: struct {
 	daylight:Sun,
 	toys:Toys,
 	air: Atmosphere,
+	mist: Mist,
+	dome:int,
 	shine:string,
 	has_finish:bool,
 	finish_pages:bool, // Device can bind the light page beside a material mask and room.
@@ -194,6 +196,8 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	s.grid=grid_for_world(w)
 	s.shine=shine_name(w.entities)
 	s.air=atmosphere(w.entities)
+	s.mist=mist_settings(w.entities)
+	if s.mist.limit>0 do s.air.enabled=true
 	s.night={}
 	if !game_owned || !s.settings.no_night do s.night=night_settings(w.entities)
 	s.toys.key=toy_key(w.entities,&s.night)
@@ -325,6 +329,7 @@ build :: proc(s: ^Scene, w: ^world.World, files: ^fs.System, game_owned:=false) 
 	reserve(&s.batches,len(s.groups)*41+16)
 	reserve(&s.output,s.max_vertices)
 	s.map_end=len(s.sources)
+	if s.mist.limit>0 do s.dome=mist_dome(w.entities,s.sources[:])
 	reserve(&s.indices,s.max_indices)
 	return .None
 }

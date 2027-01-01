@@ -10,6 +10,10 @@ layout(location=0) out vec4 outputColor;
 #define TOY_LAMPS
 #include "sun.glsl"
 #include "finish.glsl"
+#ifdef HAZE
+const uint test = 0u;
+#include "haze.glsl"
+#endif
 
 // Two banks of lights above a dark grandstand and a warm strip of floor.
 // Evaluate the ramp in reflection space so brass turns with the eye.
@@ -118,5 +122,8 @@ void main() {
         alpha=paint.a*(gl_FrontFacing || pane ? opacity : .65*opacity);
     }
     if (pulses && beam>.5) c+=pulse_light(pigment);
+#ifdef HAZE
+    if (mistMode != 0u && dusk >= 0.) c=mist_colour(c);
+#endif
     outputColor=vec4(c,alpha);
 }

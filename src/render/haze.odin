@@ -20,12 +20,14 @@ air_for_view :: proc(s:^ms.Scene, c:^ms.Camera, vp:vk.Viewport, world:bool) -> A
 	y:=ms.Vec{c.sky[1,0],c.sky[1,1],c.sky[1,2]}
 	dx:=2/(vp.width*linalg.length(x))
 	dy:= -2/(vp.height*linalg.length(y))
-	return {
+	a:=Air{
 		dusk=s.air.dusk, scale=1/f32(u32(1)<<s.settings.overbright), altitude=c.eye.z,
 		ray={dx,dy,-(vp.x+vp.width*0.5)*dx,-(vp.y+vp.height*0.5)*dy},
 		right={c.right.x,c.right.y,c.right.z,c.up.z},
 		forward={c.forward.x,c.forward.y,c.forward.z,0},
 	}
+	a.forward.w=clamp(c.mist_strength,0,1)
+	return a
 }
 
 push_air :: proc(r:^Renderer, cmd:vk.CommandBuffer, c:^ms.Camera, vp:vk.Viewport, world:bool) {
@@ -39,4 +41,13 @@ push_air :: proc(r:^Renderer, cmd:vk.CommandBuffer, c:^ms.Camera, vp:vk.Viewport
 		params.right={c.eye.x,c.eye.y,c.eye.z,0}
 	}
 	vk.CmdPushConstants(cmd,r.layout,{.FRAGMENT},68,size_of(params),&params)
+}
+
+// At the horizon alpha blends tend to the sky. Extra light must instead
+// tend to zero, and the filter stage of a two-pass material to white.
+mist_blend :: proc(state:u32) -> u32 {
+	src,dst:=state&15,(state>>4)&15
+	if (src==3 && dst==1) || (src==1 && dst==3) do return 3
+	if dst==2 || dst==4 do return 2
+	return 1
 }

@@ -246,6 +246,7 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 	toys:=false
 	vp:=vk.Viewport{width=f32(r.target.size.width),height=f32(r.target.size.height),maxDepth=1}
 	if len(s.spans)==0 {
+		camera.mist_strength=s.mist.strength
 		push_air(r,cmd,camera,vp,true)
 		if len(l.grass.patches)>0 do draw_grass(r,cmd,camera,vp.width)
 	}
@@ -330,8 +331,9 @@ draw_map :: proc(r: ^Renderer, cmd: vk.CommandBuffer) {
 			options|=((s.modes[batch.mode].state>>9)&127)<<8
 			vk.CmdBindDescriptorSets(cmd,.GRAPHICS,r.layout,3,1,&l.shine.set,0,nil)
 		}
-		// Alpha tests use 0, 1, 2 or 4. Sky uses the spare value 7.
+		// Alpha tests use 0, 1, 2 or 4. Painted domes use 6 and sky boxes 7.
 		if batch.sky && s.air.enabled do options=7
+		if s.mist.limit>0 && s.dome>=0 && batch.picture==s.dome && s.modes[batch.mode].state&ms.PAGE==0 do options=6
 		vk.CmdPushConstants(cmd,r.layout,{.VERTEX},64,4,&options)
 		picture:=batch.picture
 		if s.modes[batch.mode].state&ms.PAGE!=0 {

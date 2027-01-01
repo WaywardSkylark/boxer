@@ -21,8 +21,11 @@ layout(push_constant) uniform Air {
     vec4 forward;
 };
 
+#include "mist.glsl"
+
 // The horizon is also the limiting colour of distant terrain.
 vec3 light_air(vec3 base) {
+    if (mistMode != 0u) return mist_colour(base);
     vec3 view = vec3(gl_FragCoord.xy * ray.xy + ray.zw, 1.);
     float invLen = inversesqrt(dot(view,view));
     // Move one disc. It approaches the horizon early and lingers there.

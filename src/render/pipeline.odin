@@ -207,7 +207,9 @@ create_pipeline :: proc(r: ^Renderer) -> engine.Kind {
 		} else if l.scene.modes[i].state&ms.TOY!=0 {
 			if toy_v==0 {
 				toy_v=shader(r,#load("shaders/toy.vert.spv")) or_return
-				toy_f=shader(r,#load("shaders/toy.frag.spv")) or_return
+				code:=#load("shaders/toy.frag.spv")
+				if l.scene.mist.limit>0 do code=#load("shaders/haze_toy.frag.spv")
+				toy_f=shader(r,code) or_return
 			}
 			vs_module,fs_module=toy_v,toy_f
 		} else if l.scene.modes[i].state&ms.INSTANCED!=0 {
@@ -263,15 +265,30 @@ graphics :: proc(r:^Renderer,vert,frag:vk.ShaderModule,m:ms.Mode,dst:^vk.Pipelin
 		{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = {.FRAGMENT}, module = frag, pName = "main"},
 	}
 	// With no discard, hidden fragments can fail depth before shading.
-	values:=[2]b32{b32((m.state>>28)&7!=0),b32(pulses)}
-	entries:=[2]vk.SpecializationMapEntry{{size=4},{constantID=1,offset=4,size=4}}
-	spec:=vk.SpecializationInfo{dataSize=size_of(values),pData=&values}
-	alpha:=!post && m.state&(ms.TOY|ms.FINISH|ms.PAGE)==0 && r.level.scene!=nil && r.level.scene.air.enabled
-	if alpha || pulses {
-		spec.mapEntryCount=u32(int(alpha)+int(pulses))
-		spec.pMapEntries=&entries[int(!alpha)]
-		stages[1].pSpecializationInfo=&spec
+	// The density profile and sun stay fixed for the life of the map.
+	// Only the strength changes per eye, in the existing Air push range.
+	values:[9]u32
+	values[0],values[1]=u32((m.state>>28)&7!=0),u32(pulses)
+	entries:[len(values)]vk.SpecializationMapEntry
+	spec:=vk.SpecializationInfo{dataSize=size_of(values),pData=&values,pMapEntries=&entries[0]}
+	air:=!post && !casting && r.level.scene!=nil && r.level.scene.air.enabled
+	alpha:=air && m.state&(ms.TOY|ms.FINISH|ms.PAGE)==0
+	end:=2
+	if air && r.level.scene.mist.limit>0 {
+		s:=r.level.scene
+		values[2]=mist_blend(m.state)
+		values[3]=transmute(u32)s.mist.clear
+		values[4]=transmute(u32)s.mist.limit
+		values[5]=transmute(u32)s.mist.height
+		for v,i in s.toys.key do values[6+i]=transmute(u32)v
+		end=len(values)
 	}
+	for i in 0..<end {
+		if (i==0 && !alpha) || (i==1 && !pulses) do continue
+		entries[spec.mapEntryCount]={constantID=u32(i),offset=u32(i*4),size=4}
+		spec.mapEntryCount+=1
+	}
+	if spec.mapEntryCount>0 do stages[1].pSpecializationInfo=&spec
 	vertex := vk.PipelineVertexInputStateCreateInfo{sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO}
 	assembly := vk.PipelineInputAssemblyStateCreateInfo{sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST}
 	viewport := vk.PipelineViewportStateCreateInfo{sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1}

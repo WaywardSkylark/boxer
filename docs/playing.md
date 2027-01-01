@@ -274,3 +274,26 @@ and an opponent with `addbot major 3 blue` in the console.
 During team play, press Esc and choose Orders. These use recorded voice
 lines and text from the game files. The HUD choices in Options are Normal
 (`ui/hud.txt`) and Small (`ui/hud2.txt`).
+
+### Distance mist
+
+An outdoor map can add three numbers in worldspawn. For example,
+`"boxerMist" "3200 19200 3200"` keeps the first 3,200 map units clear,
+hides the distant edge at 19,200 units and halves the low air density
+for a ray whose midpoint is 3,200 units above zero. Set the second
+number inside the guaranteed reach of the terrain. Use a nonnegative
+first distance, a larger second distance and a height of at least one.
+Omitting the key leaves existing lighting and sky behaviour in place.
+
+The sky box and distant scenery share the horizon colour. On a map
+with a painted dome instead, identify its single opaque texture with
+`"boxerDome" "textures/example/sky.tga"`. Keep the file extension as
+written in the material. The dome keeps its clouds above the horizon.
+The direction in `_sun` warms the air on the sunlit side.
+
+For each camera, keep a separate `mapscene.Mist_Fade`. Before submitting
+the view, call `mapscene.set_mist(scene, &fade, strength, seconds)` with
+elapsed seconds. Use 1 for full strength, 0.35 for a lighter view and
+0 to disable the distance fade. Changes ease over a third of a second.
+The sky stays fixed during a change. A positive strength still hides
+the edge at the same distance.
