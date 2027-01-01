@@ -321,6 +321,7 @@ run :: proc(p:^play.Program)->core.Kind {
 }
 
 tracker:mem.Tracking_Allocator
+maker:^own.Maker // for a world made on the way: a game's own tool imports this one, sets it and calls main
 
 main :: proc() {
     ok:=false
@@ -336,6 +337,7 @@ main :: proc() {
     mem.tracking_allocator_init(&tracker,context.allocator)
     context.allocator=mem.tracking_allocator(&tracker)
     p:=new(play.Program)
+    p.game.maker=maker
     result:=run(p)
     if result!=.None {
         for e in ([2]^core.Errors{&p.engine.errors,&p.local.errors}) do fmt.eprintln(result,string(e.message[:e.length]))

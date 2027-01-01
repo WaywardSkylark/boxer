@@ -61,7 +61,7 @@ drive :: proc(p:^play.Program,views:[]View,seconds:int,cold,draw:bool)->core.Kin
             fmt.eprintln("cold: only on Linux, and only with the cells as files of their own")
             os.exit(2)
         }
-        own.start_cells(s,&p.fs,errors,false,&p.display.scene,&p.display.gpu) or_return
+        own.start_cells(s,&p.fs,errors,false,&p.display.scene,&p.display.gpu,maker=maker) or_return
         fmt.printf("cold: %d files\n",count)
     }
 
