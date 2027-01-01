@@ -13,7 +13,7 @@ import "../../../src/play"
 import "../../../src/render"
 
 FAST :: 90*32.0 // 90 m/s
-SECONDS :: 30
+SECONDS :: 30 // unless the command names others
 LONGEST :: 1000.0/60 // ms, for 99 pictures of 100
 
 // Where a picture's time went. Waiting: for the card, beyond the time it says it worked. Record: also handing over.
@@ -47,7 +47,7 @@ along :: proc(path:[]View,leg:^int,begun:^f64,far:f64)->(at:[3]f64,yaw:f32,there
 
 // A world in areas whose centre moves, such as ../wide.odin: how long the start takes, a drive at 90 m/s along its path in real
 // time, and the same picture in two places 22 km apart, if the world is that wide.
-stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
+stress :: proc(p:^play.Program,views:[]View,loaded:f64,seconds:int)->core.Kind {
     s:=&p.own.session
     v:=s.valley
     path:[dynamic]View
@@ -74,7 +74,7 @@ stress :: proc(p:^play.Program,views:[]View,loaded:f64)->core.Kind {
     defer { delete(whole); delete(card); delete(cells); delete(parts) }
     waits,falls,torn,late,near,on_card,copies,n:=0,0,0,0,0,0,0,0
     begin:=time.tick_now()
-    for ;n<SECONDS*RATE;n+=1 {
+    for ;n<seconds*RATE;n+=1 {
         at,yaw,there=along(path[:],&leg,&begun,f64(n)*FAST/RATE)
         if !there do break
         sin,cos:=math.sincos(math.to_radians(yaw))

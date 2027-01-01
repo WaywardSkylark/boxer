@@ -127,7 +127,7 @@ build/valley-measure ROOT HOME wide_352 stress   # start, then 30 seconds at 90 
 build/valley-measure ROOT HOME wide_352 twins    # 16 pictures each in two places 32 km apart: the same in every dot
 ```
 
-`stress` takes a wide world of any size, and follows the `path` points of its `.cameras` file, two or more. It fails after a wait, a place without ground, a cell shown as none or both of its pieces, over
+`stress` takes a wide world of any size (and a number of seconds after the word, for a longer drive), and follows the `path` points of its `.cameras` file, two or more. It fails after a wait, a place without ground, a cell shown as none or both of its pieces, over
 16.7 ms for 99 of 100 pictures, 128 MB of cells in memory or 256 MB on the graphics card.
 
 ## Checking and measuring

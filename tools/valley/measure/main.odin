@@ -288,7 +288,12 @@ run :: proc(p:^play.Program)->core.Kind {
     }
     if mode=="twins" do return twins(p)
     if mode=="first" do return first_seconds(p,views[:],os.args[5])
-    if mode=="stress" do return stress(p,views[:],loaded)
+    if mode=="stress" {
+        seconds:=SECONDS
+        if len(os.args)==6 do seconds=strconv.parse_int(os.args[5]) or_else 0
+        if seconds<1 { fmt.eprintln("stress: how many seconds?"); os.exit(2) }
+        return stress(p,views[:],loaded,seconds)
+    }
     if strings.has_prefix(mode,"cost") {
         start_gpu(p,true) or_return
         return cost(p,views[:],mode=="cost-all")
@@ -329,9 +334,9 @@ main :: proc() {
     if len(os.args)==5 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="check" || os.args[4]=="cull" || os.args[4]=="stress" || os.args[4]=="twins" || os.args[4]=="cost" || os.args[4]=="cost-all" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
         os.args[4]=="drive" || os.args[4]=="drive-all" || os.args[4]=="drive-cold" ||
         os.args[4]=="drive-draw" || os.args[4]=="drive-draw-cold"
-    if len(os.args)==6 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="pictures" || os.args[4]=="cells" || os.args[4]=="things" || os.args[4]=="first"
+    if len(os.args)==6 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="pictures" || os.args[4]=="cells" || os.args[4]=="things" || os.args[4]=="first" || os.args[4]=="stress"
     if !ok {
-        fmt.eprintln("usage: measure ROOT HOME MAP check|cull|stress|twins|cost|cost-all|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells|things|first FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]")
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cull|stress|twins|cost|cost-all|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells|things|first FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]\n       measure ROOT HOME MAP stress [SECONDS]")
         os.exit(2)
     }
     original:=context.allocator
