@@ -19,21 +19,24 @@ Cell_Mesh :: struct {
 	vertices:[]ms.Draw_Vertex,
 	indices:[]u32,
 	parts:[]Cell_Part,
+	pieces:[]u8, // none, or for each part which of the up to 64 pieces it belongs to, see show_piece
 }
 MAX_CELLS :: 4096
 CELL_BYTES :: 256<<20
-CELL_PARTS :: 64
+CELL_PARTS :: 64 // of each piece
+CELL_PIECES :: 64
 CELL_PAGE :: 8<<20
 CELL_UPLOAD :: 2<<20
 
-Cell_Draw :: struct { first,count:u32, mode,picture:int, finish:u64 }
+Cell_Draw :: struct { first,count:u32, mode,picture:int, finish:u64, piece:u8 }
 Cell_Slot :: struct {
 	id:Cell_Handle,
 	mesh:Cell_Mesh,
 	box:world.Bounds,
 	draws:[]Cell_Draw,
 	page,offset,size,uploaded,index_at:int,
-	visible:bool,
+	boxes:[]world.Bounds, // of the pieces, when there are several
+	shown:u64, // a bit for each piece
 	busy:[FRAME_COUNT]bool,
 }
 Cell_Page :: struct { buffer:Buffer, size:int }
@@ -57,7 +60,7 @@ remove_cell :: proc(r:^Renderer,h:Cell_Handle)->bool {
 	for slot in r.level.cells.slots {
 		if slot.id!=h {continue}
 		slot.mesh={}
-		slot.visible=false
+		slot.shown=0
 		slot.id=0
 		return true
 	}
@@ -66,15 +69,18 @@ remove_cell :: proc(r:^Renderer,h:Cell_Handle)->bool {
 
 free_cells :: proc(r:^Renderer) {
 	store:=&r.level.cells
-	for slot in store.slots {
-		delete(slot.draws)
-		free(slot)
-	}
+	for slot in store.slots do free_slot(slot)
 	delete(store.slots)
 	for &page in store.pages do free_buffer(r.device,&page.buffer)
 	delete(store.pages)
 	for &stage in store.stage do free_buffer(r.device,&stage)
 	store^={}
+}
+
+free_slot :: proc(slot:^Cell_Slot) {
+	delete(slot.draws)
+	delete(slot.boxes)
+	free(slot)
 }
 
 // Reuse a gap only after the fences of every command that touched it.
@@ -84,8 +90,7 @@ collect_cells :: proc(store:^Cell_Store,frame:int) {
 	for slot in store.slots {
 		if frame>=0 do slot.busy[frame]=false
 		if slot.id==0 && slot.busy=={} {
-			delete(slot.draws)
-			free(slot)
+			free_slot(slot)
 			continue
 		}
 		store.slots[n]=slot
@@ -126,7 +131,9 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 	if scene==nil || scene.owner==nil || len(mesh.vertices)==0 || len(mesh.parts)==0 || len(mesh.indices)==0 {return 0,.Invalid}
 	store:=&r.level.cells
 	collect_cells(store,-1)
-	if len(store.slots)>=MAX_CELLS || len(mesh.parts)>CELL_PARTS || len(mesh.vertices)>CELL_BYTES/24 || len(mesh.indices)>CELL_BYTES/4 {return 0,.No_Room}
+	most:=len(mesh.pieces)>0 ? CELL_PARTS*CELL_PIECES : CELL_PARTS
+	if len(mesh.pieces)>0 && len(mesh.pieces)!=len(mesh.parts) {return 0,.Invalid}
+	if len(store.slots)>=MAX_CELLS || len(mesh.parts)>most || len(mesh.vertices)>CELL_BYTES/24 || len(mesh.indices)>CELL_BYTES/4 {return 0,.No_Room}
 	index_at:=len(mesh.vertices)*size_of(ms.Draw_Vertex)
 	size:=index_at+4*len(mesh.indices)
 	if size>CELL_BYTES {return 0,.No_Room}
@@ -139,23 +146,38 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 			box[1][j]=max(box[1][j],x)
 		}
 	}
-	draws:[CELL_PARTS]Cell_Draw
+	draws:=make([]Cell_Draw,len(mesh.parts))
+	boxes:[]world.Bounds
+	kept:=false
+	defer if !kept { delete(draws); delete(boxes) }
+	if len(mesh.pieces)>0 {
+		boxes=make([]world.Bounds,CELL_PIECES)
+		for &b in boxes do b={max(f32),min(f32)}
+	}
 	for part,i in mesh.parts {
 		if part.count==0 || part.count%3!=0 || int(part.first)+int(part.count)>len(mesh.indices) {return 0,.Invalid}
 		m:=ms.material(scene.owner,part.material)
 		if m==nil {return 0,.Invalid}
 		g:=&m.group
 		if !cell_group(g) {return 0,.Invalid}
-		draws[i]={part.first,part.count,g.passes[0].mode,g.passes[0].pictures[0],g.passes[0].finish}
+		draws[i]={part.first,part.count,g.passes[0].mode,g.passes[0].pictures[0],g.passes[0].finish,0}
+		if len(boxes)==0 {continue}
+		k:=mesh.pieces[i]
+		if k>=CELL_PIECES {return 0,.Invalid}
+		draws[i].piece=k
+		b:=&boxes[k]
+		for n in mesh.indices[part.first:][:part.count] do for x,j in mesh.vertices[n].pos {
+			b[0][j]=min(b[0][j],x)
+			b[1][j]=max(b[1][j],x)
+		}
 	}
-	count:=len(mesh.parts)
 	page,offset,at,ok:=cell_space(store,size)
 	if !ok {return 0,.No_Room}
 	store.serial+=1
 	slot:=new(Cell_Slot)
-	slot^={id=Cell_Handle(store.serial),mesh=mesh,box=box,draws=make([]Cell_Draw,count),
+	slot^={id=Cell_Handle(store.serial),mesh=mesh,box=box,draws=draws,boxes=boxes,
 		page=page,offset=offset,size=size,index_at=index_at}
-	copy(slot.draws,draws[:count])
+	kept=true
 	append(&store.slots,slot)
 	for i:=len(store.slots)-1;i>at;i-=1 do store.slots[i]=store.slots[i-1]
 	store.slots[at]=slot
@@ -163,11 +185,14 @@ add_cell :: proc(r:^Renderer,mesh:Cell_Mesh)->(Cell_Handle,Cell_Result) {
 }
 
 // New cells are hidden. Change both sides of a detail swap before drawing.
-show_cell :: proc(r:^Renderer,h:Cell_Handle,visible:bool)->bool {
+show_cell :: proc(r:^Renderer,h:Cell_Handle,visible:bool)->bool { return show_pieces(r,h,visible ? ~u64(0) : 0) }
+
+// A bit for each piece, the lowest for piece 0.
+show_pieces :: proc(r:^Renderer,h:Cell_Handle,shown:u64)->bool {
 	if h==0 {return false}
 	for slot in r.level.cells.slots {
 		if slot.id!=h || slot.uploaded!=slot.size {continue}
-		slot.visible=visible
+		slot.shown=shown
 		return true
 	}
 	return false
@@ -224,17 +249,44 @@ upload_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer)->core.Kind {
 	return .None
 }
 
+// The pieces to draw from here, as bits.
+seen_pieces :: proc(slot:^Cell_Slot,c:^ms.Camera)->(seen:u64) {
+	if slot.shown==0 || !ms.in_view(c,slot.box) {return 0}
+	if len(slot.boxes)==0 {return ~u64(0)}
+	for &b,k in slot.boxes do if slot.shown>>uint(k)&1!=0 && b[0].x<=b[1].x && ms.in_view(c,b) do seen|=1<<uint(k)
+	return
+}
+
+// The next parts of a slot that one call draws: neighbours in the buffer with the same look.
+next_run :: proc(draws:[]Cell_Draw,seen:u64,at:^int)->(run:Cell_Draw,ok:bool) {
+	for at^<len(draws) {
+		d:=draws[at^]
+		if seen>>uint(d.piece)&1==0 {
+			if ok {return}
+			at^+=1
+			continue
+		}
+		if !ok { run,ok=d,true }
+		else if d.first==run.first+run.count && d.mode==run.mode && d.picture==run.picture && d.finish==run.finish { run.count+=d.count }
+		else {return}
+		at^+=1
+	}
+	return
+}
+
 draw_cells :: proc(r:^Renderer,cmd:vk.CommandBuffer,c:^ms.Camera) {
 	l:=&r.level
 	last,texture:= -1,-1
 	for slot in l.cells.slots {
-		if !slot.visible || !ms.in_view(c,slot.box) {continue}
+		seen:=seen_pieces(slot,c)
+		if seen==0 {continue}
 		slot.busy[r.next]=true
 		buffer:=l.cells.pages[slot.page].buffer.handle
 		offset:=vk.DeviceSize(slot.offset)
 		vk.CmdBindVertexBuffers(cmd,0,1,&buffer,&offset)
 		vk.CmdBindIndexBuffer(cmd,buffer,vk.DeviceSize(slot.offset+slot.index_at),.UINT32)
-		for part in slot.draws {
+		at:=0
+		for part in next_run(slot.draws,seen,&at) {
 			changed:=last!=part.mode
 			if changed {
 				last=part.mode
