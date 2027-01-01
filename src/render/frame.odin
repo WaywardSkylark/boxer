@@ -135,7 +135,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 	index := t.index
 	a := &t.attachments[index]
 	if r.capture && t.can_capture && t.readback.mapped==nil {
-		mapped_buffer(r,&t.readback,vk.DeviceSize(t.size.width)*vk.DeviceSize(t.size.height)*4,{.TRANSFER_DST}) or_return
+		picture_buffer(r, &t.readback, vk.DeviceSize(t.size.width)*vk.DeviceSize(t.size.height)*4) or_return
 	}
 	begin(r, f) or_return
 	if len(r.level.cells.slots)>0 do upload_cells(r,f.cmd) or_return
@@ -151,7 +151,10 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		info := vk.PresentInfoKHR{sType = .PRESENT_INFO_KHR, swapchainCount = 1, pSwapchains = &t.swapchain,
 			pImageIndices = &index, waitSemaphoreCount = 1, pWaitSemaphores = &a.finished}
 		result := vk.QueuePresentKHR(r.present_queue, &info)
-		if r.capture && t.can_capture do wait(r,f) or_return
+		if r.capture && t.can_capture {
+			wait(r,f) or_return
+			read_picture(r, &t.readback) or_return
+		}
 		if result == .SUBOPTIMAL_KHR || surface_changed(result) {
 			r.dirty = true
 			return result == .SUBOPTIMAL_KHR, .None
@@ -161,6 +164,7 @@ frame :: proc(r: ^Renderer, size: vk.Extent2D, draws: []Draw) -> (drawn: bool, k
 		from:=time.tick_now()
 		wait(r, f) or_return
 		r.waited=time.tick_since(from)
+		if r.timing_pool == 0 do read_picture(r, &t.readback) or_return
 	}
 	return true, .None
 }

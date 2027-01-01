@@ -336,3 +336,20 @@ night_lamp_table :: proc(t:^testing.T) {
 	testing.expect_value(t,table[1].axis,[4]f32{1,0,0,10})
 	testing.expect_value(t,table[2].source,[4]f32{})
 }
+
+@(test)
+readback_preference :: proc(t: ^testing.T) {
+	r := Renderer{}
+	flags := vk.MemoryPropertyFlags{.HOST_VISIBLE, .HOST_COHERENT}
+	r.memory.memoryTypeCount = 3
+	r.memory.memoryTypes[0].propertyFlags = flags
+	r.memory.memoryTypes[1].propertyFlags = {.HOST_VISIBLE, .HOST_CACHED}
+	r.memory.memoryTypes[2].propertyFlags = {.HOST_VISIBLE, .HOST_COHERENT, .HOST_CACHED}
+	for mask, i in ([3]u32{1, 3, 7}) {
+		req := vk.MemoryRequirements{memoryTypeBits = mask}
+		k, ok := buffer_type(&r, req, flags, true)
+		testing.expect(t, ok && k == u32(i))
+		upload, available := buffer_type(&r, req, flags, false)
+		testing.expect(t, available && upload == 0)
+	}
+}

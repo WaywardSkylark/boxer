@@ -13,7 +13,7 @@ Block :: struct {
 }
 Arena :: [dynamic]Block
 Image :: struct { handle: vk.Image, view: vk.ImageView }
-Buffer :: struct { handle: vk.Buffer, memory: vk.DeviceMemory, mapped: rawptr, mapped_size:vk.DeviceSize }
+Buffer :: struct { handle: vk.Buffer, memory: vk.DeviceMemory, mapped: rawptr, mapped_size:vk.DeviceSize, invalidate:bool }
 
 memory_type :: proc(r: ^Renderer, req: vk.MemoryRequirements, flags: vk.MemoryPropertyFlags) -> (u32, bool) {
 	for i: u32 = 0; i < r.memory.memoryTypeCount; i += 1 {
@@ -72,13 +72,24 @@ free_arena :: proc(d: vk.Device, arena: ^Arena) {
 	arena^ = nil
 }
 
-allocate_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.BufferUsageFlags, flags:vk.MemoryPropertyFlags) -> engine.Kind {
+// CPU reads of an uncached mapping can cost more than drawing the picture.
+// Prefer cached readback even if it needs invalidation after the fence.
+buffer_type :: proc(r: ^Renderer, req: vk.MemoryRequirements, flags: vk.MemoryPropertyFlags, readback: bool) -> (u32, bool) {
+	if readback {
+		if k, ok := memory_type(r, req, {.HOST_VISIBLE, .HOST_CACHED, .HOST_COHERENT}); ok do return k, true
+		if k, ok := memory_type(r, req, {.HOST_VISIBLE, .HOST_CACHED}); ok do return k, true
+	}
+	return memory_type(r, req, flags)
+}
+
+allocate_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.BufferUsageFlags, flags:vk.MemoryPropertyFlags, readback := false) -> engine.Kind {
 	info := vk.BufferCreateInfo{sType = .BUFFER_CREATE_INFO, size = size, usage = usage, sharingMode = .EXCLUSIVE}
 	check(r, vk.CreateBuffer(r.device, &info, nil, &b.handle), "CreateBuffer") or_return
 	req: vk.MemoryRequirements
 	vk.GetBufferMemoryRequirements(r.device, b.handle, &req)
-	kind, ok := memory_type(r, req, flags)
+	kind, ok := buffer_type(r, req, flags, readback)
 	if !ok { return fail(r, "No compatible buffer memory") }
+	b.invalidate = readback && .HOST_COHERENT not_in r.memory.memoryTypes[kind].propertyFlags
 	alloc := vk.MemoryAllocateInfo{sType = .MEMORY_ALLOCATE_INFO, allocationSize = req.size, memoryTypeIndex = kind}
 	check(r, vk.AllocateMemory(r.device, &alloc, nil, &b.memory), "Allocate buffer memory") or_return
 	return check(r, vk.BindBufferMemory(r.device, b.handle, b.memory, 0), "BindBufferMemory")
@@ -89,6 +100,21 @@ mapped_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize, usage: vk.B
 	check(r, vk.MapMemory(r.device, b.memory, 0, size, {}, &b.mapped), "MapMemory") or_return
 	b.mapped_size=size
 	return .None
+}
+
+// Each readback owns a whole allocation. Include any padding to the
+// non-coherent atom boundary in both the map and the invalidation.
+picture_buffer :: proc(r: ^Renderer, b: ^Buffer, size: vk.DeviceSize) -> engine.Kind {
+	allocate_buffer(r, b, size, {.TRANSFER_DST}, {.HOST_VISIBLE, .HOST_COHERENT}, readback = true) or_return
+	check(r, vk.MapMemory(r.device, b.memory, 0, vk.DeviceSize(vk.WHOLE_SIZE), {}, &b.mapped), "Map picture") or_return
+	b.mapped_size = size
+	return .None
+}
+
+read_picture :: proc(r: ^Renderer, b: ^Buffer) -> engine.Kind {
+	if !b.invalidate do return .None
+	m := vk.MappedMemoryRange{sType = .MAPPED_MEMORY_RANGE, memory = b.memory, size = vk.DeviceSize(vk.WHOLE_SIZE)}
+	return check(r, vk.InvalidateMappedMemoryRanges(r.device, 1, &m), "Invalidate picture")
 }
 
 free_buffer :: proc(d: vk.Device, b: ^Buffer) {

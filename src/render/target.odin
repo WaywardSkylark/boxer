@@ -226,7 +226,7 @@ resize :: proc(r: ^Renderer, size: vk.Extent2D) -> engine.Kind {
 		usage:=vk.ImageUsageFlags{.COLOR_ATTACHMENT,.TRANSFER_SRC}
 		if night_active(r) do usage+={.SAMPLED}
 		make_image(r, &t.arena, &t.attachments[0].color, size, t.format,usage,{.COLOR}) or_return
-		mapped_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4, {.TRANSFER_DST}) or_return
+		picture_buffer(r, &t.readback, vk.DeviceSize(size.width)*vk.DeviceSize(size.height)*4) or_return
 	}
 	t.night.enabled=night_active(r)
 	if needs_gamma(r) do gamma_setup(r) or_return
