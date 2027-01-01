@@ -297,6 +297,7 @@ run :: proc(p:^play.Program)->core.Kind {
         if draw do start_gpu(p,true) or_return
         return drive(p,views[:],mode=="drive-all" ? 1000 : 40,strings.has_suffix(mode,"cold"),draw)
     }
+    if p.own.session.valley!=nil do return play.fail(p,"This map is streamed, and cpu and gpu time only a map in one piece. Use stress, or cost for its path")
     gpu:=mode=="gpu"
     if gpu do start_gpu(p,true) or_return
     first:=milliseconds(from)
