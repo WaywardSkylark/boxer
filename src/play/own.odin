@@ -63,6 +63,8 @@ own_settings :: proc(p:^Program)->core.Kind {
     c.get(con,"cg_fov","90",c.ARCHIVE) or_return
     c.get(con,"cg_thirdPerson","0",c.ARCHIVE) or_return
     c.get(con,"showmove","0",0) or_return
+    place:=c.get(con,"startplace","",0) or_return
+    c.describe(place,"Where to begin on a map with several starts, by name. Empty is the map's first")
     c.get(con,"r_smoothing","",c.ARCHIVE) or_return
     if p.game.settings!=nil do p.game.settings(con) or_return
     own.register_options(con,p.game.options) or_return
@@ -394,7 +396,10 @@ own_map :: proc(p:^Program,name:string)->core.Kind {
         d.scene.scene.pack_unfogged=true
     }
     else { sh.load_world(&p.modules,path) or_return }
-    own.start(s,w,r,&p.engine.errors) or_return
+    wanted:=""
+    if v:=c.find(&p.shell.console,"startplace");v!=nil do wanted=v.value
+    own.start(s,w,r,&p.engine.errors,wanted) or_return
+    if s.no_such_start do c.say(&p.shell.console,"%s has no start named %s, this is its first\n",name,wanted)
     if d:=p.display; d!=nil { own.start_cells(s,&p.fs,&p.engine.errors,false,&d.scene,&d.gpu) or_return }
     else { own.start_cells(s,&p.fs,&p.engine.errors) or_return }
     own_assets(p) or_return

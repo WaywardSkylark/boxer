@@ -31,6 +31,9 @@ Back on a controller changes between first and third person; the setting is
 
 In a map made of cells a [walking machine](machines.md) stands near the start. **X** on a controller or **E** gets on it.
 
+A map can have several starts: `info_player_start` with a `targetname`. `+set startplace NAME` before `+devmap` begins there, else at the
+map's first. The console says when a map has no start of that name.
+
 A map in cells can have things: crates and barrels to push, and lifts. They run in steps of 1/60 s
 after the walk (src/own/things.odin). With none near, the walk is the same to the bit.
 

@@ -21,6 +21,7 @@ Session :: struct {
     flare:api.Handle,
     barrels:[Tool]api.Handle,
     page:Page,
+    no_such_start:bool, // the map has no start of the name that was wished for
     settings:Settings,
     menu_art:struct { paper,logo,illustration,pause:api.Handle },
     play_label,setup_label:string,

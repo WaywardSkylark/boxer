@@ -67,12 +67,14 @@ contents :: proc(data:rawptr,point:move.Vec)->i32 {
 
 collision :: proc(space:^Space)->move.Space { return {space,trace,contents} }
 
-start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.Kind {
+// A map may have several starts, told apart by their "targetname". Without a wish, or when no start has that name, its first counts.
+start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors,wanted:="")->core.Kind {
     s.hand,s.launcher={},{}
     src:=world.entities
     found:=false
+    s.no_such_start=wanted!=""
     for ms.token(&src).kind==.Open {
-        class,model:string
+        class,model,name:string
         origin:move.Vec
         yaw,pitch:f32
         for {
@@ -83,6 +85,7 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
             switch k.text {
             case "classname": class=v.text
             case "model": model=v.text
+            case "targetname": name=v.text
             case "origin": origin=ms.triple(v.text)
             case "angle": yaw,_=strconv.parse_f32(v.text)
             case "angles":
@@ -90,10 +93,12 @@ start :: proc(s:^Session,world:^w.World,r:^api.Calls,errors:^core.Errors)->core.
                 pitch,yaw=a.x,a.y
             }
         }
-        if !found && (class=="info_player_start" || class=="info_player_deathmatch") {
+        this:=s.no_such_start && strings.equal_fold(name,wanted)
+        if (!found || this) && (class=="info_player_start" || class=="info_player_deathmatch") {
             s.player=move.State{pos=origin}
             s.yaw,s.pitch=yaw,pitch
             found=true
+            if this do s.no_such_start=false
         }
         if strings.has_prefix(model,"*") && !strings.has_prefix(class,"trigger_") {
             index,valid:=strconv.parse_int(model[1:])
