@@ -107,7 +107,8 @@ report :: proc(name:string,rows:[][Phase]f64,draws,tris:int,picture_only:=false)
 
 // Cells shown as none or both of their pieces.
 torn_cells :: proc(v:^own.Valley)->(n:int) {
-    for a in v.live do if !a.gone do for &e,k in a.entries do if e.bytes>0 {
+    // An area that has just come, far away, is drawn once the graphics card has its far ground.
+    for a in v.live do if !a.gone && render.cell_ready(v.paint.gpu,a.far.handle) do for &e,k in a.entries do if e.bytes>0 {
         near,far:=own.pieces_shown(a,k)
         if near==far do n+=1
     }
@@ -282,6 +283,12 @@ run :: proc(p:^play.Program)->core.Kind {
         start_gpu(p,false) or_return
         return cull(p,views[:])
     }
+    if mode=="twins" do return twins(p)
+    if mode=="stress" do return stress(p,views[:],loaded)
+    if strings.has_prefix(mode,"cost") {
+        start_gpu(p,true) or_return
+        return cost(p,views[:],mode=="cost-all")
+    }
     if strings.has_prefix(mode,"drive") {
         draw:=mode=="drive-draw" || mode=="drive-draw-cold"
         if draw do start_gpu(p,true) or_return
@@ -313,12 +320,12 @@ tracker:mem.Tracking_Allocator
 
 main :: proc() {
     ok:=false
-    if len(os.args)==5 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="check" || os.args[4]=="cull" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
+    if len(os.args)==5 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="check" || os.args[4]=="cull" || os.args[4]=="stress" || os.args[4]=="twins" || os.args[4]=="cost" || os.args[4]=="cost-all" || os.args[4]=="cpu" || os.args[4]=="gpu" ||
         os.args[4]=="drive" || os.args[4]=="drive-all" || os.args[4]=="drive-cold" ||
         os.args[4]=="drive-draw" || os.args[4]=="drive-draw-cold"
     if len(os.args)==6 do ok=os.args[4]=="copies" || os.args[4]=="entities" || os.args[4]=="pictures" || os.args[4]=="cells" || os.args[4]=="things"
     if !ok {
-        fmt.eprintln("usage: measure ROOT HOME MAP check|cull|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells|things FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]")
+        fmt.eprintln("usage: measure ROOT HOME MAP check|cull|stress|twins|cost|cost-all|cpu|gpu|drive|drive-all|drive-cold|drive-draw|drive-draw-cold\n       measure ROOT HOME MAP pictures|cells|things FOLDER\n       measure ROOT HOME MAP entities|copies [FOLDER]")
         os.exit(2)
     }
     original:=context.allocator

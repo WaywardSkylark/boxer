@@ -4,6 +4,7 @@ package main
 import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:time"
 import "../../../src/console"
 import "../../../src/core"
 import "../../../src/own/move"
@@ -54,5 +55,44 @@ cull :: proc(p:^play.Program,views:[]View)->core.Kind {
     // A check that saw nothing proves nothing.
     saved:=sums[0][.Cells].drawn<sums[1][.Cells].drawn && sums[0][.Cells].drawn>0
     if different>0 || places<PLACES || !saved do os.exit(1)
+    return .None
+}
+
+COSTLY :: 40 // places
+EACH :: 15 // pictures at each
+
+// What a picture costs at places all along the road, with what lies outside the view left out or, with `all`, drawn too.
+cost :: proc(p:^play.Program,views:[]View,all:bool)->core.Kind {
+    path:[dynamic]move.Vec
+    defer delete(path)
+    for v in views do if v.name=="path" do append(&path,v.eye)
+    _=console.set(&p.shell.console,"r_nocull",all ? "1" : "0",.Engine) or_return
+    gpu:=&p.display.gpu
+    times:[Phase][dynamic]f64
+    defer for t in times do delete(t)
+    cells:=0
+    from:=time.tick_now()
+    // The card raises its clock only once it has had work for a while.
+    for k:=0;k<COSTLY || milliseconds(from)<3000;k+=1 {
+        if k==COSTLY { k=0; for &t in times do clear(&t) }
+        at,_:=on_road(path[:],f32(k)*3200) or_break
+        v:=View{eye=at+{0,0,56},yaw=f32(k*77%360)}
+        p.own.session.player=move.State{pos=at+{0,0,30}}
+        settle(p) or_return
+        for n in 0..<EACH+2 {
+            t:=picture(p,v,true) or_return
+            if n>=2 do for phase in Phase do append(&times[phase],t[phase])
+        }
+        held:=0
+        for page in gpu.level.cells.pages do if page.buffer.handle!=0 do held+=page.size
+        cells=max(cells,held)
+        free_all(context.temp_allocator)
+    }
+    fmt.println(string(cstring(&gpu.properties.deviceName[0])),WIDTH,"x",HEIGHT,all ? "everything drawn" : "left out what is outside the view")
+    for phase in Phase do percentiles(fmt.tprint(phase),times[phase][:])
+    images,target:=0,0
+    for b in gpu.images do images+=int(b.size)
+    for b in gpu.target.arena do target+=int(b.size)
+    fmt.printf("MB on the card: cells at most %.0f, pictures %.0f, the screen %.0f; without small buffers\n",megabytes(cells),megabytes(images),megabytes(target))
     return .None
 }

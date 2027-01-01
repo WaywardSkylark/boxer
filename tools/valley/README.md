@@ -82,13 +82,34 @@ package, and nothing is read of an area that is far away.
 
 | File in maps/ | Holds |
 |---|---|
-| `NAME.list` | `cells 2`, the size of a cell, the first cell and how many along a side, then what one cell takes at most; then for each area its place, counted from 0, and the counts of its far ground |
-| `NAME/X_Y.pk3` | `list`, the lines of its cells as above; `far.bsp`, one leaf for each cell; `CELL.bsp` for each cell |
+| `NAME.list` | `cells 2`, the size of a cell, the first cell and how many along a side, `step`, then what one cell takes at most; then for each area its place, counted from 0, and the counts of its far ground |
+| `NAME/X_Y.pk3` | `list`, the lines of its cells as above; `far.bsp`, one leaf for each cell; `X_Y.bsp` for each cell. Its cells count from 0 to 7 |
 
 Areas come within 3 km and go beyond 3.5 km, on a loading thread of their own (src/own/areas.odin). On the graphics card an area's
 far ground is one piece with 64 parts that can hide alone. The first cell has to be a multiple of 8, the side at most
 1,024 cells. The packages have to lie beside the map as files of their own. A list of kind 1 holds all its far ground all the time
 and ends at 64 x 64 cells.
+
+Positions in a cell count from the corner of its cell, those in `far.bsp` from the corner of its area, except for things in the
+text of a cell, which count from the world's middle. So a cell far out is as exact as one in the middle. In memory all positions
+count from a centre, the corner of one cell. With `step` above 0 the centre moves by whole cells to the player once they are more
+than so many cells from it; then the base map goes along, so it may only hold what is the same everywhere, such as the sky, and
+there can be no things. A game has to say that it goes along, see `moved` in src/play/game.odin. The size of a cell must be a
+power of two.
+
+## A wide world
+
+`build/valley wide 352 base` writes `wide_352`: 352 x 352 cells, 45 km across, flat, with two roads and four blocks in each cell and
+one crossing of two decks in the middle. Areas that look the same are one file under many names (hard links), so it takes 4 MB. Copy it
+with `cp -a` or `tar`, which keep them. Its centre moves, 8 cells at most from the player.
+
+```sh
+build/valley-measure ROOT HOME wide_352 stress   # start, then 30 seconds at 90 m/s from the edge: times, waits, memory
+build/valley-measure ROOT HOME wide_352 twins    # 16 pictures each in two places 32 km apart: the same in every dot
+```
+
+`stress` takes a wide world of any size. It fails after a wait, a place without ground, a cell shown as none or both of its pieces, over
+16.7 ms for 99 of 100 pictures, 128 MB of cells in memory or 256 MB on the graphics card.
 
 ## Checking and measuring
 
@@ -97,6 +118,7 @@ build/valley-measure ROOT HOME valley_large_cells drive       # 40 seconds; driv
 build/valley-measure ROOT HOME valley_large_cells drive-cold  # Linux: files read from the disk, not from memory
 build/valley-measure ROOT HOME valley_large_cells drive-draw  # also draws, without a window; or drive-draw-cold
 build/valley-measure ROOT HOME valley_large_cells cull        # needs a graphics card, no window
+build/valley-measure ROOT HOME valley_large_cells cost        # times and card memory at 40 places; cost-all leaves nothing out
 build/valley-measure ROOT HOME valley_large_cells things FOLDER # pictures of a crate, of it pushed, and of a lift
 ```
 

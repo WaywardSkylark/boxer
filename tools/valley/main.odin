@@ -437,10 +437,32 @@ cameras :: proc(l:^Land,b:^strings.Builder)->(start:Point) {
     return
 }
 
+// Names, flags and contents as Quake III's own compiler would write them.
+name_shaders :: proc(shaders:^[Material]bsp.Shader) {
+    names:=[Material]string{.Ground="textures/boxer/floor",.Wall="textures/boxer/wall",.Trim="textures/boxer/trim",
+        .Metal="textures/boxer/metal",.Light="textures/boxer/light",.Water="textures/odinray_test_move/mat6_water",
+        .Sky="textures/odinray_test_move/sky",.Clip="textures/odinray_test_move/clip"}
+    for name,kind in names {
+        copy(shaders[kind].name[:],name)
+        shaders[kind].contents=1
+    }
+    shaders[.Water].flags,shaders[.Water].contents=0x2020,0x20000020
+    shaders[.Sky].flags=0xc34
+    shaders[.Clip].flags,shaders[.Clip].contents=0xcb0,0x10000
+}
+
 main :: proc() {
     if len(os.args)==3 && os.args[1]=="models" { write_models(os.args[2]); return }
     if len(os.args)==3 && os.args[1]=="yard" { write_yard(os.args[2]); return }
-    usage :: "usage: valley yard FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells|areas] [--dusk MIX]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in; areas puts 8 x 8 of them into one package. MIX enables haze from day (0) to dusk (1)."
+    if len(os.args)==4 && os.args[1]=="wide" {
+        count,fine:=strconv.parse_int(os.args[2])
+        if !fine || count<1 || count>1024 { fmt.eprintln("wide: 1 to 1024 cells"); os.exit(2) }
+        shaders:[Material]bsp.Shader
+        name_shaders(&shaders)
+        write_wide(os.args[3],count,&shaders)
+        return
+    }
+    usage :: "usage: valley yard FOLDER\n       valley wide CELLS FOLDER\n       valley small|medium|large SEED FOLDER [OBJECTS|cells|areas] [--dusk MIX]\nFOLDER must hold maps and scripts. OBJECTS, 0 to 1000, normally 600: how many trees and posts are\nobjects of their own; the rest becomes part of the ground's model. cells\nwrites the valley as cells of 128 m, all things built in; areas puts 8 x 8 of them into one package. MIX enables haze from day (0) to dusk (1)."
     args:=os.args
     lighting:=""
     if len(args)>=6 && args[len(args)-2]=="--dusk" {
@@ -472,17 +494,7 @@ main :: proc() {
     v.walls=make([]Mesh,len(v.far))
     v.trees=make([][dynamic]Thing,len(v.far))
     state:=u64(seed)
-    // Names, flags and contents as Quake III's own compiler would write them.
-    names:=[Material]string{.Ground="textures/boxer/floor",.Wall="textures/boxer/wall",.Trim="textures/boxer/trim",
-        .Metal="textures/boxer/metal",.Light="textures/boxer/light",.Water="textures/odinray_test_move/mat6_water",
-        .Sky="textures/odinray_test_move/sky",.Clip="textures/odinray_test_move/clip"}
-    for name,kind in names {
-        copy(v.shaders[kind].name[:],name)
-        v.shaders[kind].contents=1
-    }
-    v.shaders[.Water].flags,v.shaders[.Water].contents=0x2020,0x20000020
-    v.shaders[.Sky].flags=0xc34
-    v.shaders[.Clip].flags,v.shaders[.Clip].contents=0xcb0,0x10000
+    name_shaders(&v.shaders)
 
     make_ground(v)
     houses:=make_village(v,&state)
