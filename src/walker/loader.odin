@@ -3,7 +3,7 @@ package walker
 
 PALLET_AT_REST :: [3]f64{0,0,1.78}
 
-// Wild Lines Loader. The pallet rides on the centre line. Its height is relative to the hips.
+// The Loader. The pallet rides on the centre line. Its height is relative to the hips.
 loader :: proc(loaded: bool) -> (d: Hydraulic_Def) {
 	d.frame = {
 		position_rate = POSITION_RATE,

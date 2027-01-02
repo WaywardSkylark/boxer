@@ -9,10 +9,12 @@ it selects `baseq3`. Use `+set com_basegame baseq3` or
 
 Without a UI module, select **Maps** and choose a preview. Use the
 mouse, arrow keys or a controller D-pad. Enter or A selects a row.
-Escape or B goes back. Settings adjust mouse speed, horizontal field
-of view, volume, full screen and vertical sync. **Vertical sync** defaults
-to **On** to prevent tearing. Changes take effect on the next frame and
-are saved automatically. A saved value overrides the default. Use
+Escape or B goes back. Settings has pages for video, sound, keys and
+mouse, controller and game. Resolution and full screen change with
+**Apply changes** and go back unless you keep them. Edge smoothing, glow
+and mist change on the next map. **Vertical sync** defaults to **On** to
+prevent tearing. Settings are saved, and a saved value overrides the
+default. Use
 `+set r_swapInterval 0` to start with it off or `+set r_swapInterval 1`
 to start with it on. The profile is saved under the active
 game directory in the home path. The standalone menu enables controller
@@ -50,7 +52,8 @@ The client owns the map, view, menu and clock. `own/move.advance`
 takes the preceding state, a timed command and a caller-owned collision
 interface. It returns the next state without consulting a window, file,
 server, clock or global player. Inline brushes use fixed transforms.
-There are no moving doors, bots, weapons, pickups or other players.
+There are no moving doors, bots, pickups or other players.
+[Blast Hall](playing.md#blast-hall) adds a rocket launcher and a grab tool.
 
 A future server needs a validated spawn and authoritative clock for
 each player. It must order and bound command intervals, pass the same

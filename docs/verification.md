@@ -5,7 +5,7 @@ Start at the root of a new checkout with the prerequisites in the
 source, reference binaries, shader compiler or generated files from a previous
 build are required for the steps in this section.
 
-| Platform | Build | Run the 26 unit-test packages |
+| Platform | Build | Run the unit-test packages |
 | --- | --- | --- |
 | Linux x86-64 | `./build.sh` | `./build.sh test` |
 | Windows x64, PowerShell | `.\build.ps1` | `.\build.ps1 test` |

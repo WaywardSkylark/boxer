@@ -6,7 +6,7 @@ Every part belongs to one of three projects. Each knows only those above it in t
 |---|---|---|
 | **Gleip**, libraries | What a program that is no game could use as well: physics, objects, cells, file formats. At least two users | Boxer, any game, a window |
 | **Boxer**, engine | What another game on Boxer would use unchanged: drawing, sound, input, files, loading a valley, moments, legs and motors as such | A certain machine, person, place or rule of a game |
-| **Wild Lines**, game | What makes it this game: the Hare's numbers, riding, gauges, cargo, jobs, characters, its maps and looks | Nothing is hidden from it, but it changes neither engine nor libraries |
+| **A game** on Boxer | What makes it this game: the numbers of its machines, riding, gauges, its maps and looks | Nothing is hidden from it, but it changes neither engine nor libraries |
 
 **Two questions decide.** Would a program that is no game use it? Then it is a library. Would a different game on Boxer use it as it is?
 Then it is the engine. Otherwise it is the game. A part that is both is cut in two: the way legs walk is engine, the lengths and masses of

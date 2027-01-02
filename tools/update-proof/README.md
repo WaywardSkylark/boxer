@@ -1,7 +1,8 @@
 # Local update smoke test
 
 Run `python3 tools/update-proof/run.py /path/to/pakdin` from the engine root.
-This needs Odin, Python 3 and the signing build of Pakdin. It creates two
+This needs Odin, Python 3 and the signing build of Pakdin, which is not
+public yet. It creates two
 small attached fixtures in a temporary folder and generates disposable keys.
 No real account, profile, signing material or game folder is used.
 
